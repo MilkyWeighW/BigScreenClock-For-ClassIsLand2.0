@@ -17,19 +17,23 @@ using LargeScreenClockRevived.Services;
 namespace LargeScreenClockRevived.Views;
 
 /// <summary>
-/// 大屏背景层：壁纸 / 纯色 / 自定义图片 / 原生模糊（实时或静态）/ 网页五档都在这一层里画。
+/// 大屏背景层：壁纸 / 纯色 / 自定义图片 / 当前画面 / 网页五档都在这一层里画。
 ///
 /// 为什么单独成层：这套背景要在「开屏」和「运行中换背景」两个时机演过渡——
-/// 旧画面淡出、新画面淡入；壁纸类型还多一步：先给用户看一眼压暗的当前屏幕，
-/// 再过渡到「放大 + 模糊」的壁纸，让人感觉镜头从屏幕外面推了进去。
+/// 旧画面淡出、新画面淡入；壁纸与当前画面还多一步：先给用户看一眼压暗的当前屏幕，
+/// 再把「放大 + 模糊」的底图推近，让人感觉镜头从屏幕外面推进去。
 /// 如果直接塞进窗口 Background，这些都没法做。
 ///
 /// 分工：
 /// - <see cref="Apply"/>：套静态值（类型、图、缩放、明暗），用于设置页预览和运行中改设置；
 /// - <see cref="PlayIntroAsync"/>：开屏那一套完整过渡（压暗截图 → 背景 → 由调用方淡入组件）。
 ///
-/// 1.4.10 起壁纸的取图/降采样/模糊全部收口到 <see cref="WallpaperService"/>，本层只负责
-/// 「按槽位取图 + 上屏 + 过渡」。改模糊半径、切背景档都不再自己解码壁纸。
+/// 1.4.10 修订：第 3 档不再是动态模糊，而是「当前画面」——取图时截屏、烘成固定模糊位图，
+/// 配 CurrentScreenZoom（景深放大）与 CurrentScreenDim（压暗）。丙烯材质与 DWM 那两套动态实现
+/// 已整套删除，本层不再有「透明/实时」分支。
+///
+/// 壁纸与当前画面的取图/降采样/模糊全部收口到 <see cref="WallpaperService"/>，本层只负责
+/// 「按槽位取图 + 上屏 + 过渡」。改模糊半径、切背景档都不再自己解码。
 /// 位图的生命周期也在这里做安全释放：先把 Image.Source 置空，再在 Background 优先级里
 /// Dispose（绝不直接 Dispose 还挂在视觉树上的位图，那是 1.4.0.1 修过的空引用崩溃）。
 /// </summary>
@@ -46,17 +50,13 @@ public partial class BackgroundLayer : UserControl
     public new CornerRadius CornerRadius
     {
         get => ClipBorder.CornerRadius;
-        set
-        {
-            ClipBorder.CornerRadius = value;
-            AcrylicLayer.CornerRadius = value;
-        }
+        set => ClipBorder.CornerRadius = value;
     }
 
     /// <summary>
-    /// 当前背景是否需要「窗口本身透明」。实时模糊（丙烯/DWM 在窗口背后画）与网页背景
-    /// （WebView2 在更下面一层窗口画）都要求大屏窗口不自己铺底色，组件直接叠在透明层上。
-    /// 静态模糊不需要透明：位图由本层铺，窗口透明与否都不影响观感。
+    /// 当前背景是否需要「窗口本身透明」。1.4.10 修订后只有网页背景需要：
+    /// WebView2 在更下面一层窗口画，背景层自己不铺底，组件直接叠在透明层上。
+    /// 壁纸/纯色/自定义图片/当前画面都是本层自己铺的本地内容，窗口透明与否不影响观感。
     /// </summary>
     public bool NeedsTransparentWindow { get; private set; }
 
@@ -76,7 +76,6 @@ public partial class BackgroundLayer : UserControl
 
     // 「当前目标图是怎么来的」这几个值用来避免拖动滑块时重复解码/模糊整张壁纸
     private int _lastKind = -1;
-    private int _appliedBlurMode = -1;
     private string? _appliedImageSourceToken;
     private string? _appliedImageModeKey;
     private double _appliedBlurRadius = double.NaN;
@@ -90,10 +89,6 @@ public partial class BackgroundLayer : UserControl
     private bool _pendingImagePreview;
     private int _wallpaperRequestId;
 
-    // 丙烯材质：只建一次，背景色变了只改 TintColor，拖滑块不会反复 new
-    private ExperimentalAcrylicMaterial? _acrylicMaterial;
-    private Color _acrylicTint = Colors.Black;
-
     // 画刷缓存：拖滑块时 Apply 会被高频调用，颜色没变就不该每次 new 一个 SolidColorBrush
     private SolidColorBrush? _solidBrush;
     private string? _solidBrushHex;
@@ -102,7 +97,6 @@ public partial class BackgroundLayer : UserControl
 
     // 全局事件的挂线状态（进视觉树才挂、离开就摘，见 OnAttachedToVisualTree）
     private bool _settingsHooked;
-    private TopLevel? _hookedTopLevel;
 
     public BackgroundLayer()
     {
@@ -111,10 +105,6 @@ public partial class BackgroundLayer : UserControl
         IsHitTestVisible = false;
         TargetImage.RenderTransform = _targetScale;
         TargetImage.RenderTransformOrigin = RelativePoint.Center;
-
-        // 丙烯材质建不出来（极端精简的渲染后端）就留空，实时模糊自动走 DWM
-        _acrylicMaterial = AcrylicBackdropService.CreateMaterial("#000000");
-        if (_acrylicMaterial is not null) AcrylicLayer.Material = _acrylicMaterial;
     }
 
     /// <summary>
@@ -129,35 +119,27 @@ public partial class BackgroundLayer : UserControl
         StopIntroTimeline();
 
         var kind = (BackgroundKind)settings.BackgroundKind;
-        var blurMode = settings.BackgroundBlurMode;
-        var liveBlur = kind == BackgroundKind.NativeBlur && blurMode == 0;
         var animate = _appliedOnce && !isPreview && _attached;
         var oldSource = TargetImage.Source as Bitmap;
 
         _appliedIsPreview = isPreview;
 
-        // 先算好窗口要不要透明：后面的 ApplyXxx 只管画自己的东西
-        NeedsTransparentWindow = kind == BackgroundKind.WebPage || liveBlur;
+        // 先算好窗口要不要透明：后面的 ApplyXxx 只管画自己的东西。
+        // 1.4.10 修订后只有网页背景需要窗口透明（背景由下层 WebView2 提供）；
+        // 「当前画面」是本地模糊位图，和其它本地绘制的档一样不需要。
+        NeedsTransparentWindow = kind == BackgroundKind.WebPage;
 
         switch (kind)
         {
             case BackgroundKind.Wallpaper:
-                ApplyImageBackground(settings, isPreview, Math.Clamp(settings.WallpaperZoom, 1.0, 1.6),
-                    isStatic: false, kind: kind);
+                // 壁纸与当前画面共用同一套「位图 + 景深放大」，只是倍率范围不同
+                ApplyImageBackground(settings, isPreview, Math.Clamp(settings.WallpaperZoom, 1.0, 1.6), kind);
                 break;
             case BackgroundKind.CustomImage:
                 ApplyCustomImage(settings);
                 break;
-            case BackgroundKind.NativeBlur:
-                if (blurMode == 1)
-                {
-                    // 静态模糊：不实时糊桌面，用获取时截下的固定模糊位图铺底（zoom 固定 1）
-                    ApplyImageBackground(settings, isPreview, 1.0, isStatic: true, kind);
-                }
-                else
-                {
-                    ApplyLiveBlur(settings, isPreview);
-                }
+            case BackgroundKind.CurrentScreen:
+                ApplyImageBackground(settings, isPreview, Math.Clamp(settings.CurrentScreenZoom, 1.0, 1.8), kind);
                 break;
             case BackgroundKind.WebPage:
                 ApplyPassThrough();
@@ -167,9 +149,9 @@ public partial class BackgroundLayer : UserControl
                 break;
         }
 
-        if (!liveBlur) AcrylicLayer.IsVisible = false;
-
-        ApplyVeil(settings.BackgroundDim, animate: animate);
+        // 当前画面有自己独立的压暗参数：改这一档不该顺带改壁纸的明暗，反之亦然。
+        var dim = kind == BackgroundKind.CurrentScreen ? settings.CurrentScreenDim : settings.BackgroundDim;
+        ApplyVeil(dim, animate: animate);
 
         var sourceChanged = !ReferenceEquals(oldSource, TargetImage.Source)
             || kind != (BackgroundKind)_lastKind;
@@ -179,7 +161,6 @@ public partial class BackgroundLayer : UserControl
             FinishImmediately();
 
         _lastKind = (int)kind;
-        _appliedBlurMode = blurMode;
         _appliedOnce = true;
     }
 
@@ -210,14 +191,32 @@ public partial class BackgroundLayer : UserControl
         SolidFill.Opacity = 0;
         PriorImage.Opacity = 0;
         IntroVeil.Opacity = 0;
-        AcrylicLayer.IsVisible = false;
+    }
+
+    /// <summary>
+    /// 开屏第一拍的保险：把背景三层的透明度瞬时收掉（不动位图、不动目标图）。
+    ///
+    /// 为什么要有它：窗口 Show 之后到 <see cref="PlayIntroAsync"/> 真正起跑之间可能已经渲染过一帧
+    /// （视觉树挂接、布局都是异步的），那一帧不该看到上一轮留下的「完整界面」，
+    /// 否则开屏看起来就是先闪一下完整画面、再重演过渡。
+    /// </summary>
+    private void HideLayersForIntro()
+    {
+        TargetImage.Transitions = null;
+        SolidFill.Transitions = null;
+        PriorImage.Transitions = null;
+        IntroVeil.Transitions = null;
+        TargetImage.Opacity = 0;
+        SolidFill.Opacity = 0;
+        PriorImage.Opacity = 0;
+        IntroVeil.Opacity = 0;
     }
 
     /// <summary>
     /// 开屏过渡。
     /// <list type="bullet">
     /// <item>纯色 / 自定义图片：压暗截图淡出，背景同时淡入（交叉淡入）；</item>
-    /// <item>壁纸 / 静态模糊：先停在压暗截图上，再交叉淡入「放大 + 模糊」好的背景图。</item>
+    /// <item>壁纸 / 当前画面：先停在压暗截图上，再交叉淡入「推近 + 模糊」好的底图。</item>
     /// </list>
     /// <paramref name="onTargetReveal"/> 在「新背景开始淡入」那一刻回调，调用方用它让组件跟着淡入。
     /// <paramref name="priorScreenshot"/> 是「大屏还没出现时」的屏幕截图（调用方在 Show 窗口之前拍好）。
@@ -226,6 +225,9 @@ public partial class BackgroundLayer : UserControl
     public async Task PlayIntroAsync(PluginSettings settings, Action? onTargetReveal, Bitmap? priorScreenshot = null)
     {
         if (_disposed) return;
+
+        // 第一拍的保险：窗口可能已经渲染过一帧了，先把背景收干净，绝不让「完整界面」先闪一下。
+        HideLayersForIntro();
 
         // 窗口刚 Show 时视觉树可能还没接上（_attached 要等 layout），
         // 这里最多等约半秒，避免「第一次调用直接 return」导致动画被跳过。
@@ -238,7 +240,12 @@ public partial class BackgroundLayer : UserControl
         var speed = Math.Clamp(settings.AnimationSpeed, 0.5, 2.0);
         var dimMs = Scaled(IntroDimFadeMs, speed);
         var fadeMs = Scaled(FadeMs, speed);
-        var zoom = Math.Clamp(settings.WallpaperZoom, 1.0, 1.6);
+        var zoom = kind switch
+        {
+            BackgroundKind.Wallpaper => Math.Clamp(settings.WallpaperZoom, 1.0, 1.6),
+            BackgroundKind.CurrentScreen => Math.Clamp(settings.CurrentScreenZoom, 1.0, 1.8),
+            _ => 1.0,
+        };
 
         // 先套静态值（保证目标图已经烘好），但暂时不显示。
         // 和内容层同理：上一轮留下的淡入过渡会让「设为 0」变成慢慢淡出，所以先摘掉过渡再置 0。
@@ -250,10 +257,9 @@ public partial class BackgroundLayer : UserControl
         SolidFill.Opacity = 0;
         PriorImage.Opacity = 0;
 
-        // 壁纸 / 自定义图 / 静态模糊的底色从第一帧就垫着（被截图 PriorImage 盖住，看不见），
+        // 壁纸 / 自定义图 / 当前画面的底色从第一帧就垫着（被截图 PriorImage 盖住，看不见），
         // 截图淡出时正好露出底色 + 目标图；纯色类型才需要让底色参与淡入。
-        if (kind is BackgroundKind.Wallpaper or BackgroundKind.CustomImage
-            || (kind == BackgroundKind.NativeBlur && settings.BackgroundBlurMode == 1))
+        if (kind is BackgroundKind.Wallpaper or BackgroundKind.CustomImage or BackgroundKind.CurrentScreen)
             SolidFill.Opacity = 1;
         PriorImage.Transitions = null;
         IntroVeil.Transitions = null;
@@ -290,6 +296,10 @@ public partial class BackgroundLayer : UserControl
     /// 开屏动画时间线：手写 16ms 定时器插值，不用 Transitions——
     /// 之前用 Transitions 时「压暗」在部分环境下根本不演（只看得到硬切），
     /// 改成手写后节奏完全可控，而且能把「压暗 → 换背景」这两段重叠起来。
+    ///
+    /// 1.4.10 修订：插值一律走 Avalonia 的缓动曲线（QuadraticEaseOut / CubicEaseOut），
+    /// 不再用线性推进——线性在起跑时最陡、收尾时还在动，看起来像「先闪一下再演」；
+    /// 缓动两端收敛，第一拍才是从全黑/全透明里慢慢出来。
     /// </summary>
     private void RunIntroTimeline(BackgroundKind kind, int dimMs, int revealAt, int fadeMs, double zoom,
         Action? onTargetReveal)
@@ -299,14 +309,17 @@ public partial class BackgroundLayer : UserControl
         var cts = new CancellationTokenSource();
         _introCts = cts;
 
-        var wallpaper = kind == BackgroundKind.Wallpaper;
-        var imageBackground = wallpaper
-            || (kind == BackgroundKind.NativeBlur && _appliedBlurMode == 1);
-        // 实时模糊 / 网页：背景层不铺任何东西，时间线只演「截图 + 压暗淡出」，露出下层窗口
-        var passThrough = kind is BackgroundKind.NativeBlur or BackgroundKind.WebPage && !imageBackground;
-        var fromZoom = wallpaper ? Math.Max(1.0, zoom - 0.15) : 1.0;
+        // 壁纸 / 当前画面：都是「位图 + 景深放大 + 推近」的同一套演法，只是缩放倍率来源不同。
+        var imageBackground = kind is BackgroundKind.Wallpaper or BackgroundKind.CurrentScreen;
+        var zoomBackground = imageBackground;
+        // 网页：背景层不铺任何东西，时间线只演「截图 + 压暗淡出」，露出下层网页窗口
+        var passThrough = kind == BackgroundKind.WebPage;
+        var fromZoom = zoomBackground ? Math.Max(1.0, zoom - 0.15) : 1.0;
         _targetScale.ScaleX = fromZoom;
         _targetScale.ScaleY = fromZoom;
+
+        var dimEase = new QuadraticEaseOut();
+        var fadeEase = new CubicEaseOut();
 
         var revealed = false;
         var total = revealAt + fadeMs;
@@ -323,9 +336,9 @@ public partial class BackgroundLayer : UserControl
 
             var elapsed = sw.Elapsed.TotalMilliseconds;
 
-            // 压暗淡入（CubicEaseOut）：0 → IntroDimOpacity
+            // 压暗淡入（QuadraticEaseOut）：0 → IntroDimOpacity
             var dimProgress = Math.Clamp(elapsed / Math.Max(1.0, dimMs), 0, 1);
-            var dimOpacity = IntroDimOpacity * (1 - Math.Pow(1 - dimProgress, 3));
+            var dimOpacity = IntroDimOpacity * dimEase.Ease(dimProgress);
 
             if (elapsed < revealAt)
             {
@@ -340,15 +353,16 @@ public partial class BackgroundLayer : UserControl
                 onTargetReveal?.Invoke();
             }
 
+            // 背景淡入 / 推近（CubicEaseOut）：起手柔和、落点稳，不会在最后一拍还在动
             var fadeProgress = Math.Clamp((elapsed - revealAt) / Math.Max(1.0, fadeMs), 0, 1);
-            var eased = 1 - Math.Pow(1 - fadeProgress, 3);
+            var eased = fadeEase.Ease(fadeProgress);
 
             IntroVeil.Opacity = dimOpacity * (1 - eased);
             PriorImage.Opacity = 1 - eased;
 
             if (imageBackground)
             {
-                if (wallpaper)
+                if (zoomBackground)
                 {
                     var currentZoom = fromZoom + (zoom - fromZoom) * eased;
                     _targetScale.ScaleX = currentZoom;
@@ -386,14 +400,13 @@ public partial class BackgroundLayer : UserControl
         _priorBitmap = null;
         IntroVeil.Opacity = 0;
 
-        // 底色（SolidFill）对壁纸/自定义图/纯色都是「垫满整窗」的底：
-        // 窗口本身是透明的，Fit 留白和壁纸还没解出来的瞬间都应该看到设置里的背景色，
-        // 而不是透出桌面。只有实时模糊/网页类型才完全不铺（交给下层窗口画）。
-        var passThrough = kind is BackgroundKind.NativeBlur or BackgroundKind.WebPage
-                          && !(kind == BackgroundKind.NativeBlur && _appliedBlurMode == 1);
+        // 底色（SolidFill）对壁纸/自定义图/当前画面/纯色都是「垫满整窗」的底：
+        // 窗口本身是透明的，留白和位图还没解出来的瞬间都应该看到设置里的背景色，
+        // 而不是透出桌面。只有网页类型才完全不铺（交给下层窗口画）。
+        var passThrough = kind == BackgroundKind.WebPage;
         TargetImage.Opacity = kind == BackgroundKind.SolidColor || passThrough ? 0 : 1;
         SolidFill.Opacity = passThrough ? 0 : 1;
-        var finalZoom = kind == BackgroundKind.Wallpaper ? zoom : 1;
+        var finalZoom = kind is BackgroundKind.Wallpaper or BackgroundKind.CurrentScreen ? zoom : 1;
         _targetScale.ScaleX = finalZoom;
         _targetScale.ScaleY = finalZoom;
     }
@@ -412,14 +425,15 @@ public partial class BackgroundLayer : UserControl
         => Math.Max(16, (int)Math.Round(baseMs / Math.Clamp(speed, 0.5, 2.0)));
 
     /// <summary>
-    /// 壁纸 / 静态模糊：从 <see cref="WallpaperService"/> 取「最终使用图」（已按当前模糊半径烘好）。
+    /// 壁纸 / 当前画面：从 <see cref="WallpaperService"/> 取「最终使用图」——壁纸是已按当前模糊半径
+    /// 烘好的壁纸；当前画面是获取时截下的固定图，同样在这里按半径烘。
     /// 只有来源代数、背景档、模糊半径、预览标记都没变时才复用手里那张，否则重新要一张。
     /// </summary>
-    private void ApplyImageBackground(PluginSettings settings, bool isPreview, double zoom, bool isStatic, BackgroundKind kind)
+    private void ApplyImageBackground(PluginSettings settings, bool isPreview, double zoom, BackgroundKind kind)
     {
         var token = WallpaperService.SnapshotToken;
         var radius = settings.WallpaperBlurRadius;
-        var modeKey = (int)kind + "|" + (isStatic ? "static" : "wall");
+        var modeKey = ((int)kind).ToString();
 
         var reusable = _targetBitmap is not null
             && string.Equals(token, _appliedImageSourceToken, StringComparison.Ordinal)
@@ -498,7 +512,9 @@ public partial class BackgroundLayer : UserControl
         }
     }
 
-    /// <summary>套用壁纸/静态图的呈现方式：底色垫底 + 铺满 + 景深缩放（静态档 zoom 恒为 1）。</summary>
+    /// <summary>
+    /// 套用壁纸/当前画面的呈现方式：底色垫底 + 铺满 + 景深缩放（zoom 由 WallpaperZoom / CurrentScreenZoom 传入）。
+    /// </summary>
     private void ApplyImagePresentation(PluginSettings settings, double zoom)
     {
         _targetScale.ScaleX = zoom;
@@ -588,71 +604,6 @@ public partial class BackgroundLayer : UserControl
     }
 
     /// <summary>
-    /// 原生模糊的实时档：背景层不铺位图。
-    /// 优先显示 <see cref="ExperimentalAcrylicBorder"/>（Avalonia 合成器画丙烯，GPU）；
-    /// 窗口拿不到 AcrylicBlur 透明级别时把它隐藏，由窗口侧回退到 DWM blur-behind。
-    /// 设置页预览没有真实窗口可糊：用背景色垫一层近似底，至少能看出这一档的观感。
-    /// </summary>
-    private void ApplyLiveBlur(PluginSettings settings, bool isPreview)
-    {
-        _wallpaperRequestId++;
-        _pendingImageToken = null;
-        _appliedImageSourceToken = null;
-        _appliedImageModeKey = null;
-        _appliedBlurRadius = double.NaN;
-        _appliedImageFile = null;
-
-        ReplaceTarget(null);
-        DisposeFadingFrame();
-        TargetImage.Opacity = 0;
-        SolidFill.Opacity = 0;
-        _targetScale.ScaleX = 1;
-        _targetScale.ScaleY = 1;
-
-        UpdateAcrylic(settings, isPreview);
-    }
-
-    /// <summary>
-    /// 窗口侧判定完丙烯/DWM 后端后调一下：只重判丙烯图层，不重演整套 Apply
-    /// （全程套 Apply 会停掉开屏时间线，窗口级别变化恰好常发生在开屏那一拍）。
-    /// </summary>
-    public void RefreshLiveBlurBackend(PluginSettings settings)
-    {
-        if (_disposed || !_appliedOnce) return;
-        if ((BackgroundKind)settings.BackgroundKind != BackgroundKind.NativeBlur) return;
-        if (settings.BackgroundBlurMode != 0) return;
-        UpdateAcrylic(settings, _appliedIsPreview);
-    }
-
-    /// <summary>按「窗口实际拿到的透明级别」决定丙烯图层露不露；材质颜色跟随背景色。</summary>
-    private void UpdateAcrylic(PluginSettings settings, bool isPreview)
-    {
-        if (_acrylicMaterial is null)
-        {
-            AcrylicLayer.IsVisible = false;
-            return;
-        }
-
-        var tint = ParseColorOrDefault(settings.BackgroundColor, Colors.Black);
-        if (tint != _acrylicTint)
-        {
-            _acrylicTint = tint;
-            _acrylicMaterial.TintColor = tint;
-        }
-
-        AcrylicLayer.Material = _acrylicMaterial;
-        AcrylicLayer.CornerRadius = CornerRadius;
-        AcrylicLayer.IsVisible = !isPreview && AcrylicBackdropService.IsAcrylicComposited(TopLevel.GetTopLevel(this));
-
-        if (isPreview)
-        {
-            // 预览里没有真实窗口可糊，铺背景色当近似底（否则预览会是一块空卡片）
-            SolidFill.Background = GetSolidBrush(settings.BackgroundColor);
-            SolidFill.Opacity = 1;
-        }
-    }
-
-    /// <summary>
     /// 网页背景：背景层自己什么都不画。窗口保持透明，画面由下层 WebView2 窗口提供。
     ///
     /// 这里必须把之前烘好的整屏位图放掉并让在途的壁纸取图作废：
@@ -673,10 +624,12 @@ public partial class BackgroundLayer : UserControl
         TargetImage.Opacity = 0;
         _targetScale.ScaleX = 1;
         _targetScale.ScaleY = 1;
-        AcrylicLayer.IsVisible = false;
     }
 
-    /// <summary>明暗遮罩：BackgroundDim 负值压暗、正值提亮；0 = 完全透明。</summary>
+    /// <summary>
+    /// 明暗遮罩：负值压暗、正值提亮；0 = 完全透明。
+    /// 壁纸等档用 BackgroundDim，当前画面用 CurrentScreenDim（两套参数互不影响，见 Apply）。
+    /// </summary>
     private void ApplyVeil(double dim, bool animate)
     {
         var (color, opacity) = dim switch
@@ -899,14 +852,6 @@ public partial class BackgroundLayer : UserControl
 
         WallpaperService.SnapshotChanged -= OnWallpaperSnapshotChanged;
         WallpaperService.SnapshotChanged += OnWallpaperSnapshotChanged;
-
-        var top = TopLevel.GetTopLevel(this);
-        if (top is not null && !ReferenceEquals(top, _hookedTopLevel))
-        {
-            if (_hookedTopLevel is not null) _hookedTopLevel.PropertyChanged -= OnTopLevelPropertyChanged;
-            _hookedTopLevel = top;
-            top.PropertyChanged += OnTopLevelPropertyChanged;
-        }
     }
 
     private void UnhookSignals()
@@ -916,18 +861,17 @@ public partial class BackgroundLayer : UserControl
         _settingsHooked = false;
 
         WallpaperService.SnapshotChanged -= OnWallpaperSnapshotChanged;
-
-        if (_hookedTopLevel is not null)
-        {
-            _hookedTopLevel.PropertyChanged -= OnTopLevelPropertyChanged;
-            _hookedTopLevel = null;
-        }
     }
 
-    /// <summary>背景模糊档（实时/静态）不在 ClockSurface 的监听列表里，由本层自己接住。</summary>
+    /// <summary>
+    /// 「当前画面」的景深放大 / 压暗不在 ClockSurface 的监听列表里，由本层自己接住：
+    /// 这两项只影响显示（缩放倍率、遮罩透明度），重跑一次 Apply 即可，不会重新截屏。
+    /// </summary>
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(PluginSettings.BackgroundBlurMode) && Plugin.Settings is { } settings)
+        if ((e.PropertyName is nameof(PluginSettings.CurrentScreenZoom)
+                or nameof(PluginSettings.CurrentScreenDim))
+            && Plugin.Settings is { } settings)
         {
             Dispatcher.UIThread.Post(() => Apply(settings, _appliedIsPreview), DispatcherPriority.Background);
         }
@@ -938,16 +882,6 @@ public partial class BackgroundLayer : UserControl
     {
         if (_disposed || !_appliedOnce || Plugin.Settings is not { } settings) return;
         Apply(settings, _appliedIsPreview);
-    }
-
-    /// <summary>窗口透明级别晚一步才落定（AcrylicBlur 是平台异步给的）：变了就重新判丙烯/DWM。</summary>
-    private void OnTopLevelPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
-    {
-        if (e.Property != TopLevel.ActualTransparencyLevelProperty) return;
-        if (Plugin.Settings is not { } settings) return;
-        if ((BackgroundKind)settings.BackgroundKind != BackgroundKind.NativeBlur) return;
-        if (settings.BackgroundBlurMode != 0) return;
-        RefreshLiveBlurBackend(settings);
     }
 
     /// <summary>
@@ -966,9 +900,8 @@ public partial class BackgroundLayer : UserControl
         _targetBitmap = null;
         _priorBitmap = null;
         _fadingBitmap = null;
-        AcrylicLayer.IsVisible = false;
 
-        // 窗口关掉/隐藏后没有人再需要整屏壁纸：把模糊成品降级成弱引用，
+        // 窗口关掉/隐藏后没有人再需要整屏背景图：把模糊成品降级成弱引用，
         // 让 GC 能真正收回内存；获取结果的主副本保留（再次显示时不用重新获取壁纸）。
         WallpaperCacheService.TrimMemoryCache();
     }

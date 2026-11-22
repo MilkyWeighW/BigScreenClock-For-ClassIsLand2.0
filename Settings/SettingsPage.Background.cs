@@ -1,6 +1,7 @@
-// ===== SettingsPage 拆分之一：背景（壁纸 / 纯色 / 自定义图片） =====
-// 职责：背景类型档位（提取当前壁纸 / 纯色 / 自定义图片）与三种类型的行可见性、
+// ===== SettingsPage 拆分之一：背景（壁纸 / 纯色 / 自定义图片 / 当前画面） =====
+// 职责：背景类型档位（提取当前壁纸 / 纯色 / 自定义图片 / 当前画面 / 网页）与各档的行可见性、
 //       壁纸的景深放大与模糊半径、自定义图片的选择/清除/提示文案与填充方式、背景明暗遮罩。
+//       「当前画面」的景深放大/压暗/模糊半径控件在 BackgroundExtrasPanel 里，本文件只负责提出显隐标记。
 //       成员与逻辑从原 SettingsPage.axaml.cs 原样搬移。
 // 注意：纯色背景的 ColorPicker 颜色成员（BackgroundColorValue / BackgroundColorBrush / BackgroundColorHex）
 //       在 SettingsPage.Appearance.cs 里，与其它颜色行共用同一套 hex 存取。
@@ -18,7 +19,7 @@ public partial class SettingsPage
 
     // ===== 背景类型 =====
 
-    /// <summary>背景类型：0 提取当前壁纸 / 1 纯色背景 / 2 自定义图片 / 3 实时模糊 / 4 网页背景。</summary>
+    /// <summary>背景类型：0 提取当前壁纸 / 1 纯色背景 / 2 自定义图片 / 3 当前画面 / 4 网页背景。</summary>
     public int BackgroundKindIndex
     {
         get => _settings.BackgroundKind;
@@ -60,7 +61,7 @@ public partial class SettingsPage
         OnPropertyChanged(nameof(IsWallpaperBackground));
         OnPropertyChanged(nameof(IsSolidColorBackground));
         OnPropertyChanged(nameof(IsCustomImageBackground));
-        OnPropertyChanged(nameof(IsNativeBlurBackground));
+        OnPropertyChanged(nameof(IsCurrentScreenBackground));
         OnPropertyChanged(nameof(IsWebBackground));
         OnPropertyChanged(nameof(IsTransparentBackground));
     }
@@ -74,14 +75,16 @@ public partial class SettingsPage
     /// <summary>当前背景是不是用户导入的那张图——背景图片、填充方式两行只在此时露出。</summary>
     public bool IsCustomImageBackground => _settings.BackgroundKind == (int)BackgroundKind.CustomImage;
 
-    /// <summary>实时模糊：不画自己的底，交给 Windows 原生把窗口后面的桌面实时模糊掉。</summary>
-    public bool IsNativeBlurBackground => _settings.BackgroundKind == (int)BackgroundKind.NativeBlur;
+    /// <summary>
+    /// 当前画面：把获取那一刻的屏幕截屏做成固定模糊底图，是本地绘制的位图，不需要窗口透明。
+    /// </summary>
+    public bool IsCurrentScreenBackground => _settings.BackgroundKind == (int)BackgroundKind.CurrentScreen;
 
     /// <summary>网页背景：WebView2 在独立的下层窗口里画网页，组件叠在网页上。</summary>
     public bool IsWebBackground => _settings.BackgroundKind == (int)BackgroundKind.WebPage;
 
-    /// <summary>实时模糊 / 网页：大屏窗口需要透明（背景层不铺自己的底）。</summary>
-    public bool IsTransparentBackground => IsNativeBlurBackground || IsWebBackground;
+    /// <summary>网页：大屏窗口需要透明（背景由下层 WebView2 窗口提供）；当前画面已回到本地绘制，不再需要。</summary>
+    public bool IsTransparentBackground => IsWebBackground;
 
     /// <summary>
     /// 背景档位的提示文案：只在「切换被拦下」时给出原因（例如 WebView2 不可用）。

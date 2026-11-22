@@ -19,7 +19,7 @@ namespace LargeScreenClockRevived.Services;
 /// - <see cref="WallpaperPixelSlot.Image1"/>：原分辨率（受像素预算约束）的壁纸，a2 分支的最终使用图；
 /// - <see cref="WallpaperPixelSlot.Image2"/>：a1 分支降采样到 1.5K 后的最终使用图；
 /// - <see cref="WallpaperPixelSlot.Image3"/>：基于最终使用图的 20% 预览图（设置页用）；
-/// - <see cref="WallpaperPixelSlot.StaticImage2/3"/>：静态模糊模式下「获取时截屏」得到的固定图与预览。
+/// - <see cref="WallpaperPixelSlot.CurrentScreen2/3"/>：「当前画面」档在获取时截屏得到的固定图与预览。
 ///
 /// 槽位里存的是**主副本，永不交给调用方**：对外一律给克隆（<see cref="CloneSnapshot"/>），
 /// 这样 <see cref="PurgeAll"/> 在主副本上 Dispose 时，调用方手里正在显示的克隆仍然有效。
@@ -465,7 +465,7 @@ public static class WallpaperCacheService
 }
 
 /// <summary>
-/// 壁纸获取结果的图像槽位。命名按第 10/11 条的需求：图像 1/2/3 + 静态模糊的固定图与预览图。
+/// 获取结果的图像槽位。命名按第 10/11 条的需求：图像 1/2/3 + 当前画面的固定图与预览图。
 /// </summary>
 public enum WallpaperPixelSlot
 {
@@ -478,9 +478,9 @@ public enum WallpaperPixelSlot
     /// <summary>图像 3：最终使用图的 20%，只给设置页预览用。</summary>
     Image3,
 
-    /// <summary>静态模糊：获取时截屏并降到 1.5K 的固定使用图。</summary>
-    StaticImage2,
+    /// <summary>当前画面：获取时截屏并（按 a1 规则）降采样的固定使用图；模糊在出图时按半径烘。</summary>
+    CurrentScreen2,
 
-    /// <summary>静态模糊：固定使用图的 20%，只给设置页预览用。</summary>
-    StaticImage3,
+    /// <summary>当前画面：固定使用图的 20%，只给设置页预览用。</summary>
+    CurrentScreen3,
 }

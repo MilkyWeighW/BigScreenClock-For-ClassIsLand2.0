@@ -45,7 +45,8 @@ public class PluginSettings : INotifyPropertyChanged
     private bool _backgroundEnabled = false;
     private bool _backgroundSectionExpanded;
     private int _backgroundKind = (int)LargeScreenClockRevived.Models.BackgroundKind.Wallpaper;
-    private int _backgroundBlurMode;
+    private double _currentScreenZoom = 1.15;
+    private double _currentScreenDim = -30;
     private int _backgroundThemeMode;
     private string _backgroundImageFile = "";
     private int _backgroundImageStretch;
@@ -468,7 +469,7 @@ public class PluginSettings : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// 背景类型：0 = 提取当前壁纸，1 = 纯色背景，2 = 自定义图片，3 = 原生实时模糊，4 = 网页（见 <see cref="BackgroundKind"/>）。
+    /// 背景类型：0 = 提取当前壁纸，1 = 纯色背景，2 = 自定义图片，3 = 当前画面，4 = 网页（见 <see cref="BackgroundKind"/>）。
     /// 默认「提取当前壁纸」——开箱就是桌面壁纸做底，不用先去设置里挑一张。
     /// </summary>
     public int BackgroundKind
@@ -478,19 +479,25 @@ public class PluginSettings : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// 高斯模糊背景的取图方式（0 = 实时，1 = 静态）。
-    ///
-    /// - 实时（默认）：优先用跨平台高性能方案（Avalonia 的丙烯材质，GPU 合成，不掉帧），
-    ///   该方案不可用时回退到 DWM 的 <c>SetWindowCompositionAttribute</c>；
-    /// - 静态：获取时直接截屏 + 按 a1 流程处理一张固定的模糊图，代价小、兼容性最好，
-    ///   但壁纸/窗口内容变了不会自己更新（要用户点「重新获取」）。
-    ///
-    /// 只对「背景高斯模糊」生效；1.4.10 新增。
+    /// 「当前画面」背景的景深放大倍率（1.0 ~ 1.8，默认 1.15）。
+    /// 截下来的图比屏幕大一圈再糊，画面才有「镜头在屏幕外一层」的纵深；1.0 = 不放大。
+    /// 与壁纸的 <see cref="WallpaperZoom"/> 分开存：两种背景的构图需求不一样。
     /// </summary>
-    public int BackgroundBlurMode
+    public double CurrentScreenZoom
     {
-        get => _backgroundBlurMode;
-        set { _backgroundBlurMode = Math.Clamp(value, 0, 1); OnPropertyChanged(); }
+        get => _currentScreenZoom;
+        set { _currentScreenZoom = Math.Clamp(value, 1.0, 1.8); OnPropertyChanged(); }
+    }
+
+    /// <summary>
+    /// 「当前画面」背景的压暗程度（-100 ~ 100，默认 -30，负值压暗）。
+    /// 截屏里常有过亮的窗口，压暗一点字才压得住；与壁纸共用的 <see cref="BackgroundDim"/> 分开算，
+    /// 这样改这一档不会顺带把壁纸的明暗也改掉。
+    /// </summary>
+    public double CurrentScreenDim
+    {
+        get => _currentScreenDim;
+        set { _currentScreenDim = Math.Clamp(value, -100, 100); OnPropertyChanged(); }
     }
 
     /// <summary>

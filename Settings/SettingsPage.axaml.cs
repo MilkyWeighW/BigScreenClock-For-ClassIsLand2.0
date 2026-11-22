@@ -12,6 +12,7 @@ using System.Text.Json;
 using System.Timers;
 using System.Windows.Input;
 using Avalonia;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -78,6 +79,15 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     private const int PreviewRefreshProgressTickMs = 16;
 
     /// <summary>
+    /// 进度条的缓动曲线（ease-out：起步快、收尾慢）。
+    /// 进度值按曲线算而不是线性累加：线性 0→100 看起来是匀速爬，刷新完成却是个瞬时事件，
+    /// 先快后慢地靠到 100 更像「正在收尾」，观感也顺滑。
+    /// 时长仍是固定的 <see cref="PreviewRefreshProgressMs"/>：它是刷新完成的反馈，
+    /// 不属于开屏/退场过渡，不跟 AnimationSpeed 走（否则调慢动画时进度条也会变得拖沓）。
+    /// </summary>
+    private static readonly Easing PreviewProgressEasing = new CubicEaseOut();
+
+    /// <summary>
     /// 「会重建预览背景」的设置项：只有这些变化才走 1 秒防抖 + 进度条的自动刷新。
     /// 其它设置（字号、颜色、组件布局……）仍旧走原来的 200ms 轻量刷新，不重建背景位图 ——
     /// 拖模糊半径时每拖一格都重建一次预览底，等于反复解码 + 模糊整张图，内存会一路涨；
@@ -95,7 +105,10 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         nameof(PluginSettings.BackgroundThemeMode),
         nameof(PluginSettings.BackgroundWebUrl),
         nameof(PluginSettings.BackgroundWebFile),
-        nameof(PluginSettings.BackgroundBlurMode),
+        // 1.4.10 修订：原来的「高斯模糊取图方式」已删，第 3 档改为「当前画面」静态图，
+        // 它的景深放大 / 压暗都会重建预览底图，所以跟着走同一条 1 秒防抖 + 进度条。
+        nameof(PluginSettings.CurrentScreenZoom),
+        nameof(PluginSettings.CurrentScreenDim),
     };
 
     private DispatcherTimer? _layoutAdjustTimer;
@@ -241,7 +254,8 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         new(PluginSettings.PreviewRenderScale, PluginSettings.PreviewRenderScale);
 
     /// <summary>
-    /// 预览刷新进度（0~100）：背景类设置停手后刷新预览时从 0 跑到 100；
+    /// 预览刷新进度（0~100）：背景类设置停手后刷新预览时从 0 跑到 100
+    /// （进度值按 ease-out 曲线推进，先快后慢）；
     /// 用户还在改（1 秒防抖窗口内）时归 0 并静止，等下一次刷新再跑满。
     /// 绑在预览框下方的细进度条上——重建预览底要解码/模糊背景图，这个进度给出「刷完了」的反馈。
     /// </summary>
@@ -373,7 +387,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         StartPreviewProgress();
     }
 
-    /// <summary>进度条从 0 跑到 100（约 0.8 秒）：DispatcherTimer 逐帧推进，不阻塞 UI 线程。</summary>
+    /// <summary>进度条从 0 跑到 100（约 0.8 秒，ease-out 曲线）：DispatcherTimer 逐帧推进，不阻塞 UI 线程。</summary>
     private void StartPreviewProgress()
     {
         PreviewRefreshProgress = 0;
@@ -389,9 +403,11 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         timer.Tick += (_, _) =>
         {
             var elapsedMs = (DateTime.UtcNow - _previewProgressStartedAt).TotalMilliseconds;
-            var progress = Math.Clamp(elapsedMs / PreviewRefreshProgressMs * 100, 0, 100);
-            PreviewRefreshProgress = progress;
-            if (progress >= 100) timer.Stop();
+            var linear = Math.Clamp(elapsedMs / PreviewRefreshProgressMs, 0, 1);
+            // 按 ease-out 曲线取进度值（不是线性累加）：前几拍就跳到约 6%，越接近 100 走得越慢。
+            // 结束时 linear 正好到 1，曲线给 100，进度条不会停在 99.x。
+            PreviewRefreshProgress = PreviewProgressEasing.Ease(linear) * 100;
+            if (linear >= 1) timer.Stop();
         };
         return timer;
     }

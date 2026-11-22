@@ -10,19 +10,19 @@ using LargeScreenClockRevived.Views;
 namespace LargeScreenClockRevived.Settings;
 
 /// <summary>
-/// 背景页签的补充面板：壁纸获取（手动刷新）+ 背景模糊方式（实时/静态）+ 网页背景地址/运行时状态。
+/// 背景页签的补充面板：背景获取（手动刷新）+「当前画面」的显示参数 + 网页背景地址/运行时状态。
 ///
 /// 为什么做成自包含控件而不是往 SettingsPage 里再塞一堆成员：
 /// 设置页已经很大，而这些内容只在特定背景类型下出现；
 /// 面板自己从 <see cref="Plugin.Settings"/> 取数据、自己订阅变更，设置页只需要
 /// 在「背景」分组里放一个 &lt;settings:BackgroundExtrasPanel/&gt; 即可，零接线。
 ///
-/// 1.4.10 按第 11/12 条补了两块：
-/// - 「重新获取壁纸」按钮：只走 <see cref="WallpaperService.RequestRefresh"/> 这一条手动路径，
-///   取完由服务统一换缓存并重建图像 2/3 与预览，面板这边只显示「正在取 / 上次结果」；
-/// - 「模糊方式」下拉：写 <see cref="PluginSettings.BackgroundBlurMode"/>（0 实时 / 1 静态），
-///   并显示实时档实际用的是丙烯还是 DWM。切方式不会触发重新取图（第 10 条），
-///   静态档需要最新桌面画面时请点上面的刷新按钮。
+/// 1.4.10 修订（第 3 档改为「当前画面」）：
+/// - 「重新获取背景」按钮：只走 <see cref="WallpaperService.RequestRefresh"/> 这一条手动路径。
+///   这一档拍的是「当前屏幕」；大屏正显示时截屏会拍到自己，服务会保留上一张并提示关掉大屏再刷新。
+/// - 原先的「模糊方式（实时/静态）」下拉与「当前用的是丙烯还是 DWM」小字整套删除；
+///   换成这一档专属的「景深放大」「压暗」两个滑块（写 CurrentScreenZoom / CurrentScreenDim，
+///   只重绘不重新截屏）+ 一个共用的模糊半径滑块。
 ///
 /// 所有失败路径都只改提示文字：地址非法、WebView2 不可用都不会抛异常，
 /// 更不会影响已经打开的大屏。
@@ -31,7 +31,8 @@ public partial class BackgroundExtrasPanel : UserControl
 {
     private PluginSettings? _settings;
     private bool _updatingUrl;
-    private bool _updatingBlurMode;
+    private bool _updatingZoom;
+    private bool _updatingDim;
     private bool _updatingBlurRadius;
     private bool _servicesHooked;
 
@@ -44,7 +45,15 @@ public partial class BackgroundExtrasPanel : UserControl
         PickLocalFileButton.Click += PickLocalFile_Click;
         ClearLocalFileButton.Click += ClearLocalFile_Click;
         RefreshWallpaperButton.Click += RefreshWallpaper_Click;
-        BlurModeBox.SelectionChanged += BlurModeBox_SelectionChanged;
+
+        ZoomSlider.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Avalonia.Controls.Primitives.RangeBase.ValueProperty) OnZoomChanged();
+        };
+        DimSlider.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Avalonia.Controls.Primitives.RangeBase.ValueProperty) OnDimChanged();
+        };
         BlurRadiusSlider.PropertyChanged += (_, e) =>
         {
             if (e.Property == Avalonia.Controls.Primitives.RangeBase.ValueProperty) OnBlurRadiusChanged();
@@ -64,7 +73,7 @@ public partial class BackgroundExtrasPanel : UserControl
     }
 
     /// <summary>
-    /// 订阅设置变更：切档/改地址/改颜色/改模糊方式时刷新显示。
+    /// 订阅设置变更：切档/改地址/改颜色/改这一档的显示参数时刷新显示。
     /// 进入视觉树才挂、离开就摘，避免页面被 CI 复用后旧实例一直活着。
     /// </summary>
     private void HookSettings()
@@ -85,14 +94,13 @@ public partial class BackgroundExtrasPanel : UserControl
         _settings = null;
     }
 
-    /// <summary>获取状态与后端提示都来自服务，页面收起时必须摘掉，否则旧面板会一直被事件牵着。</summary>
+    /// <summary>获取状态来自服务，页面收起时必须摘掉，否则旧面板会一直被事件牵着。</summary>
     private void HookServiceEvents()
     {
         if (_servicesHooked) return;
         _servicesHooked = true;
         WallpaperService.RefreshStateChanged += OnRefreshStateChanged;
         WallpaperService.SnapshotChanged += OnSnapshotChanged;
-        AcrylicBackdropService.BackendChanged += OnBackendChanged;
     }
 
     private void UnhookServiceEvents()
@@ -101,7 +109,6 @@ public partial class BackgroundExtrasPanel : UserControl
         _servicesHooked = false;
         WallpaperService.RefreshStateChanged -= OnRefreshStateChanged;
         WallpaperService.SnapshotChanged -= OnSnapshotChanged;
-        AcrylicBackdropService.BackendChanged -= OnBackendChanged;
     }
 
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
@@ -110,15 +117,15 @@ public partial class BackgroundExtrasPanel : UserControl
             or nameof(PluginSettings.BackgroundWebUrl)
             or nameof(PluginSettings.BackgroundWebFile)
             or nameof(PluginSettings.BackgroundColor)
-            or nameof(PluginSettings.BackgroundBlurMode))
+            or nameof(PluginSettings.CurrentScreenZoom)
+            or nameof(PluginSettings.CurrentScreenDim)
+            or nameof(PluginSettings.WallpaperBlurRadius))
             Refresh();
     }
 
     private void OnRefreshStateChanged(object? sender, EventArgs e) => UpdateWallpaperStatus();
 
     private void OnSnapshotChanged(object? sender, EventArgs e) => UpdateWallpaperStatus();
-
-    private void OnBackendChanged(object? sender, EventArgs e) => UpdateBackendHint();
 
     /// <summary>按当前档位决定面板露出哪几段；网址输入框只在网页档下可用。</summary>
     private void Refresh()
@@ -132,50 +139,54 @@ public partial class BackgroundExtrasPanel : UserControl
 
         var kind = (BackgroundKind)settings.BackgroundKind;
         var isWallpaper = kind == BackgroundKind.Wallpaper;
-        var isNativeBlur = kind == BackgroundKind.NativeBlur;
+        var isCurrentScreen = kind == BackgroundKind.CurrentScreen;
         var isWeb = kind == BackgroundKind.WebPage;
 
         // 面板自身只在需要补充说明的档位出现，其它背景类型保持原本的设置页布局
-        IsVisible = isWallpaper || isNativeBlur || isWeb;
-        WallpaperSection.IsVisible = isWallpaper || isNativeBlur;
-        NativeBlurSection.IsVisible = isNativeBlur;
+        IsVisible = isWallpaper || isCurrentScreen || isWeb;
+        WallpaperSection.IsVisible = isWallpaper || isCurrentScreen;
+        CurrentScreenSection.IsVisible = isCurrentScreen;
         WebSection.IsVisible = isWeb;
 
-        if (isWallpaper || isNativeBlur)
+        if (isWallpaper || isCurrentScreen)
         {
-            var isStatic = isNativeBlur && settings.BackgroundBlurMode == 1;
-            WallpaperHint.Text = isStatic
-                ? "静态模糊用的是「获取」那一刻截下的桌面画面（之后固定不变），桌面/壁纸变了要点「重新获取壁纸」。"
+            RefreshWallpaperButton.Content = isCurrentScreen ? "重新获取当前画面" : "重新获取壁纸";
+            WallpaperHint.Text = isCurrentScreen
+                ? "「当前画面」拍的是获取那一刻整个屏幕的样子（不是桌面壁纸文件）：插件启动、ClassIsland 更换主题色、" +
+                  "点按钮时各取一次，之后固定不变；之后的缩放/压暗只改显示，不会重新截屏。"
                 : "插件启动、ClassIsland 更换主题色时会自动重新获取一次；桌面壁纸换了要点「重新获取壁纸」。";
             UpdateWallpaperStatus();
         }
 
-        if (isNativeBlur)
+        if (isCurrentScreen)
         {
-            NativeBlurHint.Text = "实时档优先用 Avalonia 的丙烯材质（GPU 合成），拿不到 AcrylicBlur 透明级别时" +
-                                  "自动回退 Windows DWM 实时模糊；两者都不可用会退回纯色底。静态档兼容性最好，代价是不实时。";
+            CurrentScreenHint.Text = WallpaperService.HasCurrentScreenImage
+                ? "已有当前画面截图；改下面的参数只重绘，不会重新截屏。"
+                : "还没有截到当前画面：请先关掉大屏（如果正开着）再点上面的「重新获取当前画面」。";
 
-            // 用户正在拖/点的时候不要把下拉改回去
-            if (!BlurModeBox.IsDropDownOpen)
+            _updatingZoom = true;
+            try
             {
-                _updatingBlurMode = true;
-                try { BlurModeBox.SelectedIndex = Math.Clamp(settings.BackgroundBlurMode, 0, 1); }
-                finally { _updatingBlurMode = false; }
+                ZoomSlider.Value = Math.Clamp(settings.CurrentScreenZoom, 1.0, 1.8);
+                ZoomText.Text = settings.CurrentScreenZoom.ToString("0.00") + "×";
             }
+            finally { _updatingZoom = false; }
 
-            BlurRadiusRow.IsVisible = settings.BackgroundBlurMode == 1;
-            if (BlurRadiusRow.IsVisible)
+            _updatingDim = true;
+            try
             {
-                _updatingBlurRadius = true;
-                try
-                {
-                    BlurRadiusSlider.Value = Math.Clamp(settings.WallpaperBlurRadius, 0, 64);
-                    BlurRadiusText.Text = settings.WallpaperBlurRadius.ToString("0");
-                }
-                finally { _updatingBlurRadius = false; }
+                DimSlider.Value = Math.Clamp(settings.CurrentScreenDim, -100, 100);
+                DimText.Text = DescribeDim(settings.CurrentScreenDim);
             }
+            finally { _updatingDim = false; }
 
-            UpdateBackendHint();
+            _updatingBlurRadius = true;
+            try
+            {
+                BlurRadiusSlider.Value = Math.Clamp(settings.WallpaperBlurRadius, 0, 64);
+                BlurRadiusText.Text = settings.WallpaperBlurRadius.ToString("0");
+            }
+            finally { _updatingBlurRadius = false; }
         }
 
         if (!isWeb) return;
@@ -215,7 +226,7 @@ public partial class BackgroundExtrasPanel : UserControl
         }
     }
 
-    /// <summary>「重新获取壁纸」：只走手动这一条允许的触发路径，取完服务会清旧缓存并重建图像 2/3。</summary>
+    /// <summary>「重新获取背景」：只走手动这一条允许的触发路径；这一档会重新截屏。</summary>
     private void RefreshWallpaper_Click(object? sender, RoutedEventArgs e)
     {
         try
@@ -231,30 +242,47 @@ public partial class BackgroundExtrasPanel : UserControl
         UpdateWallpaperStatus();
     }
 
-    private void BlurModeBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    /// <summary>景深放大：只写设置，由背景层立即重绘（SizeTransform 缩放），不会重新截屏。</summary>
+    private void OnZoomChanged()
     {
-        if (_updatingBlurMode || _settings is null) return;
+        if (_updatingZoom || _settings is null) return;
 
-        var mode = Math.Clamp(BlurModeBox.SelectedIndex, 0, 1);
-        if (_settings.BackgroundBlurMode == mode) return;
+        var value = Math.Round(ZoomSlider.Value, 2);
+        if (Math.Abs(_settings.CurrentScreenZoom - value) < 0.001) return;
 
         try
         {
-            _settings.BackgroundBlurMode = mode;
-            UpdateBackendHint();
-            // 切方式不重新取壁纸（第 10 条）：静态档要最新画面时由用户点刷新按钮
-            if (mode == 1)
-                WallpaperStatusText.Text = "已切到静态模糊；要截取当前桌面请点「重新获取壁纸」。";
+            _settings.CurrentScreenZoom = value;
+            ZoomText.Text = value.ToString("0.00") + "×";
         }
         catch (Exception ex)
         {
-            BlurBackendHint.Text = "切换模糊方式失败：" + ex.Message;
+            CurrentScreenHint.Text = "调整景深放大失败：" + ex.Message;
+        }
+    }
+
+    /// <summary>压暗：只写设置，由背景层的明暗遮罩立即重绘，不会重新截屏。</summary>
+    private void OnDimChanged()
+    {
+        if (_updatingDim || _settings is null) return;
+
+        var value = Math.Round(DimSlider.Value);
+        if (Math.Abs(_settings.CurrentScreenDim - value) < 0.01) return;
+
+        try
+        {
+            _settings.CurrentScreenDim = value;
+            DimText.Text = DescribeDim(value);
+        }
+        catch (Exception ex)
+        {
+            CurrentScreenHint.Text = "调整压暗失败：" + ex.Message;
         }
     }
 
     /// <summary>
-    /// 静态档的模糊半径：只写 <see cref="PluginSettings.WallpaperBlurRadius"/>，由背景层按新半径
-    /// 对「已经获取到的」静态图重新模糊——不会重新截屏、也不会重新取壁纸（第 11 条）。
+    /// 模糊半径：与壁纸共用 <see cref="PluginSettings.WallpaperBlurRadius"/>。
+    /// 背景层按新半径对「已经取到的」当前画面重新模糊——不会重新截屏（第 11 条）。
     /// </summary>
     private void OnBlurRadiusChanged()
     {
@@ -270,7 +298,7 @@ public partial class BackgroundExtrasPanel : UserControl
         }
         catch (Exception ex)
         {
-            BlurBackendHint.Text = "调整模糊半径失败：" + ex.Message;
+            CurrentScreenHint.Text = "调整模糊半径失败：" + ex.Message;
         }
     }
 
@@ -282,7 +310,9 @@ public partial class BackgroundExtrasPanel : UserControl
 
         if (busy)
         {
-            WallpaperStatusText.Text = "正在重新获取壁纸…";
+            var currentScreen = _settings is not null
+                                && (BackgroundKind)_settings.BackgroundKind == BackgroundKind.CurrentScreen;
+            WallpaperStatusText.Text = currentScreen ? "正在重新获取当前画面…" : "正在重新获取壁纸…";
             return;
         }
 
@@ -293,8 +323,13 @@ public partial class BackgroundExtrasPanel : UserControl
             : summary;
     }
 
-    private void UpdateBackendHint()
-        => BlurBackendHint.Text = AcrylicBackdropService.Describe(_settings);
+    /// <summary>压暗的显示文案：与设置页「背景明暗」同一种说法（负值压暗、正值提亮、0 不调）。</summary>
+    private static string DescribeDim(double value) => value switch
+    {
+        > 0.5 => "提亮 " + value.ToString("0") + "%",
+        < -0.5 => "压暗 " + (-value).ToString("0") + "%",
+        _ => "不调",
+    };
 
     private void ApplyUrl_Click(object? sender, RoutedEventArgs e) => ApplyUrl();
 

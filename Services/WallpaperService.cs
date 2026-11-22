@@ -20,7 +20,7 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace LargeScreenClockRevived.Services;
 
-/// <summary>「获取/重新获取壁纸」的三种触发来源（1.4.10 第 10 条）。</summary>
+/// <summary>「获取/重新获取背景」的三种触发来源（1.4.10 第 10 条）。</summary>
 public enum WallpaperRefreshReason
 {
     /// <summary>插件随 ClassIsland 启动加载时的一次性获取（a）。</summary>
@@ -29,17 +29,21 @@ public enum WallpaperRefreshReason
     /// <summary>监听到 ClassIsland 更换主题/强调色（b）。</summary>
     ThemeChanged,
 
-    /// <summary>用户在设置页点「重新获取壁纸」（c）。</summary>
+    /// <summary>用户在设置页点「重新获取壁纸 / 重新获取当前画面」（c）。</summary>
     Manual,
 }
 
 /// <summary>
-/// 读当前桌面壁纸，并负责「获取 → 处理 → 出图」的唯一入口（1.4.10 第 10/11/12 条）。
+/// 「获取 → 处理 → 出图」的唯一入口（1.4.10 第 10/11/12 条）。
+///
+/// 两种图像来源：桌面壁纸文件（<see cref="BackgroundKind.Wallpaper"/>）与
+/// 「当前画面」截屏（<see cref="BackgroundKind.CurrentScreen"/>，拍的是那一刻屏幕上的东西，
+/// **不是**读壁纸文件）。两者共用同一套取图触发与同一条 a1 降采样规则。
 ///
 /// 关键约定：
 /// 1. **只由三种方式触发获取**：启动（<see cref="EnsureStartupRefresh"/>）、CI 主题/强调色变化
 ///    （<see cref="EnsureThemeWatch"/> 的订阅）、用户手动刷新（<see cref="RequestRefresh"/>）。
-///    打开大屏、切背景档、改模糊半径、每秒刷新循环、窗口 Show 都不会走这里重新取图。
+///    打开大屏、切背景档、改模糊半径/景深放大/压暗、每秒刷新循环、窗口 Show 都不会走这里重新取图。
 /// 2. 每次获取完成后由 <see cref="WallpaperCacheService.ReplaceSnapshot"/> 整体换掉旧槽位、
 ///    清掉旧的处理结果与磁盘缓存，所以不会出现「换了壁纸还显示旧图」。
 /// 3. 处理收敛在 <see cref="PrepareForDisplayAsync"/> / <see cref="PreparePreviewAsync"/> 两个入口：
@@ -47,11 +51,11 @@ public enum WallpaperRefreshReason
 ///    否则原图直接当最终使用图，预览仍是它的 20%。改模糊半径只对已获取的图重新烘，
 ///    不会重新截屏、也不会重新读系统壁纸。
 ///
-/// 两条来源，按可靠性排序（沿用 1.4.0.0 的实现）：
+/// 壁纸来源按可靠性排序（沿用 1.4.0.0 的实现）：
 /// 1. <c>SystemParametersInfo(SPI_GETDESKWALLPAPER)</c>：系统记的静态壁纸路径；
 /// 2. 注册表 <c>HKCU\Control Panel\Desktop</c> 的 <c>Wallpaper</c> 值。
 /// 两个都拿不到就返回 null，由调用方退回纯色背景。
-/// 所有路径 try/catch：读不到/解不出最多是「没有壁纸」，绝不影响大屏与设置页。
+/// 所有路径 try/catch：读不到/解不出最多是「没有背景图」，绝不影响大屏与设置页。
 /// </summary>
 public static class WallpaperService
 {
@@ -105,6 +109,13 @@ public static class WallpaperService
         get { lock (StateGate) return _snapshotToken; }
     }
 
+    /// <summary>
+    /// 是否已经取到「当前画面」的截图。设置页用它区分「已有底图，改参数只重绘」与
+    /// 「还没截过，要先点重新获取」，避免用户在空白预览上猜。
+    /// </summary>
+    public static bool HasCurrentScreenImage
+        => WallpaperCacheService.HasSnapshot(WallpaperPixelSlot.CurrentScreen2);
+
     /// <summary>是否正在获取。</summary>
     public static bool IsRefreshing
     {
@@ -139,7 +150,7 @@ public static class WallpaperService
         QueueRefresh(WallpaperRefreshReason.Startup);
 
         // 插件 Initialize 可能早于 Avalonia Application 就绪：主题订阅挂不上就低频重试，
-        // 不然后面 CI 换主题色时不会重新获取壁纸（第 10 条 b）。
+        // 不然后面 CI 换主题色时不会重新获取背景图（第 10 条 b）。
         _ = RetryThemeWatchAsync();
     }
 
@@ -195,7 +206,7 @@ public static class WallpaperService
         }
     }
 
-    /// <summary>手动刷新（设置页「重新获取壁纸」按钮走这里）。</summary>
+    /// <summary>手动刷新（设置页「重新获取壁纸 / 重新获取当前画面」按钮都走这里）。</summary>
     public static void RequestRefresh(WallpaperRefreshReason reason = WallpaperRefreshReason.Manual)
     {
         EnsureThemeWatch();
@@ -255,21 +266,14 @@ public static class WallpaperService
                     ? WallpaperPixelSlot.Image1
                     : null;
 
-        if (kind == BackgroundKind.NativeBlur)
+        if (kind == BackgroundKind.CurrentScreen)
         {
-            // 实时模糊不画位图；静态模糊优先用「获取时截屏」的固定图，
-            // 没有（例如启动时不是静态档、后来才切过来）就退回壁纸图，至少不是一片纯色。
-            if (settings.BackgroundBlurMode == 1)
-            {
-                if (WallpaperCacheService.HasSnapshot(WallpaperPixelSlot.StaticImage2))
-                    return WallpaperPixelSlot.StaticImage2;
-                if (WallpaperCacheService.HasSnapshot(WallpaperPixelSlot.Image2))
-                    return WallpaperPixelSlot.Image2;
-                if (WallpaperCacheService.HasSnapshot(WallpaperPixelSlot.Image1))
-                    return WallpaperPixelSlot.Image1;
-            }
-
-            return null;
+            // 这一档只认「获取时截屏」的固定图，绝不拿壁纸顶替：用户要的就是屏幕当前画面。
+            // 还没截过（例如启动时不是这一档、后来才切过来）就返回 null，背景层退回背景色，
+            // 设置页会提示「关掉大屏后再点重新获取」。
+            return WallpaperCacheService.HasSnapshot(WallpaperPixelSlot.CurrentScreen2)
+                ? WallpaperPixelSlot.CurrentScreen2
+                : null;
         }
 
         return null;
@@ -279,22 +283,21 @@ public static class WallpaperService
     {
         var kind = (BackgroundKind)settings.BackgroundKind;
 
-        if (kind == BackgroundKind.NativeBlur && settings.BackgroundBlurMode == 1
-            && WallpaperCacheService.HasSnapshot(WallpaperPixelSlot.StaticImage3))
-            return WallpaperPixelSlot.StaticImage3;
+        // 当前画面的预览只能来自它自己的截图：拿壁纸预览顶替会让预览与真实大屏不一致。
+        if (kind == BackgroundKind.CurrentScreen)
+            return WallpaperCacheService.HasSnapshot(WallpaperPixelSlot.CurrentScreen3)
+                ? WallpaperPixelSlot.CurrentScreen3
+                : null;
 
         if (WallpaperCacheService.HasSnapshot(WallpaperPixelSlot.Image3))
             return WallpaperPixelSlot.Image3;
-
-        if (WallpaperCacheService.HasSnapshot(WallpaperPixelSlot.StaticImage3))
-            return WallpaperPixelSlot.StaticImage3;
 
         return null;
     }
 
     /// <summary>
     /// 取槽位克隆 → 按半径模糊 → 成品进内存缓存。模糊半径 &lt; 1 时只克隆不模糊。
-    /// 半径与尺寸都进缓存键，所以拖半径滑块只会重新烘这一张，不会重新获取壁纸。
+    /// 半径与尺寸都进缓存键，所以拖半径滑块只会重新烘这一张，不会重新取图。
     /// </summary>
     private static async Task<Bitmap?> BlurSlotAsync(WallpaperPixelSlot slot, int baseWidth, double radiusInPixels, string purpose)
     {
@@ -385,25 +388,28 @@ public static class WallpaperService
     }
 
     /// <summary>
-    /// 一次完整的获取：壁纸 → 图像 1/2/3；静态模糊档再截一张屏 → 固定图 + 预览图。
+    /// 一次完整的获取：壁纸 → 图像 1/2/3；「当前画面」档另外截一张屏 → 固定图 + 预览图。
     /// 全部在新手（局部字典）里烘好，最后才进 <see cref="WallpaperCacheService.ReplaceSnapshot"/> 整体替换。
     /// </summary>
     private static async Task<(bool Ok, string Summary)> RefreshCoreAsync(WallpaperRefreshReason reason)
     {
         var settings = Plugin.Settings;
         var kind = settings is null ? BackgroundKind.Wallpaper : (BackgroundKind)settings.BackgroundKind;
-        var blurMode = settings?.BackgroundBlurMode ?? 0;
         var blurRadius = settings?.WallpaperBlurRadius ?? 24;
         var screen = ScreenCaptureService.GetPrimaryScreenPixelSize();
         var screenWidth = Math.Max(1, screen.Width);
+        var wantsCurrentScreen = kind == BackgroundKind.CurrentScreen;
 
-        // 静态模糊每次获取都要截一张干净的桌面：大屏正显示时截屏会拍到自己，直接保留上一次的图，
-        // 别为了刷新把唯一一张静态背景换掉。用户关掉大屏后再点一次即可。
-        if (kind == BackgroundKind.NativeBlur && blurMode == 1 && !CanCaptureScreen())
-            return (false, "大屏正在显示或系统不支持截屏，已保留上一次的静态背景（关掉大屏后再刷新）");
+        // 「当前画面」每次获取都要截一张干净的桌面：大屏正显示时截屏会拍到自己，直接保留上一次的图，
+        // 别为了刷新把唯一一张能用的当前画面换成分屏自拍。用户关掉大屏后再点一次即可。
+        if (wantsCurrentScreen && !CanCaptureScreen())
+            return (false, WallpaperCacheService.HasSnapshot(WallpaperPixelSlot.CurrentScreen2)
+                ? "大屏正在显示或系统不支持截屏，已保留上一次的当前画面（关掉大屏后再刷新）"
+                : "大屏正在显示或系统不支持截屏，暂时还没取到当前画面（关掉大屏后再刷新）");
 
         var images = new Dictionary<WallpaperPixelSlot, Bitmap>();
         var parts = new List<string>();
+        string? currentScreenDetail = null;
 
         try
         {
@@ -421,28 +427,40 @@ public static class WallpaperService
                 }
             }
 
-            // 2) 静态模糊：只在「原生模糊 + 静态」这一档才截屏；其它档取一张截图纯属白占内存。
-            if (kind == BackgroundKind.NativeBlur && blurMode == 1 && CanCaptureScreen())
+            // 2) 当前画面：只在「当前画面」这一档才截屏；其它档取一张截屏纯属白占内存。
+            //    截屏本身不压暗：压暗是这一档的显示参数（CurrentScreenDim），由背景层叠遮罩完成，
+            //    所以改压暗不需要重新截屏。
+            if (wantsCurrentScreen && CanCaptureScreen())
             {
-                var captureWidth = ComputeShortSideWidth(screen.Width, screen.Height, OneAndHalfKShortSide);
+                // 与壁纸 a1 同一套规则：短边 ≥ 1440 且模糊半径 > 14 才降采样到 1.5K（短边 1080），
+                // 否则按原分辨率截。
+                var shouldDownscale = Math.Min(screen.Width, screen.Height) >= TwoKShortSide
+                                      && blurRadius > LargeBlurRadius;
+                var captureWidth = shouldDownscale
+                    ? ComputeShortSideWidth(screen.Width, screen.Height, OneAndHalfKShortSide)
+                    : screen.Width;
+
                 var capture = await Task.Run(() => ScreenCaptureService.CapturePrimaryScreen(0.0, captureWidth))
                     .ConfigureAwait(false);
                 if (capture is not null)
                 {
-                    images[WallpaperPixelSlot.StaticImage2] = capture;
+                    images[WallpaperPixelSlot.CurrentScreen2] = capture;
                     var preview = await Task.Run(() => DownscaleToPreview(capture)).ConfigureAwait(false);
-                    if (preview is not null) images[WallpaperPixelSlot.StaticImage3] = preview;
-                    parts.Add($"静态截图 {capture.PixelSize.Width}×{capture.PixelSize.Height}");
+                    if (preview is not null) images[WallpaperPixelSlot.CurrentScreen3] = preview;
+                    currentScreenDetail = shouldDownscale
+                        ? $"当前画面 {screen.Width}×{screen.Height} → 1.5K {capture.PixelSize.Width}×{capture.PixelSize.Height}"
+                        : $"当前画面 {capture.PixelSize.Width}×{capture.PixelSize.Height}";
+                    parts.Add(currentScreenDetail);
                 }
-                else if (WallpaperCacheService.HasSnapshot(WallpaperPixelSlot.StaticImage2))
+                else if (WallpaperCacheService.HasSnapshot(WallpaperPixelSlot.CurrentScreen2))
                 {
-                    // 截屏失败但手里还有上一张静态图：保留它，别退回壁纸图（那会看起来像换了背景）
+                    // 截屏失败但手里还有上一张当前画面：保留它，别退回壁纸图（那会看起来像换了背景）
                     foreach (var bitmap in images.Values)
                     {
                         try { bitmap.Dispose(); } catch { }
                     }
 
-                    return (false, "截屏失败，已保留上一次的静态背景");
+                    return (false, "截屏失败，已保留上一次的当前画面");
                 }
             }
         }
@@ -454,14 +472,14 @@ public static class WallpaperService
                 try { bitmap.Dispose(); } catch { }
             }
 
-            return (false, "获取壁纸失败，已保持纯色底");
+            return (false, "获取背景图失败，已保持纯色底");
         }
 
         if (images.Count == 0)
         {
             // 这一次什么都没取到（纯色桌面 / 文件被删 / 截屏失败）：保留上一次的图，
-            // 不要为了「清缓存」把唯一一张能用的壁纸也清掉。
-            return (false, "没取到可用的壁纸，继续使用上一次的背景图（如有）");
+            // 不要为了「清缓存」把唯一一张能用的背景图也清掉。
+            return (false, "没取到可用的背景图，继续使用上一次的背景图（如有）");
         }
 
         try
@@ -481,6 +499,14 @@ public static class WallpaperService
         lock (StateGate)
         {
             _snapshotToken = WallpaperCacheService.Generation + "|" + reason;
+        }
+
+        // 摘要按当前档位说人话：这一档拍的是屏幕画面，不是壁纸文件。
+        if (wantsCurrentScreen)
+        {
+            return (true, currentScreenDetail is { } detail
+                ? "已重新获取当前画面：" + detail
+                : "已重新获取素材，但当前画面截屏失败（大屏会沿用上一张或显示背景色）");
         }
 
         var summary = parts.Count > 0 ? "已重新获取壁纸：" + string.Join("；", parts) : "已重新获取壁纸";
@@ -675,7 +701,10 @@ public static class WallpaperService
         }
     }
 
-    /// <summary>大屏正显示时截屏会把自己拍进去：静态模糊这一轮跳过截屏，退回壁纸图。</summary>
+    /// <summary>
+    /// 大屏正显示时截屏会把自己拍进去：这一轮跳过截屏，保留上一张当前画面（或退回背景色），
+    /// 由设置页提示用户「关掉大屏后再刷新」。
+    /// </summary>
     private static bool CanCaptureScreen()
     {
         try

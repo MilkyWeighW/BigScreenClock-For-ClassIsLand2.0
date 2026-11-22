@@ -1,5 +1,6 @@
 using System;
 using Avalonia;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
@@ -30,6 +31,14 @@ public partial class FullScreenClockWindow : Window
     /// </summary>
     private CancellationTokenSource? _hideCursorCts;
     private DispatcherTimer? _fadeOutTimer;
+
+    /// <summary>
+    /// 退出淡出的缓动曲线（ease-in：起步慢、越走越快）。
+    /// 退出是「离开」，收尾要加速收掉；开屏是「到来」，用的是 ease-out，两者方向相反、观感才成对。
+    /// 只影响曲线形状，时长仍由调用方按 AnimationSpeed 换算后传进来。
+    /// </summary>
+    private static readonly Easing FadeOutEasing = new QuadraticEaseIn();
+
     /// <summary>退出淡出是否正在进行：同一时刻只允许一条淡出动画（连按 Esc / 多个关闭请求共用这一道门）。</summary>
     private bool _isFadingOut;
     /// <summary>开屏动画的代号：每次 Hide/PrepareForIntro/新 Show 都作废掉还没起跑的延迟开场。</summary>
@@ -249,7 +258,9 @@ public partial class FullScreenClockWindow : Window
 
     /// <summary>
     /// 退出大屏：整窗淡出后再真正隐藏，避免背景与组件「啪」地消失。
-    /// 动画结束把 Opacity 复位成 1，下次显示时开屏从全不透明开始。时长由调用方按「动画速率」换算。
+    /// 淡出本身是 ease-in（起步慢、越走越快），时长由调用方按「动画速率」换算
+    /// （0.5×≈960ms、1×≈480ms、2×≈240ms，都落在可接受区间）。
+    /// 动画结束把 Opacity 复位成 1，下次显示时开屏从全不透明开始。
     /// </summary>
     public void HideWithFade(int durationMs)
     {
@@ -287,7 +298,10 @@ public partial class FullScreenClockWindow : Window
         {
             var elapsed = (DateTime.UtcNow - start).TotalMilliseconds;
             var t = Math.Clamp(elapsed / durationMs, 0, 1);
-            var eased = t * t * (3 - 2 * t);   // smoothstep：两端慢、中间快，退出不突兀
+            // ease-in：透明度先慢慢退、最后一小段快速收掉（「越走越快」）。
+            // 以前用的 smoothstep 两端都慢，退出收尾拖沓；QuadraticEaseIn 起步足够缓，
+            // 又不像三次方那样前半段几乎不动。
+            var eased = FadeOutEasing.Ease(t);
             Opacity = 1 - eased;
 
             if (t < 1) return;

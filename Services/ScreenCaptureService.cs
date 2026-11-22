@@ -11,8 +11,13 @@ using Windows.Win32.UI.WindowsAndMessaging;
 namespace LargeScreenClockRevived.Services;
 
 /// <summary>
-/// 把主屏当前画面截成一张位图，同时整体压暗，用来给「纯色/半透明」这类背景当底图
-/// （让白色文字在任何桌面上都能看清）。
+/// 把主屏当前画面截成一张位图（可按比例整体压暗）。
+///
+/// 两个用途：
+/// 1. 「当前画面」背景（<see cref="Models.BackgroundKind.CurrentScreen"/>）：在三种获取时机
+///    （插件启动 / CI 换主题色 / 用户点重新获取）截一张固定底图，之后不再实时抓屏；
+///    压暗不在这里做——它改由背景层的 CurrentScreenDim 遮罩实现，改压暗不用重新截屏。
+/// 2. 开屏过渡垫底的「上一帧」截图：窗口 Show 之前拍一张干净的当前屏幕。
 ///
 /// 走 GDI 而不是渲染器：<c>RenderTargetBitmap</c> 抓的是本进程自己能渲染的东西，
 /// 抓不到别的窗口；而大屏是全屏窗口，用 BitBlt 从屏幕 DC 拷一份才是「用户此刻看到的样子」。
@@ -60,8 +65,9 @@ public static class ScreenCaptureService
 
     /// <summary>
     /// 截主屏并压暗。<paramref name="darken"/> 是压暗比例（0 = 原样，1 = 全黑），默认 0.45。
-    /// <paramref name="maxWidth"/> &gt; 0 时按比例缩小（最多这么宽）抓取：开屏过渡只需要一张
-    /// 「垫底用的上一帧」，4K 原分辨率一张就是 30MB+ 托管内存，缩到 2K 宽足够且省得多。
+    /// 「当前画面」底图传 0（压暗交给显示参数），开屏垫底截图沿用默认值。
+    /// <paramref name="maxWidth"/> &gt; 0 时按比例缩小（最多这么宽）抓取：4K 原分辨率一张就是 30MB+ 托管内存，
+    /// 需要缩略时按需给宽度；传 0 = 原分辨率。
     /// 返回的位图是 Bgra8888 + AlphaFormat.Opaque（截图本来就没有透明度），DPI 记 96。
     /// 失败返回 null。
     /// </summary>

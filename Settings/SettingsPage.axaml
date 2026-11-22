@@ -714,7 +714,7 @@
                     </controls2:SettingsExpander>
 
                     <controls2:SettingsExpander Header="背景"
-                                                Description="提取当前壁纸、纯色或自定义图片"
+                                                Description="提取当前壁纸、纯色、自定义图片、当前画面或网页"
                                                 IconSource="{controls1:FluentIconSource &#xE520;}"
                                                 IsExpanded="{Binding IsBackgroundSectionExpanded, Mode=TwoWay}">
                         <controls2:SettingsExpanderItem Content="背景类型"
@@ -726,7 +726,7 @@
                                         <ComboBoxItem Content="提取当前壁纸"/>
                                         <ComboBoxItem Content="纯色背景"/>
                                         <ComboBoxItem Content="自定义图片"/>
-                                        <ComboBoxItem Content="原生实时模糊"/>
+                                        <ComboBoxItem Content="当前画面"/>
                                         <ComboBoxItem Content="网页（WebView2）"/>
                                     </ComboBox>
                                     <!-- 切到网页背景被拦下时（WebView2 不可用）在这里说清楚原因，
@@ -844,7 +844,7 @@
                             </controls2:SettingsExpanderItem.Footer>
                         </controls2:SettingsExpanderItem>
 
-                        <!-- 网页地址 / 实时模糊说明 / WebView2 可用性提示，由 bg 任务的面板自己按背景类型显隐 -->
+                        <!-- 网页地址 / 当前画面参数 / WebView2 可用性提示，由背景面板自己按背景类型显隐 -->
                         <settings:BackgroundExtrasPanel Margin="0 8 0 0"/>
 
                     </controls2:SettingsExpander>

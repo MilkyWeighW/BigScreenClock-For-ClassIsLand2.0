@@ -1,23 +1,27 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="LargeScreenClockRevived.Settings.BackgroundExtrasPanel"
              IsVisible="False">
 
-    <!-- 背景页签的补充面板：壁纸获取（启动/主题色变化/手动刷新）+ 背景模糊方式（实时/静态）
+    <!-- 背景页签的补充面板：背景获取（启动 / CI 换主题色 / 手动刷新）+ 「当前画面」的显示参数
          + 网页背景地址/运行时状态。
          做成自包含控件（自己从 Plugin.Settings 取数据），设置页只需把它插进「背景」分组，
-         不用为它的内部逻辑再写任何代码。整块按背景类型显隐，其它类型保持原本的设置页布局。 -->
+         不用为它的内部逻辑再写任何代码。整块按背景类型显隐，其它类型保持原本的设置页布局。
+
+         1.4.10 修订：第 3 档从「实时模糊」改成静态的「当前画面」，
+         原先的「模糊方式」下拉与「当前用的是丙烯/DWM」小字整套删除；
+         这一档只留三个显示参数：景深放大、压暗、模糊半径（都不重新截屏，只重绘）。 -->
     <StackPanel Spacing="10">
 
-        <!-- 壁纸获取：只在「提取当前壁纸」/「原生模糊」下出现。
+        <!-- 背景获取：壁纸与「当前画面」共用同一个入口，按钮文案按当前档位变。
              第 10 条要求「获取」只有启动、CI 换主题色、用户手动刷新三种触发，
              所以这里只放一个手动入口，并写清楚另外两种是自动的。 -->
         <StackPanel x:Name="WallpaperSection" Spacing="4" IsVisible="False">
-            <TextBlock Text="壁纸获取" FontSize="13" FontWeight="SemiBold"/>
+            <TextBlock Text="背景获取" FontSize="13" FontWeight="SemiBold"/>
             <TextBlock x:Name="WallpaperHint" FontSize="12" TextWrapping="Wrap"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
             <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button x:Name="RefreshWallpaperButton" Content="重新获取壁纸" FontSize="12"
+                <Button x:Name="RefreshWallpaperButton" Content="重新获取背景" FontSize="12"
                         Padding="12,5" CornerRadius="6" Cursor="Hand"/>
                 <TextBlock x:Name="WallpaperStatusText" FontSize="12" TextWrapping="Wrap"
                            MaxWidth="360" VerticalAlignment="Center"
@@ -25,19 +29,41 @@
             </StackPanel>
         </StackPanel>
 
-        <!-- 原生模糊：实时 / 静态两种，以及当前实际用的是哪一种（丙烯 / DWM / 静态） -->
-        <StackPanel x:Name="NativeBlurSection" Spacing="4" IsVisible="False">
-            <TextBlock Text="背景模糊" FontSize="13" FontWeight="SemiBold"/>
-            <TextBlock x:Name="NativeBlurHint" FontSize="12" TextWrapping="Wrap"
+        <!-- 当前画面：截屏做成的固定模糊底图，只在取图那三种时机更新；下面三项都只影响显示 -->
+        <StackPanel x:Name="CurrentScreenSection" Spacing="6" IsVisible="False">
+            <TextBlock Text="当前画面" FontSize="13" FontWeight="SemiBold"/>
+            <TextBlock x:Name="CurrentScreenHint" FontSize="12" TextWrapping="Wrap"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-            <TextBlock Text="模糊方式" FontSize="12" Margin="0,4,0,0"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-            <ComboBox x:Name="BlurModeBox" FontSize="13" MinWidth="220" HorizontalAlignment="Left">
-                <ComboBoxItem Content="实时（丙烯优先，不可用回退 DWM）"/>
-                <ComboBoxItem Content="静态（获取时截屏，固定模糊图）"/>
-            </ComboBox>
-            <!-- 静态档的模糊半径为壁纸那条设置（0~64 屏幕像素）；实时档的模糊由系统/合成器决定，不在这里调 -->
-            <StackPanel x:Name="BlurRadiusRow" Spacing="4" IsVisible="False">
+
+            <!-- 景深放大：把固定底图放大一圈，边缘裁掉，画面才有「镜头在屏幕外一层」的纵深 -->
+            <StackPanel Spacing="4">
+                <TextBlock Text="景深放大" FontSize="12"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Slider x:Name="ZoomSlider" Width="180" Minimum="1.0" Maximum="1.8"
+                            TickFrequency="0.01" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="ZoomText" FontSize="12" Width="52" TextAlignment="Center"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- 压暗：负值压暗、正值提亮；与壁纸的「背景明暗」分开存，改这一档不会顺带改壁纸 -->
+            <StackPanel Spacing="4">
+                <TextBlock Text="压暗" FontSize="12"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Slider x:Name="DimSlider" Width="180" Minimum="-100" Maximum="100"
+                            TickFrequency="1" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="DimText" FontSize="12" Width="52" TextAlignment="Center"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- 模糊半径与壁纸共用设置项（WallpaperBlurRadius，0~64 屏幕像素）。
+                 半径变化只在已取到的截屏上重新模糊，不会重新截屏。 -->
+            <StackPanel x:Name="BlurRadiusRow" Spacing="4">
                 <TextBlock Text="模糊半径" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -48,8 +74,6 @@
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
                 </StackPanel>
             </StackPanel>
-            <TextBlock x:Name="BlurBackendHint" FontSize="12" TextWrapping="Wrap"
-                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
         </StackPanel>
 
         <!-- 网页背景：地址输入 + 应用 + WebView2 运行时状态 -->
