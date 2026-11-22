@@ -8,6 +8,11 @@
          做成一整层而不是塞进窗口背景，是为了让「旧画面淡出 / 新画面淡入」这套过渡能自己演。 -->
     <Border x:Name="ClipBorder" ClipToBounds="True" CornerRadius="0">
         <Grid>
+            <!-- 实时模糊（第 12 条）：丙烯材质由 Avalonia 合成器画（GPU），
+                 只在窗口真的拿到 AcrylicBlur 透明级别时显示；否则隐藏、交给 DWM 兜底。
+                 Material 在代码里建（见 BackgroundLayer/ApplyLiveBlur），XAML 里不写颜色常量。 -->
+            <ExperimentalAcrylicBorder x:Name="AcrylicLayer" IsVisible="False"/>
+
             <!-- 纯色背景类型用（其它类型时透明、不显示） -->
             <Border x:Name="SolidFill" Opacity="0"/>
 
@@ -18,8 +23,8 @@
                  让「压暗」本身也有过渡，而不是第一帧直接黑一下。目标画面淡入时不参与。 -->
             <Border x:Name="IntroVeil" Background="#000000" Opacity="0"/>
 
-            <!-- 目标画面：壁纸 / 自定义图片。壁纸的景深放大用代码里创建的 ScaleTransform 做
-                 （XAML 里 RenderTransform 内的命名元素不生成字段，故不在 XAML 里挂）。 -->
+            <!-- 目标画面：壁纸 / 自定义图片 / 静态模糊的固定位图。壁纸的景深放大用代码里创建的
+                 ScaleTransform 做（XAML 里 RenderTransform 内的命名元素不生成字段，故不在 XAML 里挂）。 -->
             <Image x:Name="TargetImage" Stretch="UniformToFill" Opacity="0"
                    RenderTransformOrigin="0.5,0.5"/>
 

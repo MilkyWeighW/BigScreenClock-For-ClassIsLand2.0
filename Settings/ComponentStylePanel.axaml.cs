@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using LargeScreenClockRevived.Models;
 
@@ -92,6 +93,7 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
     private static readonly int[] FontWeights = { 0, 300, 400, 500, 600, 700, 800, 900 };
 
     private ComponentLayout? _layout;
+    private string? _componentId;
     private bool _refreshing;
 
     public ComponentStyleViewModel()
@@ -109,7 +111,13 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
             ? null
             : settings.GetComponentLayout(componentId);
 
-        if (ReferenceEquals(_layout, layout)) return;
+        _componentId = componentId;
+
+        if (ReferenceEquals(_layout, layout))
+        {
+            RaiseAll();
+            return;
+        }
 
         if (_layout is not null) _layout.PropertyChanged -= OnLayoutPropertyChanged;
         _layout = layout;
@@ -118,7 +126,14 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
         RaiseAll();
     }
 
-    /// <summary>「恢复默认外观」：大小/位置/长宽比/字体/材质全部回默认（不动启用与顺序）。</summary>
+    /// <summary>
+    /// 当前选中的是不是贴纸（<c>image:实例id</c>）。贴纸只是图片：字体 / 文字材质 / 前景色都不适用，
+    /// 面板里这几行要隐藏（图片入口在设置页下方的「贴纸」面板）。
+    /// </summary>
+    public bool IsSticker => !string.IsNullOrWhiteSpace(_componentId)
+                             && ComponentIds.TryGetImageInstanceId(_componentId, out _);
+
+    /// <summary>「恢复默认外观」：大小/位置/长宽比/字体/材质/颜色全部回默认（不动启用与顺序）。</summary>
     public void Reset()
     {
         _layout?.Reset();
@@ -205,6 +220,75 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
         }
     }
 
+    // ===== 逐组件颜色 =====
+
+    /// <summary>颜色模式下拉：0 = 跟随主题色（AccentColor 为空），1 = 自定义颜色。</summary>
+    public int AccentModeIndex
+    {
+        get => IsAccentCustom ? 1 : 0;
+        set
+        {
+            if (_layout is null) return;
+            if (value <= 0)
+            {
+                if (string.IsNullOrWhiteSpace(_layout.AccentColor)) return;
+                _layout.AccentColor = "";
+            }
+            else
+            {
+                if (!string.IsNullOrWhiteSpace(_layout.AccentColor)) return;
+                // 切到自定义时别让颜色选择器停在透明/黑色上：以当前时钟字体色作为起点，
+                // 用户看到的「原来的颜色」就是它，从这里再调才不会觉得「一选就变了」。
+                _layout.AccentColor = DefaultAccentColor.ToString();
+            }
+
+            OnPropertyChanged(nameof(AccentModeIndex));
+            OnPropertyChanged(nameof(IsAccentCustom));
+            OnPropertyChanged(nameof(AccentColorValue));
+            OnPropertyChanged(nameof(AccentColorHex));
+            OnPropertyChanged(nameof(AccentColorBrush));
+        }
+    }
+
+    /// <summary>是否处于「自定义颜色」档。</summary>
+    public bool IsAccentCustom => !string.IsNullOrWhiteSpace(_layout?.AccentColor);
+
+    /// <summary>自定义颜色选择器绑的颜色（跟随主题色时显示主题的字体色，仅作预览）。</summary>
+    public Color AccentColorValue
+    {
+        get => ParseColor(_layout?.AccentColor) ?? DefaultAccentColor;
+        set
+        {
+            if (_layout is null) return;
+            var hex = value.ToString();   // Avalonia 的 Color.ToString() = #AARRGGBB，Color.Parse/TryParse 可读回
+            if (string.Equals(_layout.AccentColor, hex, StringComparison.Ordinal)) return;
+            _layout.AccentColor = hex;
+
+            OnPropertyChanged(nameof(AccentColorValue));
+            OnPropertyChanged(nameof(AccentColorHex));
+            OnPropertyChanged(nameof(AccentColorBrush));
+        }
+    }
+
+    /// <summary>颜色选择器右侧的 hex 文本（与设置页其它颜色行同一套写法）。</summary>
+    public string AccentColorHex => $"#{AccentColorValue.R:X2}{AccentColorValue.G:X2}{AccentColorValue.B:X2}";
+
+    /// <summary>颜色选择器里的小色块。</summary>
+    public IBrush AccentColorBrush => new SolidColorBrush(AccentColorValue);
+
+    /// <summary>
+    /// 切到「自定义颜色」时的起点色：大屏当前的时钟字体色（它就是这个组件原本的前景色）。
+    /// 设置页里改主题时它跟着变；读不到就退回白色。
+    /// </summary>
+    private static Color DefaultAccentColor
+        => ParseColor(Plugin.Settings?.FontColor) ?? Colors.White;
+
+    private static Color? ParseColor(string? hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex)) return null;
+        return Color.TryParse(hex, out var color) ? color : null;
+    }
+
     /// <summary>文字材质下标（0 无 / 1 磨砂 / 2 液态玻璃）。</summary>
     public int TextMaterialIndex
     {
@@ -243,6 +327,12 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(ComponentFontSizeText));
             OnPropertyChanged(nameof(FontWeightIndex));
             OnPropertyChanged(nameof(TextMaterialIndex));
+            OnPropertyChanged(nameof(IsSticker));
+            OnPropertyChanged(nameof(AccentModeIndex));
+            OnPropertyChanged(nameof(IsAccentCustom));
+            OnPropertyChanged(nameof(AccentColorValue));
+            OnPropertyChanged(nameof(AccentColorHex));
+            OnPropertyChanged(nameof(AccentColorBrush));
         }
         finally
         {

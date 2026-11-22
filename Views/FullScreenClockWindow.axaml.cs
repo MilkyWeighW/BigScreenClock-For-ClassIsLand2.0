@@ -5,6 +5,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using LargeScreenClockRevived.Services;
 using LargeScreenClockRevived.ViewModels;
 
@@ -29,6 +30,12 @@ public partial class FullScreenClockWindow : Window
     /// </summary>
     private CancellationTokenSource? _hideCursorCts;
     private DispatcherTimer? _fadeOutTimer;
+    /// <summary>退出淡出是否正在进行：同一时刻只允许一条淡出动画（连按 Esc / 多个关闭请求共用这一道门）。</summary>
+    private bool _isFadingOut;
+    /// <summary>开屏动画的代号：每次 Hide/PrepareForIntro/新 Show 都作废掉还没起跑的延迟开场。</summary>
+    private int _introGeneration;
+    /// <summary>等 ClockSurface 接上视觉树的最多次数（16ms 一拍，约 1s 兜底，超时就交给控件自己的兜底）。</summary>
+    private const int IntroAttachRetryLimit = 60;
     private bool _reassertPosted;
     private readonly DispatcherTimer _topmostGuardTimer =
         new() { Interval = TimeSpan.FromMilliseconds(TopmostGuardIntervalMs) };
@@ -64,6 +71,9 @@ public partial class FullScreenClockWindow : Window
         Closed += (_, _) =>
         {
             _topmostGuardTimer.Stop();
+            _fadeOutTimer?.Stop();
+            _fadeOutTimer = null;
+            _isFadingOut = false;
             _hideCursorCts?.Cancel();
             _hideCursorCts?.Dispose();
             _hideCursorCts = null;
@@ -168,12 +178,18 @@ public partial class FullScreenClockWindow : Window
         }
     }
 
-    /// <summary>取消正在进行的退出淡出（淡出途中用户又把大屏叫回来时用），并把透明度复位。</summary>
-    public void CancelHideFade()
+    /// <summary>
+    /// 取消正在进行的退出淡出（淡出途中用户又把大屏叫回来时用），并把透明度复位。
+    /// 返回是否真的取消了一段淡出：调用方据此区分「隐藏过程中被叫回来」与普通的重复显示。
+    /// </summary>
+    public bool CancelHideFade()
     {
+        var wasFading = _isFadingOut;
+        _isFadingOut = false;
         _fadeOutTimer?.Stop();
         _fadeOutTimer = null;
         Opacity = 1;
+        return wasFading;
     }
 
     /// <summary>
@@ -192,6 +208,7 @@ public partial class FullScreenClockWindow : Window
     /// </summary>
     public void PrepareForIntro()
     {
+        _introGeneration++;   // 作废上一次 Show 排下、还没起跑的延迟开场
         Surface?.PrepareIntro();
     }
 
@@ -201,7 +218,33 @@ public partial class FullScreenClockWindow : Window
     /// </summary>
     public void BeginBackgroundIntro(Bitmap? priorScreenshot)
     {
-        Surface?.BeginIntro(priorScreenshot);
+        StartIntroWhenAttached(++_introGeneration, priorScreenshot, 0);
+    }
+
+    /// <summary>
+    /// 等到 ClockSurface 真正接上视觉树再起开屏动画。
+    ///
+    /// 为什么不能直接调：Window.Show() 之后的首轮布局是异步的，而 CI 冷启动 / 上课提醒那一拍
+    /// UI 线程很忙，布局可能比 BackgroundLayer 内部「等挂接」的 480ms 还晚；那一等超时，这次开屏
+    /// 就退化成直接显示。自动打开（开机、首次自动触发）恰好都撞在这种繁忙时刻，手动打开时窗口
+    /// 早已挂好，于是看起来像「只有自动打开没动画」。这里用 16ms 重试把等待挪到动画入口之前，
+    /// 接上再演；超过兜底次数仍没接上就照旧交给 ClockSurface 自己的退化路径，绝不会一直藏着内容层。
+    /// </summary>
+    private void StartIntroWhenAttached(int generation, Bitmap? priorScreenshot, int attempt)
+    {
+        if (generation != _introGeneration) return;   // 又被 Hide / 新一次 Show 作废了
+        if (!IsVisible) return;
+        if (Surface is not { } surface) return;
+
+        if (!surface.IsAttachedToVisualTree() && attempt < IntroAttachRetryLimit)
+        {
+            DispatcherTimer.RunOnce(
+                () => StartIntroWhenAttached(generation, priorScreenshot, attempt + 1),
+                TimeSpan.FromMilliseconds(16));
+            return;
+        }
+
+        surface.BeginIntro(priorScreenshot);
     }
 
     /// <summary>
@@ -210,8 +253,21 @@ public partial class FullScreenClockWindow : Window
     /// </summary>
     public void HideWithFade(int durationMs)
     {
+        // 重入门：连按 Esc、或同时收到「下课自动退出 / 托盘关闭」两个请求时，只让第一条真正起动画。
+        // 否则每条都新建一个 16ms 定时器、各自写 Opacity、各自 Hide()：既反复重绘，
+        // 后一条还会在窗口已经隐藏之后再动一次透明度，把已藏起来的窗口重新拉出来闪一下。
+        if (_isFadingOut) return;
+
         _fadeOutTimer?.Stop();
         _fadeOutTimer = null;
+
+        if (!IsVisible)
+        {
+            // 窗口已经不在屏幕上：不需要淡出，只保证下一次显示从全不透明开始
+            Opacity = 1;
+            Hide();
+            return;
+        }
 
         if (durationMs <= 0)
         {
@@ -220,6 +276,7 @@ public partial class FullScreenClockWindow : Window
             return;
         }
 
+        _isFadingOut = true;
         var steps = Math.Max(1, durationMs / 16);
         var interval = Math.Max(1, durationMs / steps);
         var start = DateTime.UtcNow;
@@ -237,6 +294,7 @@ public partial class FullScreenClockWindow : Window
 
             timer.Stop();
             if (ReferenceEquals(_fadeOutTimer, timer)) _fadeOutTimer = null;
+            _isFadingOut = false;   // 淡出结束即复位：下一次 Hide 才能重新起一条动画
             Opacity = 1;   // 复位：下次 Show 时开屏动画从透明层叠开始
             Hide();
         };

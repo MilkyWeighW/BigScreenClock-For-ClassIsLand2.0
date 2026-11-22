@@ -23,7 +23,7 @@ namespace LargeScreenClockRevived.Settings;
 public partial class SettingsPage
 {
     /// <summary>
-    /// 「组件」页签里的全部静态组件（13 个，顺序 = <see cref="ComponentCatalog"/> 清单顺序；贴纸实例另外追加）。
+    /// 「组件」页签里的全部静态组件（16 个，顺序 = <see cref="ComponentCatalog"/> 清单顺序；贴纸实例另外追加）。
     /// 页面每次打开都新建，行也是一次性建好；之后只有 Layout 里的属性会变。
     /// </summary>
     public ObservableCollection<ComponentSettingItem> ComponentItems { get; } = new();
@@ -52,11 +52,9 @@ public partial class SettingsPage
     }
 
     /// <summary>
-    /// 选中项是不是某一个组件。设置页里「只属于这个组件」的那些行用它控制显隐
-    /// （字号、颜色、精确打铃、摄像头列表……），这样它们能直接长在组件设置里，
-    /// 而不必在「外观」「显示内容」里重复一份。
+    /// 选中项是不是时钟的任一段（时 / 分 / 秒 / 毫秒）。时钟四段共享「时钟字号 / 时钟字体颜色」这两项。
     /// </summary>
-    public bool IsClockSelected => IsComponentSelected("clock");
+    public bool IsClockSelected => PluginSettings.ClockComponentIds.Any(IsComponentSelected);
     public bool IsDateSelected => IsComponentSelected("date");
     public bool IsWeatherSelected => IsComponentSelected("weather");
     public bool IsRainSelected => IsComponentSelected("rainMerge");
@@ -332,7 +330,7 @@ public partial class SettingsPage
     private static int EffectiveOrder(ComponentSettingItem item) => item.Layout.Order ?? item.CatalogIndex;
 
     /// <summary>
-    /// 把 13 个静态组件的 Order 统一写成 0..12（按当前生效顺序；贴纸实例另有自己的布局）。
+    /// 把 16 个静态组件的 Order 统一写成 0..15（按当前生效顺序；贴纸实例另有自己的布局）。
     /// 只有用户点箭头挪动时才调用：平时允许 Order 是 null，省得启动就改一遍设置。
     /// </summary>
     private void NormalizeOrders()

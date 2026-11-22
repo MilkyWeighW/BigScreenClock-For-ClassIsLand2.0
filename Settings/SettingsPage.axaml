@@ -923,15 +923,16 @@
                 <controls1:IconText Glyph="&#xE813;" Text="实时预览" Margin="0 0 0 4"/>
                 <Border Background="{Binding BackgroundColorBrush}" CornerRadius="8" ClipToBounds="True">
                     <Viewbox Stretch="Uniform">
-                        <!-- 预览按最终输出分辨率的 40% 渲染：外层 Panel 只有屏幕的 40% 大，
+                        <!-- 预览按最终输出分辨率的 20% 渲染：外层 Panel 只有屏幕的 20% 大，
                              ClockSurface 仍按整屏逻辑尺寸（PreviewSource*）排版、再整体缩 PreviewRenderScale。
                              这样预览里的字号/换行/位置与全屏输出用的是同一套布局数值，
-                             40% 只是渲染侧的降采样，不改设置、也不动大屏窗口。
+                             20% 只是渲染侧的降采样：位图 backing 更小，外层 Viewbox 再放大回预览框宽度，
+                             观感不变，不改设置、也不动大屏窗口。
                              又因为 ClockSurface 的 DataContext 已经被换成 ViewModel，
                              它身上的宽高必须用 ElementName 从本页取，不能走 DataContext。 -->
                         <Panel x:Name="PreviewHost" Width="{Binding PreviewWidth}" Height="{Binding PreviewHeight}">
                             <LayoutTransformControl LayoutTransform="{Binding PreviewScaleTransform}">
-                                <views:ClockSurface IsPreview="True" IsHitTestVisible="False"
+                                <views:ClockSurface x:Name="PreviewClockSurface" IsPreview="True" IsHitTestVisible="False"
                                                     BackdropCornerRadius="8"
                                                     Width="{Binding DataContext.PreviewSourceWidth, ElementName=PreviewHost}"
                                                     Height="{Binding DataContext.PreviewSourceHeight, ElementName=PreviewHost}"
@@ -940,6 +941,13 @@
                         </Panel>
                     </Viewbox>
                 </Border>
+                <!-- 预览刷新进度：背景类设置（背景类型/明暗/景深/模糊半径/背景图/网页）停手约 1 秒后
+                     才重建预览底，这条细进度就是那次刷新的反馈；用户还在拖时它停在 0，不抢眼。 -->
+                <ProgressBar Height="3" Minimum="0" Maximum="100"
+                             Value="{Binding PreviewRefreshProgress}"
+                             VerticalAlignment="Center"
+                             Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                             Foreground="{Binding ProgressColorBrush}"/>
                 <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                         Background="#2e7d32" CornerRadius="6" Padding="14,7"
                         Cursor="Hand" Click="TestButton_Click">

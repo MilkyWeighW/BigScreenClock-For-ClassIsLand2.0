@@ -177,15 +177,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     /// </summary>
     public ObservableCollection<NoisyDisplaySegment> NoisyDisplaySegments { get; } = new();
 
-    /// <summary>
-    /// 底部记录规则是否显示（鼠标悬停计数区域时）。
-    /// </summary>
-    public bool ShowCountRules
-    {
-        get => _showCountRules;
-        set { _showCountRules = value; OnPropertyChanged(); }
-    }
-
     // ===== 「正在记录」提示（段起算后实时显示，一般黄 / 吵闹红） =====
 
     private bool _isRecordingVisible;
@@ -209,8 +200,10 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             _isRecordingVisible = value;
             OnPropertyChanged();
             NotifyRecordingPlacement();
-            // 它一亮，「暂未记录到吵闹」就得让位（见 AddIdleSegment），左边计数片段要跟着重算
+            // 「正在记录」出现/消失会改变计数行的宽度与含义：计数片段重算，
+            // 悬停小字「暂未记录到吵闹」也要跟着让位（见 UpdateNoiseIdleHint）。
             UpdateNoisyDisplay();
+            UpdateNoiseIdleHint();
         }
     }
 
@@ -277,24 +270,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// 记录规则（鼠标悬停计数区域时以提示显示）。
-    /// </summary>
-    public string CountRulesText
-    {
-        get
-        {
-            var parts = new List<string>
-            {
-                $"一段噪音累计满 {_settings.NoisySustainSeconds:0.#} 秒记一次",
-                $"一段内回落不超过 {_settings.FallWindowSeconds:0.#} 秒并成一次",
-                "一段噪音按一般/吵闹的时长占比归属：吵闹占一半及以上记「吵闹」，否则记「一般」",
-            };
-            if (_settings.SkipFirst3Min) parts.Add($"上课开始后 {_settings.SkipFirstMinutes} 分钟内不记录");
-            return string.Join("，", parts);
-        }
-    }
-
-    /// <summary>
     /// 构建计数区域分段（课程名/一般黄/吵闹红/保护提示）。
     /// 只在上课期间显示；课间/非上课时段内部仍可记录，但显示隐藏。
     /// </summary>
@@ -343,27 +318,56 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                     Icon = IconGlyph.Of(LucideIconKind.Hourglass),
                     Foreground = Chrome.TextPrimary,
                 });
-            else
-                AddIdleSegment(list);
-        }
-        else
-        {
-            AddIdleSegment(list);
+            // 保护期结束又还没有任何记录：计数行就留空。
+            // 「暂未记录到吵闹」改成鼠标靠近时才出现的一行小字（见 ShowNoiseIdleHint），
+            // 不能再常驻在这里——它既占宽（把课程名挤到列外），又和右边的「正在记录」自相矛盾。
         }
     }
 
+    /// <summary>鼠标是否靠近计数区（视图在 PointerEntered/PointerExited 里通过 <see cref="SetNoiseHintPointer"/> 维护）。</summary>
+    private bool _noiseHintPointerInside;
+
+    private bool _showNoiseIdleHint;
+
     /// <summary>
-    /// 「暂未记录到吵闹」那一段。右边的「正在记录」已经亮着时不再显示：
-    /// 正记着还说「没记录到」自相矛盾，两句叠一行又把左边的课程名挤到列外被裁掉。
+    /// 是否显示「暂未记录到吵闹」小字：只在鼠标靠近计数区、且当节课还没有任何一般/吵闹记录时为真。
+    /// 它不是计数片段，不占计数行的宽度；平时没人看的时候就该消失。
     /// </summary>
-    private void AddIdleSegment(List<NoisyDisplaySegment> list)
+    public bool ShowNoiseIdleHint
     {
-        if (IsRecordingVisible) return;
-        list.Add(new NoisyDisplaySegment { Text = "暂未记录到吵闹", Icon = CheckIcon, Foreground = Chrome.TextPrimary });
+        get => _showNoiseIdleHint;
+        private set
+        {
+            if (_showNoiseIdleHint == value) return;
+            _showNoiseIdleHint = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>计数区旁的小字提示文案（视图直接绑定，不再拼说明性长句）。</summary>
+    public string NoiseIdleHintText => "暂未记录到吵闹";
+
+    /// <summary>视图在计数区 PointerEntered/PointerExited 时调用：只影响这行悬停小字的显隐。</summary>
+    public void SetNoiseHintPointer(bool isNear)
+    {
+        if (_noiseHintPointerInside == isNear) return;
+        _noiseHintPointerInside = isNear;
+        UpdateNoiseIdleHint();
+    }
+
+    /// <summary>重算悬停小字：有记录、正在记录、或鼠标不在计数区时都不显示。</summary>
+    private void UpdateNoiseIdleHint()
+    {
+        ShowNoiseIdleHint = _noiseHintPointerInside
+                            && !IsRecordingVisible   // 正记着还说「没记录到」自相矛盾
+                            && _counter.NormalCount == 0
+                            && _counter.NoisyCount == 0;
     }
 
     private void UpdateNoisyDisplay()
     {
+        // 计数被清零/累加后，悬停小字也跟着变（这条路径覆盖换课清零、事件计数、保护期结束）
+        UpdateNoiseIdleHint();
         var segments = BuildNoisySegments();
         var signature = string.Join("|", segments.Select(s =>
             s.Text + ":" + s.Icon + ":" + (IsCountNoisy(s.Foreground) ? "R"

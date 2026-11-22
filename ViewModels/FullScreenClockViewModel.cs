@@ -77,9 +77,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     /// <summary>给设置页预览的「吵闹」示意文字用。</summary>
     public IBrush CountNoisyForeground => CountNoisy;
 
-    // 计数区「暂未记录到吵闹」前的对勾图标字形（矢量）
-    private static readonly string CheckIcon = IconGlyph.Of(LucideIconKind.CircleCheck);
-
     // 音量条档位：档位名来自 NoiseLevelDisplay（与检测器分级同源），
     // 五档高亮、右侧状态、填充色全部以 AnimatedProgress 反推出的 CurrentSlot 为唯一源，避免不同步。
     private static readonly string[] SlotNames = NoiseLevelDisplay.SlotNames;
@@ -144,7 +141,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     private bool _loadingSchedule;    // 课表异步重载进行中：防止每秒的换天检查排队重入
     private System.Timers.Timer? _antiScreensaverTimer;
     private string _noisyDisplaySignature = "";
-    private bool _showCountRules;
 
     // ===== 提醒面板数据（跟随 CI 组件配置 + CI 天气缓存 + 摄像头占用） =====
     private readonly ReminderData _reminderData = new();
@@ -176,6 +172,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         _decibelService.PropertyChanged += OnDecibelPropertyChanged;
         _decibelService.NoiseEventRaised += OnNoiseEventRaised;
         _settings.PropertyChanged += OnSettingsPropertyChanged;
+        HookClockTicker();   // 毫秒组件的 33ms ticker：只在窗口可见且它启用时跑，见 Clock.cs
 
         for (var i = 0; i < SlotNames.Length; i++)
             _noiseLevelSlots.Add(new NoiseLevelSlotItem(SlotNames[i], SlotTextBrushesDark[i], SlotReachedBrushesDark[i]));
@@ -207,13 +204,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             ClockFontSize = _settings.ClockFontSize;
             CourseInfoFontSize = _settings.CourseInfoFontSize;
             CountFontSize = _settings.CountFontSize;
-        }
-        else if (args.PropertyName is nameof(PluginSettings.SkipFirst3Min)
-            or nameof(PluginSettings.SkipFirstMinutes)
-            or nameof(PluginSettings.NoisySustainSeconds)
-            or nameof(PluginSettings.FallWindowSeconds))
-        {
-            OnPropertyChanged(nameof(CountRulesText));
         }
         else if (args.PropertyName is nameof(PluginSettings.ShowReminderPanel)
             or nameof(PluginSettings.ShowWeatherReminder)
@@ -300,7 +290,14 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     public string CurrentTime
     {
         get => _currentTime;
-        set => SetProperty(ref _currentTime, value);
+        set
+        {
+            if (!SetProperty(ref _currentTime, value)) return;
+            // 时钟拆成「时/分/秒/毫秒」四段独立组件后，四段读数从这里拆出去
+            // （毫秒由独立的 33ms ticker 刷新，见 FullScreenClockViewModel.Clock.cs）。
+            // CurrentTime 保留：老引用（比如设置页预览的占位判断）还能照常读整串时间。
+            UpdateClockParts(value);
+        }
     }
 
     public string CurrentDate

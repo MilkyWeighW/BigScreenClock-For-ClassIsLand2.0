@@ -21,7 +21,12 @@ namespace LargeScreenClockRevived.Views;
 /// - 本类不是控件、没有视觉节点：由 <see cref="ComponentHost"/> 在组件内容层上调用它；
 /// - 对每个 <see cref="TextBlock"/> 快照 (Foreground, Effect)，用 SetCurrentValue 盖上材质画刷与效果
 ///   （保留绑定：换主题/改颜色时绑定仍会更新，本类检测到再按新颜色重建）；
+/// - 快照按「这块文字自己最后一次的原始值」记录：绑定后来换过颜色（主题切换、逐组件自定义颜色），
+///   就以新值为准更新快照，绝不用第一次见到的旧值把已经变过的文字还原回去；
+/// - 逐组件自定义颜色通过 <see cref="SetAccentColor"/> 传进来当基准色，不另写文字前景 ——
+///   这样快照里始终是「没套材质时这块文字本该有的颜色」，换色/还原都不会串；
 /// - 原 Foreground 不是纯色的文字块（渐变/图片画刷）跳过，不硬改；
+/// - 只处理文字：图标不套 Effect（模糊/投影会让图标边缘发虚、读不清），图标上色由 ComponentHost 负责；
 /// - Mode = None / Detach 时按快照恢复；
 /// - 画刷按 (材质档位, 基准色) 缓存，布局回调里不 new；效果对象按文字块各建一份（Avalonia 的 Effect
 ///   实例不跨控件共用），但只在档位/基准色变化时创建，正常刷新不重建。
@@ -43,11 +48,12 @@ public sealed class TextMaterialLayer
     /// <summary>基准色 → 渐变画刷（同色文字共用；换主题时新的基准色自然命中另一项）。</summary>
     private readonly Dictionary<(TextMaterialMode Mode, uint Argb), LinearGradientBrush> _brushCache = new();
 
-    /// <summary>已经套过材质的文字块 → 快照与当前应用的画刷（用来判断是否需要重建/还原）。</summary>
+    /// <summary>已经套过材质的文字块 → 该块自己的原始值与当前套上去的画刷/效果。</summary>
     private readonly Dictionary<TextBlock, AppliedText> _applied = new();
 
     private Visual? _source;
     private TextMaterialMode _mode = TextMaterialMode.None;
+    private Color? _accentColor;
     private bool _hooked;
 
     /// <summary>本类当前套的材质档位（0 无 / 1 磨砂 / 2 液态玻璃）。</summary>
@@ -61,6 +67,23 @@ public sealed class TextMaterialLayer
             RestoreAll();
             _mode = value;
             ApplyAll();
+        }
+    }
+
+    /// <summary>
+    /// 组件自定义前景色（null = 用文字自己的前景色当基准）。由 <see cref="ComponentHost"/> 在每次 Apply 时同步。
+    /// 换色只重建画刷，不动快照 —— 快照里始终是「没套材质时本该有的颜色」。
+    /// </summary>
+    public void SetAccentColor(Color? accentColor)
+    {
+        if (_accentColor == accentColor) return;
+        _accentColor = accentColor;
+        if (_mode == TextMaterialMode.None || _source is null) return;
+
+        foreach (var (text, state) in _applied)
+        {
+            RefreshOriginalIfExternal(text, state);
+            if (!ApplyMaterial(text, state)) RestoreEffect(text, state);
         }
     }
 
@@ -124,49 +147,86 @@ public sealed class TextMaterialLayer
     {
         if (_applied.TryGetValue(text, out var state))
         {
-            // 画刷还是我们放的那一份 → 没动过，跳过
-            if (ReferenceEquals(text.GetValue(TextBlock.ForegroundProperty), state.Brush)) return;
+            RefreshOriginalIfExternal(text, state);
 
-            // 外部改了 Foreground（换主题、改文字颜色、绑定更新）：
-            // 还是纯色就以新颜色为基准重建；变成非纯色就还原并放弃这个文字块。
-            if (text.GetValue(TextBlock.ForegroundProperty) is ISolidColorBrush { Color: var changed })
-            {
-                var rebuilt = Build(text, changed);
-                SetMaterial(text, rebuilt);
+            // 画刷还是我们放的那一份 → 没动过，跳过（基准色变化由 SetAccentColor 直接重建）
+            if (state.Brush is not null
+                && ReferenceEquals(text.GetValue(TextBlock.ForegroundProperty), state.Brush))
                 return;
-            }
 
-            Restore(text, state);
-            _applied.Remove(text);
+            if (!ApplyMaterial(text, state)) RestoreEffect(text, state);
             return;
         }
 
-        // 第一次处理：只认纯色文字。渐变/图片画刷做不出「同色系玻璃」，硬改反而更丑，直接跳过。
-        if (text.GetValue(TextBlock.ForegroundProperty) is not ISolidColorBrush { Color: var baseColor }) return;
-
-        var applied = Build(text, baseColor);
-        SetMaterial(text, applied);
-    }
-
-    /// <summary>生成并套上这一份材质，同时记下原始值以便还原。</summary>
-    private void SetMaterial(TextBlock text, AppliedText applied)
-    {
-        try { text.SetCurrentValue(Visual.EffectProperty, applied.Effect); } catch { /* 控件正在销毁 */ }
-        try { text.SetCurrentValue(TextBlock.ForegroundProperty, applied.Brush); } catch { /* 控件正在销毁 */ }
-        _applied[text] = applied;
+        // 第一次处理：记下「没套材质时这块文字本来的值」，以后还原就回到这里
+        var created = new AppliedText
+        {
+            OriginalForeground = text.GetValue(TextBlock.ForegroundProperty),
+            OriginalEffect = text.GetValue(Visual.EffectProperty),
+        };
+        if (ApplyMaterial(text, created)) _applied[text] = created;
     }
 
     /// <summary>
-    /// 按当前档位与基准色造一套「字形材质」：半透明渐变前景 + 边缘模糊/投影效果。
-    /// 效果对象每个文字块各一份（Avalonia 里 Effect 实例不跨控件共用），但只在档位/基准色变化时新建。
+    /// 前景/效果被外部改过（绑定更新、主题切换）时，把外部这份记成新的原始值。
+    /// 这是「还原快照按每块文字自己的原始值记录」的关键：旧实现一直用第一次见到的值还原，
+    /// 于是换过主题之后再关材质，文字会退回上一套主题色。
     /// </summary>
-    private AppliedText Build(TextBlock text, Color baseColor)
+    private static void RefreshOriginalIfExternal(TextBlock text, AppliedText state)
     {
-        var originalForeground = text.GetValue(TextBlock.ForegroundProperty);
-        var originalEffect = text.GetValue(Visual.EffectProperty);
+        var currentForeground = text.GetValue(TextBlock.ForegroundProperty);
+        if (state.Brush is null || !ReferenceEquals(currentForeground, state.Brush))
+            state.OriginalForeground = currentForeground;
 
-        var brush = GetBrush(baseColor);
-        IEffect? effect = _mode switch
+        var currentEffect = text.GetValue(Visual.EffectProperty);
+        if (state.Effect is null || !ReferenceEquals(currentEffect, state.Effect))
+            state.OriginalEffect = currentEffect;
+    }
+
+    /// <summary>
+    /// 按当前基准色套一次材质。返回 false 表示这块文字不适用（前景不是纯色且没有组件颜色），
+    /// 调用方负责把效果还原掉。
+    /// </summary>
+    private bool ApplyMaterial(TextBlock text, AppliedText state)
+    {
+        var baseColor = _accentColor ?? (state.OriginalForeground as ISolidColorBrush)?.Color;
+        if (baseColor is not { } color)
+        {
+            state.Brush = null;
+            state.Effect = null;
+            return false;
+        }
+
+        state.BaseColor = color;
+        state.Brush = GetBrush(color);
+        state.Effect = BuildEffect();
+
+        try { text.SetCurrentValue(TextBlock.ForegroundProperty, state.Brush); } catch { /* 控件正在销毁 */ }
+        try { text.SetCurrentValue(Visual.EffectProperty, state.Effect); } catch { /* 控件正在销毁 */ }
+        return true;
+    }
+
+    /// <summary>只还原效果、把前景留给文字自己（基准色不是纯色、做不出同色系玻璃时）。</summary>
+    private static void RestoreEffect(TextBlock text, AppliedText state)
+    {
+        if (state.Effect is not null)
+        {
+            try
+            {
+                if (ReferenceEquals(text.GetValue(Visual.EffectProperty), state.Effect))
+                    text.SetCurrentValue(Visual.EffectProperty, state.OriginalEffect);
+            }
+            catch { /* 控件已销毁 */ }
+        }
+
+        state.Effect = null;
+        state.Brush = null;
+    }
+
+    /// <summary>按当前档位造一个「字形效果」：磨砂柔边 / 液态玻璃投影。每块文字各一份实例。</summary>
+    private IEffect? BuildEffect()
+    {
+        return _mode switch
         {
             // 磨砂字：极轻的模糊只柔化字形边缘，看起来像蒙了一层细砂，又不至于糊掉笔画
             TextMaterialMode.Frosted => new BlurEffect { Radius = FrostedBlurRadius },
@@ -179,8 +239,6 @@ public sealed class TextMaterialLayer
             },
             _ => null,
         };
-
-        return new AppliedText(baseColor, brush, effect, originalForeground, originalEffect);
     }
 
     /// <summary>取（并缓存）以基准色为基调的渐变画刷。</summary>
@@ -236,15 +294,32 @@ public sealed class TextMaterialLayer
     /// <summary>把一块文字还原成材质之前的 Foreground / Effect（用 SetCurrentValue，绑定不会丢）。</summary>
     private static void Restore(TextBlock text, AppliedText state)
     {
-        try { text.SetCurrentValue(Visual.EffectProperty, state.OriginalEffect); } catch { /* 控件已销毁 */ }
-        try { text.SetCurrentValue(TextBlock.ForegroundProperty, state.OriginalForeground); } catch { /* 控件已销毁 */ }
+        try
+        {
+            // 只有前景还是我们放的才按快照还原；外部已经改过（主题/组件颜色）就以外部为准，
+            // 不能拿旧快照把新颜色盖掉。
+            if (state.Brush is null
+                || ReferenceEquals(text.GetValue(TextBlock.ForegroundProperty), state.Brush))
+                text.SetCurrentValue(TextBlock.ForegroundProperty, state.OriginalForeground);
+        }
+        catch { /* 控件已销毁 */ }
+
+        try
+        {
+            if (state.Effect is null
+                || ReferenceEquals(text.GetValue(Visual.EffectProperty), state.Effect))
+                text.SetCurrentValue(Visual.EffectProperty, state.OriginalEffect);
+        }
+        catch { /* 控件已销毁 */ }
     }
 
-    /// <summary>一块文字被材质改之前的样子 + 当前套上去的画刷（判断是否被外部改过）。</summary>
-    private sealed record AppliedText(
-        Color BaseColor,
-        IBrush Brush,
-        IEffect? Effect,
-        IBrush? OriginalForeground,
-        IEffect? OriginalEffect);
+    /// <summary>一块文字自己的原始值与当前套上去的画刷/效果（判断是否被外部改过、还原用）。</summary>
+    private sealed class AppliedText
+    {
+        public Color BaseColor;
+        public IBrush? Brush;
+        public IEffect? Effect;
+        public IBrush? OriginalForeground;
+        public IEffect? OriginalEffect;
+    }
 }

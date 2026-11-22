@@ -3,16 +3,53 @@
              x:Class="LargeScreenClockRevived.Settings.BackgroundExtrasPanel"
              IsVisible="False">
 
-    <!-- 背景页签的「1.4 新档位」补充面板：实时模糊说明 + 网页背景地址/运行时状态。
+    <!-- 背景页签的补充面板：壁纸获取（启动/主题色变化/手动刷新）+ 背景模糊方式（实时/静态）
+         + 网页背景地址/运行时状态。
          做成自包含控件（自己从 Plugin.Settings 取数据），设置页只需把它插进「背景」分组，
-         不用为它的内部逻辑再写任何代码。默认整块隐藏，只在选了实时模糊/网页背景时显示。 -->
+         不用为它的内部逻辑再写任何代码。整块按背景类型显隐，其它类型保持原本的设置页布局。 -->
     <StackPanel Spacing="10">
 
-        <!-- 实时模糊：没有可填的输入，只解释它是什么、在什么情况下会自动退回 -->
-        <StackPanel x:Name="NativeBlurSection" Spacing="4" IsVisible="False">
-            <TextBlock Text="实时模糊" FontSize="13" FontWeight="SemiBold"/>
-            <TextBlock x:Name="NativeBlurHint" TextWrapping="Wrap" FontSize="12"
+        <!-- 壁纸获取：只在「提取当前壁纸」/「原生模糊」下出现。
+             第 10 条要求「获取」只有启动、CI 换主题色、用户手动刷新三种触发，
+             所以这里只放一个手动入口，并写清楚另外两种是自动的。 -->
+        <StackPanel x:Name="WallpaperSection" Spacing="4" IsVisible="False">
+            <TextBlock Text="壁纸获取" FontSize="13" FontWeight="SemiBold"/>
+            <TextBlock x:Name="WallpaperHint" FontSize="12" TextWrapping="Wrap"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="RefreshWallpaperButton" Content="重新获取壁纸" FontSize="12"
+                        Padding="12,5" CornerRadius="6" Cursor="Hand"/>
+                <TextBlock x:Name="WallpaperStatusText" FontSize="12" TextWrapping="Wrap"
+                           MaxWidth="360" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+            </StackPanel>
+        </StackPanel>
+
+        <!-- 原生模糊：实时 / 静态两种，以及当前实际用的是哪一种（丙烯 / DWM / 静态） -->
+        <StackPanel x:Name="NativeBlurSection" Spacing="4" IsVisible="False">
+            <TextBlock Text="背景模糊" FontSize="13" FontWeight="SemiBold"/>
+            <TextBlock x:Name="NativeBlurHint" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+            <TextBlock Text="模糊方式" FontSize="12" Margin="0,4,0,0"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+            <ComboBox x:Name="BlurModeBox" FontSize="13" MinWidth="220" HorizontalAlignment="Left">
+                <ComboBoxItem Content="实时（丙烯优先，不可用回退 DWM）"/>
+                <ComboBoxItem Content="静态（获取时截屏，固定模糊图）"/>
+            </ComboBox>
+            <!-- 静态档的模糊半径为壁纸那条设置（0~64 屏幕像素）；实时档的模糊由系统/合成器决定，不在这里调 -->
+            <StackPanel x:Name="BlurRadiusRow" Spacing="4" IsVisible="False">
+                <TextBlock Text="模糊半径" FontSize="12"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Slider x:Name="BlurRadiusSlider" Width="180" Minimum="0" Maximum="64"
+                            TickFrequency="1" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="BlurRadiusText" FontSize="12" Width="40" TextAlignment="Center"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                </StackPanel>
+            </StackPanel>
+            <TextBlock x:Name="BlurBackendHint" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
         </StackPanel>
 
         <!-- 网页背景：地址输入 + 应用 + WebView2 运行时状态 -->

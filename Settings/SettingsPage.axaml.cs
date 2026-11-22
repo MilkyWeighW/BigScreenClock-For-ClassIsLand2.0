@@ -1,11 +1,13 @@
 // ===== SettingsPage 拆分之一：字段、构造与生命周期、右栏实时预览、属性变更通知 =====
 // 职责：唯一的字段声明处、页面构造与 Loaded/Unloaded 订阅配对、「致所有用户的一封信」弹窗时机、
-//       右栏实时预览的尺寸与防抖刷新、INotifyPropertyChanged 的通知出口。
+//       右栏实时预览的尺寸与防抖刷新（背景类设置 1 秒防抖 + 刷新进度条）、页面收起时的资源释放、
+//       INotifyPropertyChanged 的通知出口。
 //       其余职责见同目录：SettingsPage.Appearance.cs（主题与外观）、SettingsPage.Background.cs（背景图）、
 //       SettingsPage.Layout.cs（字号与位置）、SettingsPage.Data.cs（课程/摄像头/分贝与记录参数）。
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Timers;
 using System.Windows.Input;
@@ -49,6 +51,53 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     /// <summary>正在刷新预览。刷新过程本身可能牵动设置（换主题那类），别让它再排一轮、来回刷。</summary>
     private bool _previewSyncing;
 
+    /// <summary>
+    /// 背景类设置的防抖定时器（约 1 秒）：拖模糊半径/景深放大时会连着改很多次，
+    /// 每次都在这里重新计时，用户停手满 1 秒才真正刷一次预览。
+    /// </summary>
+    private DispatcherTimer? _backgroundPreviewTimer;
+
+    /// <summary>预览刷新进度（0~100）的推进定时器；只驱动 <see cref="PreviewRefreshProgress"/>。</summary>
+    private DispatcherTimer? _previewProgressTimer;
+
+    /// <summary>本轮进度条从 0 开始的时刻（UTC）。</summary>
+    private DateTime _previewProgressStartedAt;
+
+    private double _previewRefreshProgress;
+
+    /// <summary>上次收起时是否主动放掉过预览位图：CI 复用同一页面实例时，再次 Loaded 得把背景补回来。</summary>
+    private bool _previewResourcesReleased;
+
+    /// <summary>背景类设置的防抖窗口（毫秒）：停手这么久才刷新；这段时间里进度条停在 0。</summary>
+    private const int BackgroundPreviewDebounceMs = 1000;
+
+    /// <summary>刷完后进度条从 0 跑到 100 的时长（毫秒）。</summary>
+    private const int PreviewRefreshProgressMs = 800;
+
+    /// <summary>进度条的推进间隔（毫秒，约 60fps）。</summary>
+    private const int PreviewRefreshProgressTickMs = 16;
+
+    /// <summary>
+    /// 「会重建预览背景」的设置项：只有这些变化才走 1 秒防抖 + 进度条的自动刷新。
+    /// 其它设置（字号、颜色、组件布局……）仍旧走原来的 200ms 轻量刷新，不重建背景位图 ——
+    /// 拖模糊半径时每拖一格都重建一次预览底，等于反复解码 + 模糊整张图，内存会一路涨；
+    /// 1 秒防抖就是为这件事。
+    /// 键名按 <see cref="PluginSettings"/> 的属性名收集，漏一个就等于那项不会自动刷新。
+    /// </summary>
+    private static readonly HashSet<string> BackgroundPreviewKeys = new(StringComparer.Ordinal)
+    {
+        nameof(PluginSettings.BackgroundKind),
+        nameof(PluginSettings.BackgroundDim),
+        nameof(PluginSettings.WallpaperZoom),
+        nameof(PluginSettings.WallpaperBlurRadius),
+        nameof(PluginSettings.BackgroundImageFile),
+        nameof(PluginSettings.BackgroundImageStretch),
+        nameof(PluginSettings.BackgroundThemeMode),
+        nameof(PluginSettings.BackgroundWebUrl),
+        nameof(PluginSettings.BackgroundWebFile),
+        nameof(PluginSettings.BackgroundBlurMode),
+    };
+
     private DispatcherTimer? _layoutAdjustTimer;
 
     /// <summary>手还按在位置/字号滑块的手柄上。</summary>
@@ -82,8 +131,16 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         {
             HookLayoutSliders();
             SubscribeSharedEvents();
+            RestorePreviewBackgroundIfNeeded();
         };
-        Unloaded += (_, _) => { StopLayoutAdjust(); UnsubscribeSharedEvents(); };
+        // 收起顺序：先摘设置订阅（免得清理过程中又排一轮刷新）、再停布局/预览的定时器、
+        // 最后把预览那面墙占着的位图与壁纸内存缓存放掉。
+        Unloaded += (_, _) =>
+        {
+            UnsubscribeSharedEvents();
+            StopLayoutAdjust();
+            ReleasePreviewResources();
+        };
 
         DataContext = this;
 
@@ -116,8 +173,12 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     private void UnsubscribeSharedEvents()
     {
         _settings.PropertyChanged -= OnSettingsPropertyChanged;
-        // 页面都收起来了，没必要再为「设置变了」去刷新看不见的预览
+
+        // 页面都收起来了，没必要再为「设置变了」去刷新看不见的预览。
+        // 三个定时器都是 DispatcherTimer，跑着就会攥着这一页不放，一并停掉。
         _previewSyncTimer?.Stop();
+        _backgroundPreviewTimer?.Stop();
+        StopPreviewProgress();
     }
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -126,6 +187,14 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         if (e.PropertyName is nameof(PluginSettings.ThemeAccentColor)
             or nameof(PluginSettings.FollowClassIslandAccent))
             NotifyThemeAccentChanged();
+
+        // 背景/模糊半径这类会重建整张预览底的设置：等用户停手约 1 秒再刷一次，
+        // 拖滑块期间不再每一格都重建（每次都解码 + 模糊一张图，内存会一路涨）。
+        if (e.PropertyName is { } name && BackgroundPreviewKeys.Contains(name))
+        {
+            ScheduleBackgroundPreviewRefresh();
+            return;
+        }
 
         // 位置现在由组件自己的「位置偏移」负责，不再有位置滑块需要跟着大屏回写同步
         SchedulePreviewSync();
@@ -155,7 +224,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
 
     /// <summary>
     /// 预览框（外面那层 Panel）的宽度：屏幕逻辑宽度 × <see cref="PluginSettings.PreviewRenderScale"/>。
-    /// 预览按最终输出的 40% 渲染，降采样只发生在预览这一侧，不写回设置、也不影响大屏窗口尺寸。
+    /// 预览按最终输出的 20% 渲染，降采样只发生在预览这一侧，不写回设置、也不影响大屏窗口尺寸。
     /// </summary>
     public double PreviewWidth => _previewSize.Width * PluginSettings.PreviewRenderScale;
 
@@ -163,12 +232,29 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     public double PreviewHeight => _previewSize.Height * PluginSettings.PreviewRenderScale;
 
     /// <summary>
-    /// ClockSurface 的布局缩放（40%）。用 LayoutTransform 而不是 RenderTransform：
+    /// ClockSurface 的布局缩放（20%）。用 LayoutTransform 而不是 RenderTransform：
     /// 布局阶段就按缩放后的尺寸参与测量，预览框才能正好收下 1920×1080 的样子，
     /// 同时 ClockSurface 内部的实测尺寸仍是整屏值（字号、位置计算与全屏时完全一致）。
+    /// 预览位图 backing 只有屏幕的 20%，最后再靠外层 Viewbox 放大回预览框宽度，观感不变。
     /// </summary>
     public ScaleTransform PreviewScaleTransform { get; } =
         new(PluginSettings.PreviewRenderScale, PluginSettings.PreviewRenderScale);
+
+    /// <summary>
+    /// 预览刷新进度（0~100）：背景类设置停手后刷新预览时从 0 跑到 100；
+    /// 用户还在改（1 秒防抖窗口内）时归 0 并静止，等下一次刷新再跑满。
+    /// 绑在预览框下方的细进度条上——重建预览底要解码/模糊背景图，这个进度给出「刷完了」的反馈。
+    /// </summary>
+    public double PreviewRefreshProgress
+    {
+        get => _previewRefreshProgress;
+        private set
+        {
+            if (Math.Abs(_previewRefreshProgress - value) < 0.01) return;
+            _previewRefreshProgress = value;
+            OnPropertyChanged(nameof(PreviewRefreshProgress));
+        }
+    }
 
     /// <summary>
     /// 按大屏所在显示器的长宽比定预览尺寸。用逻辑尺寸（物理 ÷ 缩放）而不是物理像素：
@@ -208,6 +294,8 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     ///
     /// 防抖 200 毫秒：拖字号/颜色滑块会连着触发很多次，每次都去读组件与天气缓存太浪费；
     /// 通知只在 UI 线程上发，所以这里用 DispatcherTimer 而不是 System.Timers.Timer。
+    /// 背景类设置不走这条轻量路径，它们要重建背景位图，由 1 秒防抖的
+    /// <see cref="ScheduleBackgroundPreviewRefresh"/> 统一处理。
     /// </summary>
     private void StartPreviewSync()
     {
@@ -230,9 +318,127 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     private void SchedulePreviewSync()
     {
         if (_previewSyncing) return;
+
+        // 背景类设置的 1 秒防抖窗口里不插 200ms 的轻量刷新：这段时间用户还在改，
+        // 等停手后由 RefreshPreviewAfterBackgroundChange 统一刷一次，免得同一轮改动手动刷两遍。
+        if (_backgroundPreviewTimer is { IsEnabled: true }) return;
+
         if (_previewSyncTimer is not { } timer) return;
         timer.Stop();
         timer.Start();
+    }
+
+    // ===== 背景类设置的自动刷新（1 秒防抖 + 进度条）=====
+
+    /// <summary>
+    /// 背景类设置有变化：进度条归 0 静止，并把 1 秒防抖窗口重新计时。
+    /// 拖模糊半径时每拖一格都会走到这里，只有停手满 1 秒才会真正刷一次。
+    /// </summary>
+    private void ScheduleBackgroundPreviewRefresh()
+    {
+        if (_previewSyncing) return;
+
+        _backgroundPreviewTimer ??= CreateBackgroundPreviewTimer();
+        _backgroundPreviewTimer.Stop();
+        _backgroundPreviewTimer.Start();
+
+        StopPreviewProgress();
+        PreviewRefreshProgress = 0;
+    }
+
+    private DispatcherTimer CreateBackgroundPreviewTimer()
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(BackgroundPreviewDebounceMs) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            RefreshPreviewAfterBackgroundChange();
+        };
+        return timer;
+    }
+
+    /// <summary>
+    /// 防抖到点：真正刷一次预览，再让进度条从 0 跑到 100。
+    ///
+    /// 背景位图的重建入口在 ClockSurface/BackgroundLayer（它们自己监听 Plugin.Settings），
+    /// 设置页这里把「刷新完成的时机」收拢成停手后一次，并给用户一个完成反馈；
+    /// 不在防抖窗口里重复排刷新（见 <see cref="SchedulePreviewSync"/>）。
+    /// </summary>
+    private void RefreshPreviewAfterBackgroundChange()
+    {
+        _previewSyncing = true;
+        try { _clockViewModel?.RefreshForPreview(); }
+        finally { _previewSyncing = false; }
+
+        StartPreviewProgress();
+    }
+
+    /// <summary>进度条从 0 跑到 100（约 0.8 秒）：DispatcherTimer 逐帧推进，不阻塞 UI 线程。</summary>
+    private void StartPreviewProgress()
+    {
+        PreviewRefreshProgress = 0;
+        _previewProgressStartedAt = DateTime.UtcNow;
+
+        _previewProgressTimer ??= CreatePreviewProgressTimer();
+        if (!_previewProgressTimer.IsEnabled) _previewProgressTimer.Start();
+    }
+
+    private DispatcherTimer CreatePreviewProgressTimer()
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(PreviewRefreshProgressTickMs) };
+        timer.Tick += (_, _) =>
+        {
+            var elapsedMs = (DateTime.UtcNow - _previewProgressStartedAt).TotalMilliseconds;
+            var progress = Math.Clamp(elapsedMs / PreviewRefreshProgressMs * 100, 0, 100);
+            PreviewRefreshProgress = progress;
+            if (progress >= 100) timer.Stop();
+        };
+        return timer;
+    }
+
+    private void StopPreviewProgress() => _previewProgressTimer?.Stop();
+
+    /// <summary>
+    /// 页面收起时把预览占用的位图还回去：设置页每打开一次都会新建一份 ClockSurface（预览那份），
+    /// 大屏那套「窗口关掉就放位图」的清理管不到它，不主动放就要等下一次 GC 才收；
+    /// 反复开设置页 + 调背景时，内存会一层层叠起来。
+    ///
+    /// ClockSurface 自己没有公开的「整面释放」方法，但它把内部背景层只读暴露成
+    /// <see cref="ClockSurface.Background"/>，<see cref="BackgroundLayer.ReleaseBitmaps"/> 正是
+    /// 「这一面不用了」的公开入口；贴纸位图由 ClockSurface 在离开可视树时自己放。
+    /// </summary>
+    private void ReleasePreviewResources()
+    {
+        try
+        {
+            PreviewClockSurface.Background.ReleaseBitmaps();
+        }
+        catch (Exception ex)
+        {
+            // 页面正在拆视觉树，控件状态可能已经不可用；释放失败不该把设置页带崩
+            Debug.WriteLine($"[SettingsPage] 释放预览背景位图失败：{ex.Message}");
+        }
+
+        // 壁纸缓存里留的是整屏位图的强引用；设置页收起后没人再看它，降级成弱引用让 GC 能收。
+        _previewResourcesReleased = true;
+        WallpaperCacheService.TrimMemoryCache();
+    }
+
+    /// <summary>
+    /// 页面被 CI 复用（收起再打开）时，预览位图在上次 Unloaded 已被主动放掉，这里让背景层重新套一次。
+    /// 全新打开的页面不会走到这里（构造时 DataContext 赋值已经套过一次背景）——
+    /// 只有「同一实例第二次进可视树」才需要补，否则每次打开都白解码一遍壁纸。
+    /// </summary>
+    private void RestorePreviewBackgroundIfNeeded()
+    {
+        if (!_previewResourcesReleased) return;
+        _previewResourcesReleased = false;
+
+        try { PreviewClockSurface.Background.Apply(_settings, true); }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[SettingsPage] 恢复预览背景失败：{ex.Message}");
+        }
     }
 
     public new event PropertyChangedEventHandler? PropertyChanged;

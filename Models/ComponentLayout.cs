@@ -62,6 +62,7 @@ public sealed class ComponentLayout : INotifyPropertyChanged
     private double _fontSize;
     private int _fontWeight;
     private int _textMaterial;
+    private string _accentColor = "";
 
     /// <summary>
     /// 横向拉伸（长宽比的一半）：1 = 原始宽度，0.1~3。与 <see cref="Scale"/> 相乘，
@@ -84,6 +85,7 @@ public sealed class ComponentLayout : INotifyPropertyChanged
     /// 组件内文字使用的字体族（FontFamily 名字，空 = 跟随大屏默认字体）。
     /// 由 <see cref="Views.ComponentHost"/> 施加给组件里的每一段文字。
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public string FontFamily
     {
         get => _fontFamily;
@@ -93,6 +95,7 @@ public sealed class ComponentLayout : INotifyPropertyChanged
     /// <summary>
     /// 组件内文字字号（像素，0 = 用组件自己的默认字号）。只影响文字，不影响图标与间距。
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public double FontSize
     {
         get => _fontSize;
@@ -102,6 +105,7 @@ public sealed class ComponentLayout : INotifyPropertyChanged
     /// <summary>
     /// 字重（100~900，0 = 跟随默认）。400 = 常规，700 = 粗体。
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int FontWeight
     {
         get => _fontWeight;
@@ -112,10 +116,26 @@ public sealed class ComponentLayout : INotifyPropertyChanged
     /// 组件文字材质（0 无 / 1 磨砂 / 2 液态玻璃，见 <see cref="TextMaterialMode"/>）。
     /// 只覆盖文字外框，不铺满组件整块范围。
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int TextMaterial
     {
         get => _textMaterial;
         set => Set(ref _textMaterial, Math.Clamp(value, MinTextMaterial, MaxTextMaterial));
+    }
+
+    /// <summary>
+    /// 组件内文字与图标的自定义前景色（"#RRGGBB" / "#AARRGGBB"，空 = 跟随主题色）。
+    ///
+    /// 只覆盖「文字与图标的前景色」，不碰进度条填充、背景块这些别的颜色通道 ——
+    /// 那些颜色各有自己的设置项（进度条色、音量档位色……），一起改会把语义弄丢。
+    /// 由 <see cref="Views.ComponentHost"/> 用 SetCurrentValue 施加并保留还原快照，
+    /// 改回空串时文字/图标回到原来的主题色绑定。
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public string AccentColor
+    {
+        get => _accentColor;
+        set => Set(ref _accentColor, value ?? "");
     }
 
     /// <summary>
@@ -188,7 +208,8 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         string.IsNullOrEmpty(FontFamily) &&
         FontSize <= 0 &&
         FontWeight == 0 &&
-        TextMaterial == 0;
+        TextMaterial == 0 &&
+        string.IsNullOrEmpty(AccentColor);
 
     /// <summary>
     /// 恢复默认外观（大小 1、位置不动、不透明度 1、长宽比 1:1、无自定义字体/材质）。
@@ -206,6 +227,7 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         FontSize = 0;
         FontWeight = 0;
         TextMaterial = 0;
+        AccentColor = "";
     }
 
     private void Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
@@ -244,7 +266,13 @@ public static class ComponentCatalog
     /// <summary>全部组件（顺序 = 设置页显示顺序 = 大屏从上到下）。</summary>
     public static IReadOnlyList<ComponentDescriptor> All { get; } = new ComponentDescriptor[]
     {
-        new("clock", "时钟", "大屏中央的时间数字。", "\uF361"),
+        // 时钟拆成四段独立组件（1.4.10）：每段各自一份布局、各自一套变形，可以单独缩放/拉伸/位移，
+        // 也可以单独上色/套材质。毫秒默认关 —— 老用户升级上来不该凭空多出一段一直在跳的数字，
+        // 旧版单一 clock 布局由 PluginSettings.MigrateClockSplit 复制给这四项。
+        new("clockHour", "时", "大屏中央时钟的小时数字。", "\uF361"),
+        new("clockMinute", "分", "大屏中央时钟的分钟数字。", "\uF361"),
+        new("clockSecond", "秒", "大屏中央时钟的秒数字。", "\uF361"),
+        new("clockMs", "毫秒", "大屏中央时钟的百分秒（两位，如 07）。", "\uF361", DefaultEnabled: false),
         // 下面三项与 ClassIsland 主界面（顶部课表栏）上的信息重合：1.4.0.0 起默认隐藏，
         // 老配置里已经显式开着的仍按用户的设置显示（迁移不覆盖 Enabled，只影响新补出来的布局）。
         new("date", "日期", "右上角的日期与副标题。", "\uE304", DefaultEnabled: false),

@@ -40,6 +40,25 @@ public static class ScreenCaptureService
     private static extern int SetStretchBltMode(IntPtr deviceContext, int mode);
 
     /// <summary>
+    /// 主屏的物理像素尺寸（GDI 的 SM_CXSCREEN / SM_CYSCREEN）。取不到返回 (0, 0)。
+    /// 壁纸的 a1/a2 判定与「模糊半径按屏幕像素换算」都要用屏幕宽，但这一步可能在插件启动时、
+    /// 还没有任何 TopLevel 的时候发生，所以走 Win32 而不是 Avalonia 的 Screens。
+    /// </summary>
+    public static (int Width, int Height) GetPrimaryScreenPixelSize()
+    {
+        try
+        {
+            var width = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXSCREEN);
+            var height = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYSCREEN);
+            return width > 0 && height > 0 ? (width, height) : (0, 0);
+        }
+        catch
+        {
+            return (0, 0);
+        }
+    }
+
+    /// <summary>
     /// 截主屏并压暗。<paramref name="darken"/> 是压暗比例（0 = 原样，1 = 全黑），默认 0.45。
     /// <paramref name="maxWidth"/> &gt; 0 时按比例缩小（最多这么宽）抓取：开屏过渡只需要一张
     /// 「垫底用的上一帧」，4K 原分辨率一张就是 30MB+ 托管内存，缩到 2K 宽足够且省得多。

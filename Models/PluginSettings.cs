@@ -45,6 +45,7 @@ public class PluginSettings : INotifyPropertyChanged
     private bool _backgroundEnabled = false;
     private bool _backgroundSectionExpanded;
     private int _backgroundKind = (int)LargeScreenClockRevived.Models.BackgroundKind.Wallpaper;
+    private int _backgroundBlurMode;
     private int _backgroundThemeMode;
     private string _backgroundImageFile = "";
     private int _backgroundImageStretch;
@@ -448,11 +449,13 @@ public class PluginSettings : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// 设置页预览的渲染倍率：预览按「最终输出分辨率的 40%」渲染（只影响预览，不影响大屏输出质量）。
+    /// 设置页预览的渲染倍率：预览按「最终输出分辨率的 20%」渲染（只影响预览，不影响大屏输出质量）。
+    /// 1.4.10 从 40% 降到 20%：4K 屏上预览位图从 1536×864 降到 768×432，反复改模糊半径时
+    /// 不再反复分配大位图（用户在验收里报过「改模糊半径把内存撑爆」）。
     /// 放在这里当常量，设置页与预览宿主共用同一个数。
     /// </summary>
     [JsonIgnore]
-    public const double PreviewRenderScale = 0.4;
+    public const double PreviewRenderScale = 0.2;
 
     /// <summary>
     /// 背景明暗遮罩：负值压暗、正值提亮（-100 ~ 100），0 = 不改。
@@ -472,6 +475,22 @@ public class PluginSettings : INotifyPropertyChanged
     {
         get => _backgroundKind;
         set { _backgroundKind = Math.Clamp(value, 0, 4); OnPropertyChanged(); }
+    }
+
+    /// <summary>
+    /// 高斯模糊背景的取图方式（0 = 实时，1 = 静态）。
+    ///
+    /// - 实时（默认）：优先用跨平台高性能方案（Avalonia 的丙烯材质，GPU 合成，不掉帧），
+    ///   该方案不可用时回退到 DWM 的 <c>SetWindowCompositionAttribute</c>；
+    /// - 静态：获取时直接截屏 + 按 a1 流程处理一张固定的模糊图，代价小、兼容性最好，
+    ///   但壁纸/窗口内容变了不会自己更新（要用户点「重新获取」）。
+    ///
+    /// 只对「背景高斯模糊」生效；1.4.10 新增。
+    /// </summary>
+    public int BackgroundBlurMode
+    {
+        get => _backgroundBlurMode;
+        set { _backgroundBlurMode = Math.Clamp(value, 0, 1); OnPropertyChanged(); }
     }
 
     /// <summary>
@@ -967,6 +986,9 @@ public class PluginSettings : INotifyPropertyChanged
                 case nameof(StickerMigrationVersion):
                 // 「重合组件默认隐藏」也只在升级时跑一次；重置后的显隐以默认值为准。
                 case nameof(ComponentDefaultsMigrationVersion):
+                // 时钟拆分与贴纸字体清理同理：重置后不该在下次启动被重新套一遍。
+                case nameof(ClockSplitMigrationVersion):
+                case nameof(StickerFontMigrationVersion):
                     continue;
             }
 
@@ -1087,6 +1109,102 @@ public class PluginSettings : INotifyPropertyChanged
         ShowEarthquakeReminder = true;
 
         ComponentVisibilityMigrationVersion = 1;
+    }
+
+    /// <summary>
+    /// 「时钟拆成时/分/秒/毫秒」迁移版本：0 = 还没拆过。
+    ///
+    /// 1.4.10 把原来的单个 <c>clock</c> 组件拆成四个（时 / 分 / 秒 / 毫秒），每个都有自己的
+    /// 位置与变形。老配置里那一份 clock 布局（用户可能已经调过大小/位置/字体/材质）
+    /// 原样复制给四个新组件，再把 clock 摘掉 —— 升级上来画面不变，只是多了独立的调节入口。
+    /// </summary>
+    public int ClockSplitMigrationVersion
+    {
+        get => _clockSplitMigrationVersion;
+        set { _clockSplitMigrationVersion = value; OnPropertyChanged(); }
+    }
+
+    private int _clockSplitMigrationVersion;
+
+    /// <summary>时钟拆出来的四个子组件 id（顺序 = 大屏上从左到右）。</summary>
+    public static readonly string[] ClockComponentIds =
+    {
+        "clockHour", "clockMinute", "clockSecond", "clockMs",
+    };
+
+    /// <summary>拆分前的单时钟组件 id（只用于迁移，保留常量免得各处再写字面量）。</summary>
+    public const string LegacyClockComponentId = "clock";
+
+    /// <summary>把旧的单时钟布局复制给四个子组件（见 <see cref="ClockSplitMigrationVersion"/>）。</summary>
+    public void MigrateClockSplit()
+    {
+        if (ClockSplitMigrationVersion >= 1) return;
+        ClockSplitMigrationVersion = 1;
+
+        if (!ComponentLayouts.TryGetValue(LegacyClockComponentId, out var legacy) || legacy is null)
+            return;
+
+        foreach (var id in ClockComponentIds)
+        {
+            // 已经有这一项（手改过配置 / 之前拆过一半）就不覆盖用户的选择
+            if (ComponentLayouts.ContainsKey(id)) continue;
+
+            var layout = new ComponentLayout();
+            CopyLayout(legacy, layout);
+            // 毫秒默认关：老用户升级上来不该凭空多出一段一直在跳的数字，
+            // 想开的人在组件页里勾一下即可（拆出来的其它三项沿用旧时钟的启用状态）。
+            if (id == "clockMs") layout.Enabled = false;
+            ComponentLayouts[id] = layout;
+            SubscribeComponentLayout(layout);
+        }
+
+        ComponentLayouts.Remove(LegacyClockComponentId);
+        OnPropertyChanged(nameof(ComponentLayouts));
+    }
+
+    /// <summary>
+    /// 「贴纸不再存字体属性」迁移版本：0 = 还没清过。
+    ///
+    /// 贴纸（<c>image:&lt;id&gt;</c>）只是图片，字体/文字材质由通用 overlay 规则处理，
+    /// 不该写进贴纸自己的配置（1.4.10 验收要求）。这里把老配置里残留的这几项清回默认，
+    /// 之后设置页也不再给贴纸这些入口。
+    /// </summary>
+    public int StickerFontMigrationVersion
+    {
+        get => _stickerFontMigrationVersion;
+        set { _stickerFontMigrationVersion = value; OnPropertyChanged(); }
+    }
+
+    private int _stickerFontMigrationVersion;
+
+    /// <summary>一次性清掉贴纸布局里的字体相关字段（见 <see cref="StickerFontMigrationVersion"/>）。</summary>
+    public void MigrateStickerFontDefaults()
+    {
+        if (StickerFontMigrationVersion >= 1) return;
+        StickerFontMigrationVersion = 1;
+
+        foreach (var (id, layout) in ComponentLayouts)
+        {
+            if (layout is null) continue;
+            if (!id.StartsWith("image:", StringComparison.Ordinal)) continue;
+
+            layout.FontFamily = "";
+            layout.FontSize = 0;
+            layout.FontWeight = 0;
+            layout.TextMaterial = 0;
+        }
+    }
+
+    /// <summary>按公开可写属性把一份布局逐项拷到另一份（迁移复制用；IsDefault 这类算出来的属性没有 setter，自然跳过）。</summary>
+    private static void CopyLayout(ComponentLayout from, ComponentLayout to)
+    {
+        foreach (var property in typeof(ComponentLayout).GetProperties(
+                     System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+        {
+            if (!property.CanRead || !property.CanWrite) continue;
+            if (property.GetIndexParameters().Length > 0) continue;
+            try { property.SetValue(to, property.GetValue(from)); } catch { /* 单项失败不影响其它项 */ }
+        }
     }
 
     private void SubscribeComponentLayout(ComponentLayout? layout)

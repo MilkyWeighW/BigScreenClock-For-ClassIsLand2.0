@@ -60,7 +60,9 @@ public class Plugin : PluginBase
         // 启动这次加载必须同步：宿主 Initialize 返回前就得有 Settings —— DI 单例、设置页、
         // 组件默认值都直接读它，异步加载会让这些路径先拿到 null。
         // 会话内的保存与重读一律走 SettingsStore 的异步路径（10ms 合并、线程池 IO）。
-        Settings = ConfigureFileHelper.LoadConfig<PluginSettings>(settingsPath);
+        // 读盘走 SettingsStore.LoadSync：新格式（缩进 + camelCase）与老格式（PascalCase）都能读，
+        // 读不出来时它内部回退到 ClassIsland 的 ConfigureFileHelper，行为与改造前一致。
+        Settings = SettingsStore.LoadSync(settingsPath) ?? new PluginSettings();
 
         // 「正在拖位置/字号」纯界面状态，绝不该跨会话留着：万一哪次拖到一半崩了把它存了下来，
         // 下次启动布局就一直是冻结的。这里强制归零。
@@ -68,6 +70,12 @@ public class Plugin : PluginBase
 
         // 组件布局按清单补齐：老配置里没有「组件」这一节，升级上来后设置页与组件壳都能直接读到默认值
         Settings.EnsureComponentLayouts();
+
+        // 时钟拆成时/分/秒/毫秒：旧 clock 布局复制给四个子组件（只搬一次）
+        Settings.MigrateClockSplit();
+
+        // 贴纸不存字体属性：老配置里残留的字体/材质字段清回默认（只清一次）
+        Settings.MigrateStickerFontDefaults();
 
         // 旧版的 ShowXxx 显示开关一次性搬进组件启用开关（只搬一次，之后以组件设置里的开关为准）
         Settings.MigrateLegacyComponentVisibility();
@@ -84,6 +92,10 @@ public class Plugin : PluginBase
 
         // 模糊壁纸磁盘缓存：每次启动顺手清一次，只留最近几张（换壁纸后旧缓存没人再引用）
         WallpaperCacheService.CleanupCache();
+
+        // 「提取当前壁纸」的三种取图时机之一：随 ClassIsland 启动加载插件时取一次。
+        // 另外两种是「CI 更换主题色」与「用户在设置页点重新获取」，都在 WallpaperService 内部接。
+        WallpaperService.EnsureStartupRefresh();
 
         // 已经有配置文件 = 老版本升级上来：把原有那套颜色原样留在黑暗主题下，
         // 别让「跟随 ClassIsland」在首次启动时就把外观换成另一套（新装用户没有这个问题，默认跟随）

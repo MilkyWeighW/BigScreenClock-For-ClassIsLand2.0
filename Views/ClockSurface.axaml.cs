@@ -90,7 +90,6 @@ public partial class ClockSurface : UserControl
     {
         InitializeComponent();
 
-        RulesPopup.PlacementTarget = CounterAreaBorder; // 规则浮层锚定在计数区域上方
         SizeChanged += (_, _) => UpdateSizeDependentLayout();
         DataContextChanged += (_, _) =>
         {
@@ -109,9 +108,10 @@ public partial class ClockSurface : UserControl
         EarthquakeAlertLayer.PropertyChanged += OnEarthquakeAlertPropertyChanged;
 
         BodyArea.SizeChanged += (_, _) => ApplyBodyPositions();
-        ClockText.SizeChanged += (_, _) => ApplyBodyPositions();
+        // 时钟整条（四段 + 分隔符）一起量：任一子段落显隐/字号变化都会让 ClockStrip 重新量尺寸，
+        // 所以听整条的 SizeChanged 就够了，不必逐个监听四个段。
+        ClockStrip.SizeChanged += (_, _) => ApplyBodyPositions();
         VolumePanel.SizeChanged += (_, _) => ApplyBodyPositions();
-        ClockHost.SizeChanged += (_, _) => ApplyBodyPositions();
         VolumeHost.SizeChanged += (_, _) => ApplyBodyPositions();
         Loaded += (_, _) => ApplyBodyPositions();
         Loaded += (_, _) => UpdatePreviewPlaceholders();
@@ -355,8 +355,14 @@ public partial class ClockSurface : UserControl
             host.IsVisible = enabled && wanted;
         }
 
-        // 时钟 / 日期 / 吵闹计数没有额外的显隐条件，只看启用开关
-        Set(ClockHost, null);
+        // 时钟四段各有自己的启用开关；分隔符不参与组件布局，只在相邻两段都显示时跟着出现
+        Set(HourHost, null);
+        Set(MinuteHost, null);
+        Set(SecondHost, null);
+        Set(MillisecondHost, null);
+        UpdateClockSeparators();
+
+        // 日期 / 吵闹计数没有额外的显隐条件，只看启用开关
         Set(DateHost, null);
         Set(CounterHost, null);
 
@@ -573,23 +579,58 @@ public partial class ClockSurface : UserControl
             if (!string.IsNullOrWhiteSpace(visual.Path)) used.Add(visual.Path);
         }
 
-        // 只丢引用，不 Dispose：贴纸图可能正被某个正在移除/换图的 Image 引用，
-        // 提前释放会在下一次布局量 Bitmap.Size 时炸空引用（1.4.0.0 的真机崩溃）。
-        // Avalonia 的 Bitmap 有终结器，丢掉最后一个强引用后由 GC 回收。
+        // 1.4.0.1 为修「Bitmap 空引用崩溃」把所有 Dispose 删了、只丢引用等 GC；
+        // 但 4K 上一张原图很大，GC 不紧不慢，反复开关大屏就会攒内存。
+        // 现在改成「先断引用（移出缓存；对应 Image.Source 在移除实例时已置空），
+        // 再排到 UI 线程后台空闲时安全释放」——既不释放还挂在 Image.Source 上的位图（崩溃根因），
+        // 也不用干等 GC。
+        var released = new List<Bitmap>();
         foreach (var path in _stickerBitmaps.Keys.Where(path => !used.Contains(path)).ToList())
-            _stickerBitmaps.Remove(path);
+        {
+            if (_stickerBitmaps.Remove(path, out var bitmap) && bitmap is not null)
+                released.Add(bitmap);
+        }
+
+        foreach (var bitmap in released)
+            DisposeBitmapWhenDetached(bitmap);
     }
 
     /// <summary>整面内容层离开可视树时把贴纸位图全放掉：设置页预览每开一次都会建一份新的面。</summary>
     private void ReleaseAllStickerBitmaps()
     {
-        if (_stickerBitmaps.Count == 0) return;
-
+        // 先把视觉树里的引用全部断掉（贴纸的 Source 是直接赋值的，没有绑定需要还原）：
+        // 这是「先断引用、下一轮再 Dispose」里的第一步，缺了它下面就会释放正被渲染线程读取的位图。
         foreach (var visual in _stickers.Values)
             visual.Image.Source = null;
 
-        // 同理：只清引用。视觉树里的 Image.Source 已先置空，剩下的交给 GC。
+        if (_stickerBitmaps.Count == 0) return;
+
+        var bitmaps = _stickerBitmaps.Values.ToList();
         _stickerBitmaps.Clear();
+
+        foreach (var bitmap in bitmaps)
+            DisposeBitmapWhenDetached(bitmap);
+    }
+
+    /// <summary>
+    /// 安全释放一张贴纸位图：排到 UI 线程后台优先级、并且在真正 Dispose 前再查一遍引用，
+    /// 确认这一刻没有任何 Image.Source 还挂着它。1.4.0.1 的崩溃正是「还挂在 Image.Source 上就释放」，
+    /// 只断引用又会让大图永远等 GC；两步合起来才既安全又能真降内存。
+    /// </summary>
+    private void DisposeBitmapWhenDetached(Bitmap? bitmap)
+    {
+        if (bitmap is null) return;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            foreach (var visual in _stickers.Values)
+            {
+                if (ReferenceEquals(visual.Image.Source, bitmap))
+                    return;   // 又被某个 Image 挂回去了（同图复用）：这一轮不释放
+            }
+
+            try { bitmap.Dispose(); } catch { /* 已被别处释放：忽略 */ }
+        }, DispatcherPriority.Background);
     }
 
     /// <summary>
@@ -892,10 +933,10 @@ public partial class ClockSurface : UserControl
             // 地震提醒是整屏正中的浮层，不参与这里的限位：它来去都不该把时钟顶走
             const double topLimit = 0.0;
 
-            // 音量条宽度按时钟文字的实测宽度收一截（时钟字号一变它就跟着变）。
+            // 音量条宽度按时钟整条的实测宽度收一截（时钟字号一变它就跟着变）。
             // 以前与时钟等宽，看着像一条和时钟一样长的横幅；收窄后更像仪表。
             // 值没变就不赋值，免得 SizeChanged 再进来一轮。
-            var clockWidth = ClockText.Bounds.Width;
+            var clockWidth = ClockStrip.Bounds.Width;
             if (clockWidth > 0)
             {
                 var barWidth = Math.Round(clockWidth * VolumeBarWidthRatio);
@@ -903,15 +944,16 @@ public partial class ClockSurface : UserControl
                     VolumePanel.Width = barWidth;
             }
 
-            // 组件化以后 Margins 落在 ComponentHost 上（内层控件不再有自己的偏移），
-            // 所以量高度、摆位置都对着外壳做；内层的高度（字号决定）仍从时钟/音量条取。
-            var clockHeight = ClockHost.Bounds.Height;
+            // 组件化以后 Margins 落在 ComponentHost（时钟是整条 ClockStrip）上，
+            // 所以量高度、摆位置都对着外壳/整条做；内层高度（字号决定）由 ClockStrip 的实测高度体现。
+            var clockHeight = ClockStrip.Bounds.Height;
             var volumeVisible = VolumeHost.IsVisible;
             var volumeHeight = VolumeHost.Bounds.Height;
 
             // 谁在上由组件顺序决定：默认（时钟排在音量条前面）与改造前逐像素一致；
             // 把音量条拖到时钟前面就镜像过来——音量条贴顶、时钟被挤到它下面。
-            var clockFirst = EffectiveOrder(settings, "clock") <= EffectiveOrder(settings, "volume");
+            // 时钟拆成四段后，整条在主体区里仍算「一块」：取四段里最靠前的位次来比。
+            var clockFirst = ClockOrder(settings) <= EffectiveOrder(settings, "volume");
 
             double clockTop, clockLower, clockUpper;
             double volumeTop, volumeLower, volumeUpper;
@@ -947,7 +989,7 @@ public partial class ClockSurface : UserControl
             }
 
             if (volumeVisible) SetTop(VolumeHost, volumeTop);
-            SetTop(ClockHost, clockTop);
+            SetTop(ClockStrip, clockTop);
 
             // 只摆位置，不回写设置：
             // 位置由「组件的位置偏移」负责，这里只是按默认锚点排好；
@@ -959,6 +1001,26 @@ public partial class ClockSurface : UserControl
         {
             _applyingLayout = false;
         }
+    }
+
+    /// <summary>时钟整条的位次：取四个子组件里最靠前的那个（整条在主体区里算一块）。</summary>
+    private static int ClockOrder(PluginSettings settings)
+    {
+        var order = int.MaxValue;
+        foreach (var id in PluginSettings.ClockComponentIds)
+            order = Math.Min(order, EffectiveOrder(settings, id));
+        return order;
+    }
+
+    /// <summary>
+    /// 时钟条的分隔符：不参与组件布局（没有自己的布局项），只在相邻两段都显示时出现，
+    /// 免得只开「分」时前面无故多一个冒号。
+    /// </summary>
+    private void UpdateClockSeparators()
+    {
+        HourMinuteSeparator.IsVisible = HourHost.IsVisible && MinuteHost.IsVisible;
+        MinuteSecondSeparator.IsVisible = MinuteHost.IsVisible && SecondHost.IsVisible;
+        SecondMillisecondSeparator.IsVisible = SecondHost.IsVisible && MillisecondHost.IsVisible;
     }
 
     /// <summary>按「中心落在区域高度的百分之几」算出该块的上边距（未钳制，钳制在各调用处按优先级做）。</summary>
@@ -1219,15 +1281,19 @@ public partial class ClockSurface : UserControl
         (DataContext as FullScreenClockViewModel)?.Minimize();
     }
 
-    /// <summary>鼠标进入计数区域：显示底部记录规则</summary>
+    /// <summary>
+    /// 鼠标进入计数区域：把指针状态转给 VM。
+    /// 「暂未记录到吵闹」现在不再用悬停弹层，而是在计数片段后补一行小字（第 9 条），
+    /// 显不显示由 VM 的 ShowNoiseIdleHint 决定，这里只负责告诉它鼠标在不在附近。
+    /// </summary>
     private void CounterArea_PointerEntered(object? sender, PointerEventArgs e)
     {
-        if (DataContext is FullScreenClockViewModel vm) vm.ShowCountRules = true;
+        if (DataContext is FullScreenClockViewModel vm) vm.SetNoiseHintPointer(true);
     }
 
-    /// <summary>鼠标离开计数区域：隐藏记录规则</summary>
+    /// <summary>鼠标离开计数区域：同样转给 VM，由它收起小字提示。</summary>
     private void CounterArea_PointerExited(object? sender, PointerEventArgs e)
     {
-        if (DataContext is FullScreenClockViewModel vm) vm.ShowCountRules = false;
+        if (DataContext is FullScreenClockViewModel vm) vm.SetNoiseHintPointer(false);
     }
 }

@@ -1,154 +1,169 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
-using LargeScreenClockRevived.Helpers;
 
 namespace LargeScreenClockRevived.Services;
 
 /// <summary>
-/// 「模糊壁纸」的预渲染 + 两级缓存（内存 LRU + 磁盘 PNG），把
-/// 「解码壁纸 → 按屏宽缩放 → StackBlur 模糊」这套重活从 UI 线程挪到线程池，
-/// 并在下次开屏时直接命中，避免大屏窗口出现时掉帧。
+/// 壁纸这一路的位图缓存（1.4.10 第 11 条）。
 ///
-/// 缓存键 = 壁纸完整路径 + 文件最后写入时间(UTC ticks) + 目标宽度 + 生效模糊半径。
-/// 把 mtime 放进键里，壁纸被替换（哪怕路径没变）时旧缓存自然失效，不需要额外失效逻辑；
-/// 模糊半径用钳制后的整数值，88 和 500 会共享同一条缓存，避免无意义的重复渲染。
+/// 和 1.4.0.0 的区别：以前这里只缓存「解码 + 模糊」的成品图，壁纸的取图/降采样逻辑散在
+/// <c>BackgroundLayer</c> 里，改模糊半径就要重新解码壁纸。现在「获取」只做一次（见
+/// <see cref="WallpaperService"/>），本类负责把获取结果按 **槽位** 存住：
 ///
-/// 所有权约定：**返回的 Bitmap 归调用方释放**。内存缓存里另存一份主副本，主副本永远不交给调用方，
-/// 命中内存时通过 CopyPixels 克隆一份新位图返回（纯内存拷贝，比重新解码 PNG 便宜得多），
-/// 这样调用方误 Dispose 也不会把缓存搞坏。
+/// - <see cref="WallpaperPixelSlot.Image1"/>：原分辨率（受像素预算约束）的壁纸，a2 分支的最终使用图；
+/// - <see cref="WallpaperPixelSlot.Image2"/>：a1 分支降采样到 1.5K 后的最终使用图；
+/// - <see cref="WallpaperPixelSlot.Image3"/>：基于最终使用图的 20% 预览图（设置页用）；
+/// - <see cref="WallpaperPixelSlot.StaticImage2/3"/>：静态模糊模式下「获取时截屏」得到的固定图与预览。
 ///
-/// 线程约定：生成、磁盘读写都在 <see cref="Task.Run(Action, CancellationToken)"/> 里做；
-/// 缓存字典本身用锁保护（只在极短的查找/替换窗口内持有）。
-/// 任何异常（文件不存在、解码失败、磁盘只读、取消）都返回 null，绝不向上抛。
+/// 槽位里存的是**主副本，永不交给调用方**：对外一律给克隆（<see cref="CloneSnapshot"/>），
+/// 这样 <see cref="PurgeAll"/> 在主副本上 Dispose 时，调用方手里正在显示的克隆仍然有效。
+/// 模糊成品也走内存 LRU，键里带 generation，换一次壁纸旧结果不会再被命中。
+///
+/// <see cref="PurgeAll"/> 只清「壁纸」这一路（内存槽位 + 模糊成品 + cache 目录里的 PNG），
+/// 自定义图片与纯色背景本来就不进这里，不会被误伤。
 /// </summary>
 public static class WallpaperCacheService
 {
-    /// <summary>内存缓存条数。大屏只需要「当前壁纸 + 上一次壁纸」两条，再多纯占内存。</summary>
-    private const int MemoryCacheCapacity = 2;
+    /// <summary>模糊成品的内存缓存条数：当前大屏图 + 预览图 + 换半径时的过渡条目。</summary>
+    private const int MemoryCacheCapacity = 4;
 
-    /// <summary>弱引用层条数上限：被 GC 收掉之前最多留这么多「可复活」的主副本。</summary>
+    /// <summary>弱引用层条数上限：被 GC 收掉之前最多留这么多「可复活」的成品。</summary>
     private const int WeakCacheCapacity = 4;
 
-    /// <summary>内存缓存总字节硬上限：单张 4K 模糊图就可能 30MB+，光限制条数拦不住。</summary>
+    /// <summary>内存缓存总字节硬上限。模糊成品通常是 1.5K~屏幕宽，几十 MB 就该停了。</summary>
     private const long MaxMemoryCacheBytes = 96L * 1024 * 1024;
-
-    /// <summary>
-    /// 模糊工作宽度上限。模糊图不需要按屏幕原宽解码：1600 宽的图被放大铺满 4K 屏，
-    /// 因为本来就糊、肉眼分辨不出；但 StackBlur 的耗时和内存都随像素数线性下降。
-    /// 半径为 0（用户要求不模糊）时仍按目标宽度解码，保持清晰度。
-    /// </summary>
-    private const int MaxBlurWorkingWidth = 1600;
-
-    /// <summary>像素预算系数：解码出的像素数最多是「目标尺寸 × 1.25」，绝不无限放大。</summary>
-    private const double PixelBudgetFactor = 1.25;
 
     private const string PngExtension = ".png";
 
-    /// <summary>保护 <see cref="MemoryCache"/>；同时也保证克隆时主副本不会被并发逐出。</summary>
+    /// <summary>保护所有缓存：内存成品、弱引用层、槽位主副本。</summary>
     private static readonly object CacheGate = new();
 
     /// <summary>按 LRU 排列：索引 0 最新，末尾最旧。容量固定很小，用 List 比 LinkedList 更省事。</summary>
     private static readonly List<MemoryEntry> MemoryCache = new(MemoryCacheCapacity + 1);
 
-    /// <summary>
-    /// 弱引用层：<see cref="TrimMemoryCache"/> 把强引用条目降级到这里。
-    /// 大屏关掉后没人再需要整屏位图，但用户往往过几秒又打开：这时若 GC 还没收掉就能直接复活，
-    /// 省一次解码；被 GC 收掉也不丢正确性（磁盘缓存还在，最坏重新解码一次）。
-    /// </summary>
+    /// <summary>被 <see cref="TrimMemoryCache"/> 降级过的成品，GC 没收掉之前还能复活。</summary>
     private static readonly List<WeakEntry> WeakCache = new(WeakCacheCapacity + 1);
 
-    /// <summary>缓存目录只解析一次；<see cref="Lazy{T}"/> 默认线程安全即可。</summary>
+    /// <summary>当前这次「获取」产出的壁纸图像（主副本）。</summary>
+    private static readonly Dictionary<WallpaperPixelSlot, Bitmap> Snapshot = new();
+
+    /// <summary>获取代数：每次 <see cref="ReplaceSnapshot"/> +1，模糊成品的缓存键靠它区分新旧壁纸。</summary>
+    private static long _generation;
+
     private static readonly Lazy<string> CacheDirectoryLazy = new(CreateCacheDirectory, LazyThreadSafetyMode.ExecutionAndPublication);
 
-    /// <summary>
-    /// 磁盘缓存目录（<c>Plugin.ConfigFolder/cache</c>），首次访问时创建。
-    /// 目录建不出来也只返回路径，读写失败由调用链各自兜底，不影响背景回退。
-    /// </summary>
+    /// <summary>磁盘缓存目录（<c>Plugin.ConfigFolder/cache</c>），首次访问时创建。</summary>
     public static string CacheDirectory => CacheDirectoryLazy.Value;
 
-    /// <summary>
-    /// 取「模糊后的壁纸」：先查内存，再查磁盘 PNG，最后才真正解码 + 模糊并回写磁盘。
-    /// <paramref name="ct"/> 只用于放弃本次等待，取消时返回 null（与「异常一律 null」的约定一致）。
-    /// 返回的位图由调用方负责 <see cref="IDisposable.Dispose"/>。
-    /// </summary>
-    public static async Task<Bitmap?> GetBlurredWallpaperAsync(
-        string path, int targetWidth, double blurRadius, CancellationToken ct = default)
+    /// <summary>当前获取代数（只增不减）。</summary>
+    public static long Generation
     {
-        if (string.IsNullOrWhiteSpace(path) || targetWidth < 1) return null;
+        get { lock (CacheGate) return _generation; }
+    }
 
-        try
+    /// <summary>当前是否存有某个槽位的图像（判断 a1/a2 分支、静态图是否就绪都用它）。</summary>
+    public static bool HasSnapshot(WallpaperPixelSlot slot)
+    {
+        lock (CacheGate) return Snapshot.ContainsKey(slot);
+    }
+
+    /// <summary>某个槽位图像的像素宽度；没有这个槽位返回 0。</summary>
+    public static int SnapshotPixelWidth(WallpaperPixelSlot slot)
+    {
+        lock (CacheGate)
         {
-            ct.ThrowIfCancellationRequested();
+            if (!Snapshot.TryGetValue(slot, out var bitmap)) return 0;
+            try { return bitmap.PixelSize.Width; }
+            catch { return 0; }
+        }
+    }
 
-            // 键里已经带上「生效半径」和「实际解码宽度」，后续所有环节都用这一组值：
-            // 避免 0.4 和 0.6 各算一遍，也避免同一半径但工作分辨率不同互相串味
-            var effectiveRadius = Math.Clamp((int)Math.Round(blurRadius), 0, StackBlur.MaxRadius);
-            var decodeWidth = ComputeDecodeWidth(targetWidth, effectiveRadius);
-            var cacheKey = BuildCacheKey(path, targetWidth, decodeWidth, effectiveRadius);
+    /// <summary>
+    /// 克隆一份槽位图像给调用方（调用方负责释放）。返回 null 表示这次获取没有该图/主副本已失效。
+    /// 克隆在锁内做：否则刚拿到主副本、它就被下一次获取换掉并 Dispose，会踩到已释放的位图。
+    /// </summary>
+    public static Bitmap? CloneSnapshot(WallpaperPixelSlot slot)
+    {
+        lock (CacheGate)
+        {
+            return Snapshot.TryGetValue(slot, out var bitmap) ? CloneBitmap(bitmap) : null;
+        }
+    }
 
-            // 1) 内存命中：直接把主副本克隆一份给调用方；强引用没有就看弱引用层是否还能复活
-            var memoryHit = TryTakeFromMemory(cacheKey) ?? TryTakeFromWeak(cacheKey);
-            if (memoryHit != null) return memoryHit;
-
-            var diskPath = GetDiskPath(cacheKey);
-
-            // 2) 磁盘命中：解码一次，存入内存当主副本，再克隆给调用方
-            var fromDisk = TryLoadFromDisk(diskPath);
-            if (fromDisk != null)
+    /// <summary>
+    /// 用新一次「获取」的结果整体替换槽位，并在同一把锁里清掉上一次的模糊成品与磁盘缓存。
+    ///
+    /// 调用顺序由 <see cref="WallpaperService"/> 保证：新图已经全部烘好才进来，替换是原子的；
+    /// 这里先把旧主副本 Dispose，再装新图——旧图只可能有克隆在别人手里，克隆是独立内存，安全。
+    /// </summary>
+    public static void ReplaceSnapshot(IReadOnlyDictionary<WallpaperPixelSlot, Bitmap> images)
+    {
+        lock (CacheGate)
+        {
+            DisposeSnapshotLocked();
+            foreach (var pair in images)
             {
-                // 先克隆再入缓存：入缓存后主副本可能被并发逐出并 Dispose，克隆会踩到已释放对象
-                var diskClone = CloneBitmap(fromDisk);
-                AddToMemory(cacheKey, fromDisk);
-                return diskClone;
+                if (pair.Value is null) continue;
+                Snapshot[pair.Key] = pair.Value;
             }
 
-            // 3) 真正的生成：解码 + 模糊，全在线程池里做
-            var generated = await Task.Run(() =>
-            {
-                ct.ThrowIfCancellationRequested();
-
-                // 按「实际解码宽度」解码：模糊时用较小的工作分辨率，别对 4K 原图直接 StackBlur
-                var wallpaper = WallpaperService.LoadWallpaper(path, decodeWidth);
-                if (wallpaper == null) return null;
-
-                // LoadWallpaper 解码出来的中间位图没人再用了，模糊完立刻释放
-                try
-                {
-                    return ImageBlur.Blur(wallpaper, effectiveRadius);
-                }
-                finally
-                {
-                    wallpaper.Dispose();
-                }
-            }, ct).ConfigureAwait(true);
-
-            if (generated == null) return null;
-            ct.ThrowIfCancellationRequested();
-
-            // 4) 回写磁盘（PNG）。写失败不影响本次使用，只是下次还得重新生成
-            await Task.Run(() => SavePng(generated, diskPath), ct).ConfigureAwait(true);
-
-            // 同样先克隆再入缓存：主副本进缓存后随时可能被别的线程逐出并释放
-            var result = CloneBitmap(generated);
-            AddToMemory(cacheKey, generated);
-            return result;
+            _generation++;
+            ClearProcessedLocked();
+            DeleteDiskCacheLocked();
         }
-        catch (OperationCanceledException)
+    }
+
+    /// <summary>清空壁纸这一路的全部缓存：槽位主副本、内存/弱引用成品、磁盘 PNG。失败不抛。</summary>
+    public static void PurgeAll()
+    {
+        try
         {
-            // 取消是正常路径（比如用户快速切换背景），不当作错误
-            return null;
+            lock (CacheGate)
+            {
+                DisposeSnapshotLocked();
+                ClearProcessedLocked();
+                DeleteDiskCacheLocked();
+            }
         }
         catch
         {
-            // 解码失败 / 磁盘只读 / 内存不足：一律退回「没有模糊壁纸」，调用方用纯色兜底
+            // 清理是尽力而为：失败最多是多占一点内存/磁盘，不影响背景显示
+        }
+    }
+
+    /// <summary>取模糊成品（命中返回克隆，调用方释放）；没命中返回 null。</summary>
+    public static Bitmap? TryGetProcessed(string key)
+    {
+        if (string.IsNullOrEmpty(key)) return null;
+        try
+        {
+            return TryTakeFromMemory(key) ?? TryTakeFromWeak(key);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 把烘好的成品放进内存缓存（主副本归缓存所有），同时返回一份克隆给调用方；克隆失败返回 null。
+    /// </summary>
+    public static Bitmap? StoreProcessed(string key, Bitmap master)
+    {
+        if (string.IsNullOrEmpty(key) || master is null) return null;
+        try
+        {
+            AddToMemory(key, master);
+            return TryGetProcessed(key);
+        }
+        catch
+        {
             return null;
         }
     }
@@ -156,58 +171,150 @@ public static class WallpaperCacheService
     /// <summary>
     /// 清理磁盘缓存：按最后写入时间只保留最新 <paramref name="keepCount"/> 个 PNG。
     /// 启动时或壁纸切换后调一次即可；<paramref name="keepCount"/> 为 0 表示全删。
+    ///
+    /// 1.4.10 起本类不再把成品落盘（最终使用图与预览图都从内存槽位重新烘），
+    /// 这个入口留着只为清掉旧版本遗留的 PNG。启动时的壁纸获取由
+    /// <see cref="WallpaperService.EnsureStartupRefresh"/> 在 Plugin.Initialize 里显式调用，
+    /// 不再藏在这里（副作用要写在调用点看得到的地方）。
     /// </summary>
     public static void CleanupCache(int keepCount = 6)
     {
         try
         {
             var directory = CacheDirectory;
-            if (!Directory.Exists(directory)) return;
-
-            if (keepCount < 0) keepCount = 0;
-
-            var files = new DirectoryInfo(directory).GetFiles("*" + PngExtension);
-            if (files.Length <= keepCount) return;
-
-            // 新的在前，从第 keepCount 个开始删
-            Array.Sort(files, static (left, right) => right.LastWriteTimeUtc.CompareTo(left.LastWriteTimeUtc));
-            for (var i = keepCount; i < files.Length; i++)
+            if (Directory.Exists(directory))
             {
-                try
+                if (keepCount < 0) keepCount = 0;
+
+                var files = new DirectoryInfo(directory).GetFiles("*" + PngExtension);
+                if (files.Length > keepCount)
                 {
-                    files[i].Delete();
-                }
-                catch
-                {
-                    // 文件正被别的进程占用（或刚被删掉）：留下一个旧文件不影响正确性，跳过
+                    // 新的在前，从第 keepCount 个开始删
+                    Array.Sort(files, static (left, right) => right.LastWriteTimeUtc.CompareTo(left.LastWriteTimeUtc));
+                    for (var i = keepCount; i < files.Length; i++)
+                    {
+                        try { files[i].Delete(); }
+                        catch { /* 被占用/刚被删掉：跳过 */ }
+                    }
                 }
             }
         }
         catch
         {
-            // 清理是尽力而为，失败不能影响开屏
+            // 清理失败不能影响开屏
         }
     }
 
-    /// <summary>缓存键：完整路径 + mtime + 宽度 + 生效半径。Windows 路径里不可能出现 '|'，用它当分隔符安全。</summary>
-    private static string BuildCacheKey(string path, int targetWidth, int decodeWidth, int effectiveRadius)
+    /// <summary>
+    /// 把内存成品降级成弱引用（不立即 Dispose，交给 GC 决定是否回收）。大屏隐藏时调用。
+    /// 槽位主副本不受影响：它只是「这次获取的原始结果」，下一次获取才换掉。
+    /// </summary>
+    public static void TrimMemoryCache()
     {
-        // 相对路径在两台机器/两个工作目录下含义不同，先绝对化再进键
-        var fullPath = Path.GetFullPath(path);
-        // 文件被删时 mtime 是 1601 年，与真实文件的键必然不同，不会误命中旧缓存
-        var lastWriteTicks = File.GetLastWriteTimeUtc(fullPath).Ticks;
+        try
+        {
+            lock (CacheGate)
+            {
+                if (MemoryCache.Count == 0) return;
 
-        // 全是整数/路径，不经过区域设置格式化，键在进程内稳定。
-        // decodeWidth 进键：同一半径但工作分辨率变了（比如换了屏幕）时必须重新生成。
-        return $"{fullPath}|{lastWriteTicks}|{targetWidth}|{decodeWidth}|{effectiveRadius}";
+                foreach (var entry in MemoryCache)
+                    WeakCache.Add(new WeakEntry(entry.Key, entry.Bitmap));
+
+                MemoryCache.Clear();
+                TrimWeakCacheLocked();
+            }
+        }
+        catch
+        {
+            // 内存整理是尽力而为
+        }
     }
 
-    /// <summary>磁盘文件名：sha256(key) 前 16 字节的小写 hex（32 字符）+ .png，避免非法字符与大小写问题。</summary>
-    private static string GetDiskPath(string cacheKey)
+    /// <summary>取当前内存成品条数（诊断用）。</summary>
+    public static int MemoryCacheEntryCount
     {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(cacheKey));
-        var name = Convert.ToHexString(hash.AsSpan(0, 16)).ToLowerInvariant() + PngExtension;
-        return Path.Combine(CacheDirectory, name);
+        get { lock (CacheGate) return MemoryCache.Count; }
+    }
+
+    /// <summary>克隆一份位图（BGRA8888，保留 alpha）；失败返回 null。</summary>
+    public static Bitmap? CloneBitmap(Bitmap source)
+    {
+        try
+        {
+            var size = source.PixelSize;
+            if (size.Width < 1 || size.Height < 1) return null;
+
+            var clone = new WriteableBitmap(size, new Vector(96, 96),
+                PixelFormat.Bgra8888, AlphaFormat.Premul);
+
+            try
+            {
+                using var frame = clone.Lock();
+                source.CopyPixels(frame, AlphaFormat.Premul);
+                return clone;
+            }
+            catch
+            {
+                clone.Dispose();
+                return null;
+            }
+        }
+        catch
+        {
+            // 大位图可能因为内存不足失败：宁可退回无缓存，也不要抛
+            return null;
+        }
+    }
+
+    // ===== 槽位/成品字典（全部要求调用方持有 CacheGate）=====
+
+    private static void DisposeSnapshotLocked()
+    {
+        foreach (var bitmap in Snapshot.Values)
+        {
+            try { bitmap.Dispose(); } catch { }
+        }
+        Snapshot.Clear();
+    }
+
+    private static void ClearProcessedLocked()
+    {
+        foreach (var entry in MemoryCache)
+        {
+            try { entry.Bitmap.Dispose(); } catch { }
+        }
+        MemoryCache.Clear();
+        WeakCache.Clear();
+    }
+
+    private static void DeleteDiskCacheLocked()
+    {
+        try
+        {
+            var directory = CacheDirectory;
+            if (!Directory.Exists(directory)) return;
+            foreach (var file in Directory.GetFiles(directory, "*" + PngExtension))
+            {
+                try { File.Delete(file); }
+                catch { /* 被占用：留到下次清理 */ }
+            }
+        }
+        catch
+        {
+            // 磁盘只读/目录消失：无所谓，本类已经不用磁盘缓存
+        }
+    }
+
+    private static void TrimWeakCacheLocked()
+    {
+        while (WeakCache.Count > WeakCacheCapacity)
+            WeakCache.RemoveAt(0);
+
+        for (var i = WeakCache.Count - 1; i >= 0; i--)
+        {
+            if (!WeakCache[i].Reference.TryGetTarget(out var bitmap) || bitmap is null)
+                WeakCache.RemoveAt(i);
+        }
     }
 
     /// <summary>从内存缓存取主副本的克隆；命中时把条目提到最前，未命中返回 null。</summary>
@@ -225,15 +332,11 @@ public static class WallpaperCacheService
                 MemoryCache.Insert(0, entry);
             }
 
-            // 克隆在锁内做：否则刚拿到主副本、条目就被另一线程逐出并 Dispose，会踩到已释放的位图
             return CloneBitmap(entry.Bitmap);
         }
     }
 
-    /// <summary>
-    /// 弱引用层查找：命中且目标还活着就把它提升回强引用缓存（重新算字节数），再克隆给调用方；
-    /// 目标已被 GC 回收就把死条目清掉。全程在锁内做，避免复活的同时被别的线程逐出。
-    /// </summary>
+    /// <summary>弱引用层查找：命中且目标还活着就提升回强引用缓存，再克隆给调用方。</summary>
     private static Bitmap? TryTakeFromWeak(string cacheKey)
     {
         lock (CacheGate)
@@ -258,97 +361,8 @@ public static class WallpaperCacheService
     }
 
     /// <summary>
-    /// 把内存缓存里的强引用条目降级成弱引用（不立即 Dispose，交给 GC 决定是否回收）。
-    ///
-    /// 大屏窗口关闭/隐藏时调用：整屏模糊图是最大的托管对象，强引用留着就会一直占内存；
-    /// 但用户往往过几秒又打开，若这时 GC 还没收掉，弱引用层能直接复活、省一次解码。
-    /// 被回收也不影响正确性——磁盘缓存还在，最坏是多解码一次。
-    /// </summary>
-    public static void TrimMemoryCache()
-    {
-        try
-        {
-            lock (CacheGate)
-            {
-                if (MemoryCache.Count == 0) return;
-
-                foreach (var entry in MemoryCache)
-                    WeakCache.Add(new WeakEntry(entry.Key, entry.Bitmap));
-
-                MemoryCache.Clear();
-                TrimWeakCache();
-            }
-        }
-        catch
-        {
-            // 内存整理是尽力而为，失败不能影响开屏
-        }
-    }
-
-    private static void TrimWeakCache()
-    {
-        while (WeakCache.Count > WeakCacheCapacity)
-            WeakCache.RemoveAt(0);
-
-        for (var i = WeakCache.Count - 1; i >= 0; i--)
-        {
-            if (!WeakCache[i].Reference.TryGetTarget(out var bitmap) || bitmap is null)
-                WeakCache.RemoveAt(i);
-        }
-    }
-
-    /// <summary>
-    /// 算实际解码宽度：模糊时按 <see cref="MaxBlurWorkingWidth"/> 封顶（模糊不需要原宽），
-    /// 不模糊时按目标宽度；再用 <see cref="PixelBudgetFactor"/> 兜一道像素预算，绝不放大。
-    /// </summary>
-    private static int ComputeDecodeWidth(int targetWidth, int effectiveRadius)
-    {
-        var width = targetWidth;
-        if (effectiveRadius > 0)
-            width = Math.Min(width, MaxBlurWorkingWidth);
-
-        var budget = Math.Max(1, (int)Math.Ceiling(targetWidth * PixelBudgetFactor));
-        return Math.Clamp(width, 1, budget);
-    }
-
-    /// <summary>取当前内存缓存条数（诊断用：设置页/日志可以看到缓存是否在长）。</summary>
-    public static int MemoryCacheEntryCount
-    {
-        get
-        {
-            lock (CacheGate) return MemoryCache.Count;
-        }
-    }
-
-    /// <summary>读磁盘 PNG；文件不存在/损坏/解码失败都返回 null（损坏文件顺手删掉，免得每次开屏都重试）。</summary>
-    private static Bitmap? TryLoadFromDisk(string diskPath)
-    {
-        try
-        {
-            if (!File.Exists(diskPath)) return null;
-
-            // Bitmap 构造函数会把整个文件读进内存，构造完文件句柄即释放，可以安全返回
-            return new Bitmap(diskPath);
-        }
-        catch
-        {
-            try
-            {
-                File.Delete(diskPath);
-            }
-            catch
-            {
-                // 删不掉就算了，下次解码还会失败，代价只是一次多余的 IO
-            }
-
-            return null;
-        }
-    }
-
-    /// <summary>
     /// 主副本入内存缓存（幂等）。按「条数 + 总字节」双上限逐出最旧的：
-    /// 只限条数在高分屏上仍可能吃掉几百 MB，只限字节又可能在长时运行里越滚越多，
-    /// 两个都卡住才是「只增不减」的解药。
+    /// 只限条数在高分屏上仍可能吃掉几百 MB，只限字节又可能在长时运行里越滚越多。
     /// </summary>
     private static void AddToMemory(string cacheKey, Bitmap bitmap)
     {
@@ -378,85 +392,12 @@ public static class WallpaperCacheService
         }
     }
 
-    /// <summary>
-    /// 克隆一份位图（BGRA8888，保留 alpha）。命中路径靠它把「缓存主副本」和「调用方实例」分开，
-    /// 调用方 Dispose 不影响缓存；失败返回 null（调用方就当没有缓存）。
-    /// </summary>
-    private static Bitmap? CloneBitmap(Bitmap source)
-    {
-        try
-        {
-            var size = source.PixelSize;
-            if (size.Width < 1 || size.Height < 1) return null;
-
-            var clone = new WriteableBitmap(size, new Vector(96, 96),
-                PixelFormat.Bgra8888, AlphaFormat.Premul);
-
-            try
-            {
-                using var frame = clone.Lock();
-                source.CopyPixels(frame, AlphaFormat.Premul);
-                return clone;
-            }
-            catch
-            {
-                clone.Dispose();
-                return null;
-            }
-        }
-        catch
-        {
-            // 4K 位图可能因为内存不足失败：宁可退回无缓存，也不要抛
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// 把位图存成 PNG。先写同目录临时文件再原子改名，避免进程中途退出留下半截 PNG
-    /// （半截文件会被下次解码判为损坏并删除，但能避免就避免）。
-    /// 临时文件也带 .png 后缀：Avalonia 的 <see cref="Bitmap.Save(string, int?)"/> 只按扩展名选格式。
-    /// </summary>
-    private static void SavePng(Bitmap bitmap, string finalPath)
-    {
-        try
-        {
-            var directory = Path.GetDirectoryName(finalPath);
-            if (string.IsNullOrEmpty(directory)) return;
-
-            Directory.CreateDirectory(directory);
-
-            var tempPath = Path.Combine(directory, Guid.NewGuid().ToString("N") + PngExtension);
-            try
-            {
-                bitmap.Save(tempPath);
-                // overwrite=true：并发进程/两个相同键同时生成时，后来的覆盖先来的，内容等价
-                File.Move(tempPath, finalPath, overwrite: true);
-            }
-            catch
-            {
-                try
-                {
-                    if (File.Exists(tempPath)) File.Delete(tempPath);
-                }
-                catch
-                {
-                    // 临时文件残留由 CleanupCache 之外的磁盘清理兜底，这里不额外处理
-                }
-            }
-        }
-        catch
-        {
-            // 磁盘只读 / 路径过长 / 磁盘满：只是没缓存成功，本次仍能正常显示
-        }
-    }
-
-    /// <summary>惰性解析并创建缓存目录；<c>Plugin.ConfigFolder</c> 尚未初始化时退回临时目录，保证可写。</summary>
+    /// <summary>惰性解析并创建缓存目录；<c>Plugin.ConfigFolder</c> 尚未初始化时退回临时目录。</summary>
     private static string CreateCacheDirectory()
     {
         string baseDirectory;
         try
         {
-            // ConfigFolder 在插件 Initialize 之前是 null；早期调用（比如设置页预览）不能因此崩
             baseDirectory = Plugin.ConfigFolder
                             ?? Path.Combine(Path.GetTempPath(), "LargeScreenClockRevived");
         }
@@ -472,13 +413,13 @@ public static class WallpaperCacheService
         }
         catch
         {
-            // 建不出来就让后续读写各自失败并走 null 兜底
+            // 建不出来就让后续读写各自失败并走兜底
         }
 
         return directory;
     }
 
-    /// <summary>内存缓存条目。Key 唯一，Bitmap 是缓存自己拥有的主副本，永不交给调用方。</summary>
+    /// <summary>内存成品条目。Key 唯一，Bitmap 是缓存自己拥有的主副本，永不交给调用方。</summary>
     private sealed class MemoryEntry
     {
         public MemoryEntry(string key, Bitmap bitmap)
@@ -492,7 +433,6 @@ public static class WallpaperCacheService
 
         public Bitmap Bitmap { get; }
 
-        /// <summary>这张位图大约占多少托管内存（BGRA = 4 字节/像素），用于字节预算。</summary>
         public long Bytes { get; }
 
         private static long EstimateBytes(Bitmap bitmap)
@@ -509,7 +449,7 @@ public static class WallpaperCacheService
         }
     }
 
-    /// <summary>弱引用条目：只弱引用主副本，Bitmap 被 GC 收掉后这里自动失效。</summary>
+    /// <summary>弱引用成品条目：只弱引用主副本。</summary>
     private sealed class WeakEntry
     {
         public WeakEntry(string key, Bitmap bitmap)
@@ -522,4 +462,25 @@ public static class WallpaperCacheService
 
         public WeakReference<Bitmap> Reference { get; }
     }
+}
+
+/// <summary>
+/// 壁纸获取结果的图像槽位。命名按第 10/11 条的需求：图像 1/2/3 + 静态模糊的固定图与预览图。
+/// </summary>
+public enum WallpaperPixelSlot
+{
+    /// <summary>图像 1：原分辨率壁纸（受像素预算约束），a2 分支直接拿它当最终使用图。</summary>
+    Image1,
+
+    /// <summary>图像 2：a1 分支降采样到 1.5K（短边 1080）后的最终使用图。</summary>
+    Image2,
+
+    /// <summary>图像 3：最终使用图的 20%，只给设置页预览用。</summary>
+    Image3,
+
+    /// <summary>静态模糊：获取时截屏并降到 1.5K 的固定使用图。</summary>
+    StaticImage2,
+
+    /// <summary>静态模糊：固定使用图的 20%，只给设置页预览用。</summary>
+    StaticImage3,
 }

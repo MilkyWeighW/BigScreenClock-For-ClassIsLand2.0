@@ -18,8 +18,10 @@ public enum BackgroundKind
     CustomImage = 2,
 
     /// <summary>
-    /// 实时模糊：不画自己的底，而是让 Windows 原生把窗口后面的画面实时模糊掉
-    /// （DWM 的 blur-behind / acrylic）。窗口内容保持透明，组件直接叠在这层模糊之上。
+    /// 背景高斯模糊（1.4.10 第 12 条）。按 <see cref="PluginSettings.BackgroundBlurMode"/> 分两种：
+    /// - 实时：优先 Avalonia 的丙烯材质（GPU 合成），不可用回退 Windows DWM 的 blur-behind；
+    /// - 静态：用「获取」时截下的固定模糊位图铺底（总是走 a1 降采样）。
+    /// 两种都保持窗口内容透明（实时档必须，静态档只是不需要底色）。
     /// </summary>
     NativeBlur = 3,
 

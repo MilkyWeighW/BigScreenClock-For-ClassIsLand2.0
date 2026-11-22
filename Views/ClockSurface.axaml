@@ -124,17 +124,73 @@
                  （数值 = 该块中心在主体区高度的百分之几），像素值由 code-behind 按主体区实测高度算，
                  见 ClockSurface.ApplyBodyPositions()。 -->
             <Grid Grid.Row="1" x:Name="BodyArea">
-                <!-- 时间：字体跟随 CI 主界面字体，数字用表格宽度（tnum）免得秒数跳动时整行抖 -->
-                <views:ComponentHost x:Name="ClockHost" ComponentId="clock"
-                                     HorizontalAlignment="Center" VerticalAlignment="Top">
-                <TextBlock x:Name="ClockText" Text="{Binding CurrentTime}"
-                           FontSize="{Binding ClockFontSize}"
-                           FontWeight="Bold"
-                           Foreground="{Binding FontColor}"
-                           FontFamily="{Binding ClockFontFamily}"
-                           FontFeatures="{Binding ClockFontFeatures}"
-                           HorizontalAlignment="Center" VerticalAlignment="Top"/>
-                </views:ComponentHost>
+                <!-- 时钟（1.4.10 拆成四段独立组件：时 / 分 / 秒 / 毫秒）：
+                     每段一个 ComponentHost，各自读自己的布局、各自一套 RenderTransform，缩放/拉伸/位移互不影响；
+                     分隔符是普通 TextBlock，不参与组件布局（没有布局项、不能单独调），字号与字体随时钟走。
+                     整条用 ClockStrip 横向排开、水平居中，垂直位置仍由 ApplyBodyPositions 按 ClockPositionPercent 定。
+                     四个 Host 的 RenderTransform 原点都在各自中心；Avalonia 不对 RenderTransform 做裁剪，
+                     所以放大/位移后可以压到相邻段或音量条上 —— 这正是「组件独立、允许重叠」要的效果。 -->
+                <StackPanel x:Name="ClockStrip" Orientation="Horizontal" Spacing="0"
+                            HorizontalAlignment="Center" VerticalAlignment="Top">
+                    <!-- 字体跟随 CI 主界面字体，数字用表格宽度（tnum）免得秒数跳动时整行抖 -->
+                    <views:ComponentHost x:Name="HourHost" ComponentId="clockHour" VerticalAlignment="Center">
+                    <TextBlock x:Name="HourText" Text="{Binding HourText}"
+                               FontSize="{Binding ClockFontSize}"
+                               FontWeight="Bold"
+                               Foreground="{Binding FontColor}"
+                               FontFamily="{Binding ClockFontFamily}"
+                               FontFeatures="{Binding ClockFontFeatures}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </views:ComponentHost>
+                    <TextBlock x:Name="HourMinuteSeparator" Text=":"
+                               FontSize="{Binding ClockFontSize}"
+                               FontWeight="Bold"
+                               Foreground="{Binding FontColor}"
+                               FontFamily="{Binding ClockFontFamily}"
+                               FontFeatures="{Binding ClockFontFeatures}"
+                               VerticalAlignment="Center"/>
+                    <views:ComponentHost x:Name="MinuteHost" ComponentId="clockMinute" VerticalAlignment="Center">
+                    <TextBlock x:Name="MinuteText" Text="{Binding MinuteText}"
+                               FontSize="{Binding ClockFontSize}"
+                               FontWeight="Bold"
+                               Foreground="{Binding FontColor}"
+                               FontFamily="{Binding ClockFontFamily}"
+                               FontFeatures="{Binding ClockFontFeatures}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </views:ComponentHost>
+                    <TextBlock x:Name="MinuteSecondSeparator" Text=":"
+                               FontSize="{Binding ClockFontSize}"
+                               FontWeight="Bold"
+                               Foreground="{Binding FontColor}"
+                               FontFamily="{Binding ClockFontFamily}"
+                               FontFeatures="{Binding ClockFontFeatures}"
+                               VerticalAlignment="Center"/>
+                    <views:ComponentHost x:Name="SecondHost" ComponentId="clockSecond" VerticalAlignment="Center">
+                    <TextBlock x:Name="SecondText" Text="{Binding SecondText}"
+                               FontSize="{Binding ClockFontSize}"
+                               FontWeight="Bold"
+                               Foreground="{Binding FontColor}"
+                               FontFamily="{Binding ClockFontFamily}"
+                               FontFeatures="{Binding ClockFontFeatures}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </views:ComponentHost>
+                    <TextBlock x:Name="SecondMillisecondSeparator" Text="."
+                               FontSize="{Binding ClockFontSize}"
+                               FontWeight="Bold"
+                               Foreground="{Binding FontColor}"
+                               FontFamily="{Binding ClockFontFamily}"
+                               FontFeatures="{Binding ClockFontFeatures}"
+                               VerticalAlignment="Center"/>
+                    <views:ComponentHost x:Name="MillisecondHost" ComponentId="clockMs" VerticalAlignment="Center">
+                    <TextBlock x:Name="MillisecondText" Text="{Binding MillisecondText}"
+                               FontSize="{Binding ClockFontSize}"
+                               FontWeight="Bold"
+                               Foreground="{Binding FontColor}"
+                               FontFamily="{Binding ClockFontFamily}"
+                               FontFeatures="{Binding ClockFontFeatures}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </views:ComponentHost>
+                </StackPanel>
 
                 <!-- 教室音量：无背景「横向轨道 + 分段刻度」仪表盘式条（宽度按时间字号的比例算，
                      见 ClockSurface.ApplyBodyPositions 的 VolumeBarWidthRatio；比时间短一截更像仪表） -->
@@ -214,7 +270,8 @@
                      而 ComponentHost 是按 ComponentId 读布局的，所以只能一实例一壳。
                      这一层本身不吃鼠标（贴纸只是装饰），每个壳仍按老规矩贴在主体区右侧居中、
                      位置/大小用组件页里的「位置偏移 / 大小倍率」调。 -->
-                <Panel x:Name="StickerLayer" IsHitTestVisible="False"/>
+                <!-- Panel.ZIndex：贴纸压在所有内容之上（组件之间允许重叠，贴纸层永远最上）。 -->
+                <Panel x:Name="StickerLayer" IsHitTestVisible="False" ZIndex="1000"/>
             </Grid>
 
             <!-- 底部：计数（左）/ 课程信息（正中）/ 按钮（右）同一行、同一高度。
@@ -223,17 +280,20 @@
                  （只缩不放大），既不越界压到邻居上，也不会被列宽裁掉。 -->
             <Grid Grid.Row="2" ColumnDefinitions="*,Auto,*" Margin="0,5,0,0">
                 <!-- 吵闹计数（分段着色：一般=琥珀，吵闹=红）+ 实时「正在记录」提示。
-                     鼠标悬停上方时在计数区上方弹出记录规则 -->
+                     鼠标靠近时在计数片段后补一行小字（第 9 条），不再弹记录规则浮层。 -->
                 <views:ComponentHost x:Name="CounterHost" ComponentId="counter" Grid.Column="0" HorizontalAlignment="Left"
                                      VerticalAlignment="Center">
-                <Border VerticalAlignment="Center" ClipToBounds="True"
+                <!-- 不给这一块加 ClipToBounds：组件之间允许重叠，外壳的 RenderTransform 本来就画在自然边界外，
+                     自己再裁一刀会让放大后的计数/提示被切掉。内容本身由 Viewbox「只缩不放大」兜住宽度。 -->
+                <Border VerticalAlignment="Center"
                         TextElement.FontSize="{Binding CountFontSize}"
                         x:Name="CounterAreaBorder"
                         PointerEntered="CounterArea_PointerEntered"
                         PointerExited="CounterArea_PointerExited">
+                    <StackPanel VerticalAlignment="Center">
                     <!-- 左对齐、宽度贴合内容：它是玻璃目标，Stretch 的话玻璃会盖满整列。
                          用 DockPanel 而不是 StackPanel：横向 StackPanel 量子项时给的是**无限宽**，
-                         Viewbox 永远量不出「放不下」，保护提示那种长句就只会被右边裁掉。
+                         Viewbox 永远量不出「放不下」，长句就只会被右边裁掉。
                          DockPanel 先把右边「正在记录」的宽度扣掉，剩下的有限宽度交给 Viewbox，
                          放不下时它才会照着「只缩不放大」的老规矩把字缩下来。 -->
                     <DockPanel x:Name="CounterStrip" HorizontalAlignment="Left">
@@ -279,6 +339,17 @@
                             </ItemsControl>
                         </Viewbox>
                     </DockPanel>
+                        <!-- 第 9 条：不再用悬停弹层讲记录规则，改成紧跟计数片段的一行小字。
+                             只在「暂未记录到吵闹」的空窗期出现（ShowNoiseIdleHint 由 VM 算），
+                             鼠标靠近计数区时把指针状态转给 VM（SetNoiseHintPointer），由它决定看不看得见。 -->
+                        <TextBlock x:Name="NoiseIdleHintTextBlock"
+                                   Text="{Binding NoiseIdleHintText}"
+                                   IsVisible="{Binding ShowNoiseIdleHint}"
+                                   FontSize="{StaticResource ComponentSecondaryFontSize}"
+                                   Foreground="{Binding Chrome.TextSecondary}"
+                                   Margin="0,2,0,0"
+                                   TextWrapping="NoWrap"/>
+                    </StackPanel>
                 </Border>
                 </views:ComponentHost>
                 <!-- 课程信息：与计数、按钮同处一行，居中对齐到屏幕正中。
@@ -398,20 +469,6 @@
             </Border>
             </views:ComponentHost>
 
-            <!-- 记录规则：鼠标悬停计数区域时在其上方弹出。独立浮层（Popup 不占布局），
-                 避免规则出现/消失导致计数区上下位移、鼠标反复脱离引发的排版抖动 -->
-            <Popup x:Name="RulesPopup"
-                   Placement="Top"
-                   VerticalOffset="-8"
-                   IsOpen="{Binding ShowCountRules}"
-                   IsLightDismissEnabled="False">
-                <Border Background="{Binding Chrome.PopupBackground}" CornerRadius="10" Padding="16,10"
-                        BorderBrush="{Binding Chrome.PopupBorder}" BorderThickness="1" MaxWidth="720">
-                    <TextBlock Text="{Binding CountRulesText}"
-                               FontSize="13" Foreground="{Binding Chrome.PopupText}"
-                               TextAlignment="Center" TextWrapping="Wrap"/>
-                </Border>
-            </Popup>
         </Grid>
 
         <!-- 底部全宽「底边进度带」：固定贴窗口最底部、横向铺满全屏，亮色已完成 + 深蓝低饱和剩余 -->
