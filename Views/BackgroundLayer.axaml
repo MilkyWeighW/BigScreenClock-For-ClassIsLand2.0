@@ -48,6 +48,10 @@
             <Image x:Name="PriorImage" Stretch="UniformToFill" Opacity="0"
                    RenderTransformOrigin="0.5,0.5"/>
 
+            <!-- 开屏截图：窗口第一帧立即铺满整个屏幕（不缩放、不压暗），
+                 随背景淡入一起淡出 —— 背景图还没就绪的那段时间也不会看到黑屏 / 黑边。 -->
+            <Image x:Name="IntroCover" Stretch="UniformToFill" Opacity="0"/>
+
             <!-- 明暗遮罩：BackgroundDim（或当前画面的 CurrentScreenDim）负值压暗、正值提亮 -->
             <Border x:Name="Veil"/>
         </Grid>

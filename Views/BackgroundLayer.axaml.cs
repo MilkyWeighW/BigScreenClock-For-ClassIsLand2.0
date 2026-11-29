@@ -107,6 +107,9 @@ public partial class BackgroundLayer : UserControl
     private Bitmap? _targetBitmap;
     private Bitmap? _fadingBitmap;
 
+    /// <summary>开屏时铺满屏幕的那张截图（不缩放，随背景淡入淡出）。</summary>
+    private Bitmap? _introBitmap;
+
     // 「当前目标图是怎么来的」这几个值用来避免拖动滑块时重复解码/模糊整张壁纸
     private int _lastKind = -1;
     private string? _appliedImageSourceToken;
@@ -231,15 +234,11 @@ public partial class BackgroundLayer : UserControl
     }
 
     /// <summary>
-    /// 窗口显示之前调用：把背景层瞬时收掉（包括上一轮留下的过渡），再垫一层不透明的背景色。
-    /// 窗口是透明的，各层全收成 0 时 Show 之后第一帧就是黑的；垫上背景色就不会。
-    /// 1.5.1：III（开屏截图）整层删除，开屏不再截屏，背景图就绪后直接淡入。
+    /// 窗口显示之前调用：把背景层瞬时收掉（包括上一轮留下的过渡），
+    /// 再把刚截好的屏幕图立即铺满整屏 —— 背景图还没就绪的那段时间也看不到黑屏 / 黑边。
     /// </summary>
     public void PrepareForIntro(Bitmap? priorScreenshot = null)
     {
-        // 兼容旧签名：开屏不再使用截图。
-        _ = priorScreenshot;
-
         // 上一轮开屏可能被中途打断（Hide / 又 Show）：开屏标记与挂起的 Apply 一起作废。
         _introActive = false;
         _pendingApply = false;
@@ -252,8 +251,10 @@ public partial class BackgroundLayer : UserControl
 
         ClearImageSource(TargetImage);
         ClearImageSource(PriorImage);
+        ClearImageSource(IntroCover);
         _targetBitmap = null;
         _fadingBitmap = null;
+        _introBitmap = null;
 
         TargetImage.Transitions = null;
         SolidFill.Transitions = null;
@@ -266,6 +267,18 @@ public partial class BackgroundLayer : UserControl
 
         _targetScale.ScaleX = 1;
         _targetScale.ScaleY = 1;
+
+        // 刚截好的图立即叠上去：铺满、不缩放、不压暗，背景就绪后由时间线淡出。
+        if (priorScreenshot is not null)
+        {
+            _introBitmap = priorScreenshot;
+            IntroCover.Source = priorScreenshot;
+            IntroCover.Opacity = 1;
+        }
+        else
+        {
+            IntroCover.Opacity = 0;
+        }
     }
 
     /// <summary>
@@ -428,6 +441,9 @@ public partial class BackgroundLayer : UserControl
                 if (FilterGroup.IsVisible)
                     FilterGroup.Opacity = _filterRuntimeOpacity * eased;
 
+                // 开屏截图：铺满屏幕、不缩放，只随背景淡入一起淡出。
+                IntroCover.Opacity = 1 - eased;
+
                 // 组件层（IV）：同一缓动、同一段时长，放大与透明度都跟着走。
                 onIntroFrame?.Invoke(eased);
 
@@ -466,6 +482,10 @@ public partial class BackgroundLayer : UserControl
     {
         TargetImage.Transitions = null;
         SolidFill.Transitions = null;
+
+        // 截图演完了：先摘引用再投递释放，别把还挂在界面上的位图直接 Dispose。
+        ClearImageSource(IntroCover);
+        _introBitmap = null;
 
         var passThrough = kind == BackgroundKind.WebPage;
         TargetImage.Opacity = kind == BackgroundKind.SolidColor || passThrough ? 0 : 1;
@@ -515,6 +535,8 @@ public partial class BackgroundLayer : UserControl
         {
             TargetImage.Transitions = null;
             SolidFill.Transitions = null;
+            ClearImageSource(IntroCover);
+            _introBitmap = null;
 
             // 时间线没有正常演完：按当前背景档直接把最终可见状态摆好。
             var kind = Plugin.Settings is { } settings

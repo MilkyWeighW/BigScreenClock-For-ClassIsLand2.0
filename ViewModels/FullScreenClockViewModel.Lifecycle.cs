@@ -134,19 +134,21 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                 // 已最小化时再触发 Show（设置页按钮/托盘菜单）→ 先拉回全屏再刷新
                 if (_window.WindowState == WindowState.Minimized)
                 {
-                    // 1.5.1：开屏不再截屏（III 层删除），这里只保证「当前画面」背景图就绪。
-                    // 取图放线程池，UI 线程只等结果。
-                    await Task.Run(WallpaperService.CaptureCurrentScreenForShow);
-                    // 等取图这几十毫秒里用户可能已经关掉/又点了一次：不是自己这一轮就退出，
+                    // 开屏截图：窗口还没出现，拍到的是干净桌面；立即铺满屏幕，避免背景图就绪前露黑边。
+                    var restoreShotTask = Task.Run(() => ScreenCaptureService.CapturePrimaryScreen(0.0, IntroScreenshotMaxWidth()));
+                    var restoreCurrentScreenTask = Task.Run(WallpaperService.CaptureCurrentScreenForShow);
+                    var restoreShot = await restoreShotTask;
+                    await restoreCurrentScreenTask;
+                    // 等截屏这几十毫秒里用户可能已经关掉/又点了一次：不是自己这一轮就退出，
                     // 否则会把已经开始淡出的窗口重新 Show 出来。
                     if (showGeneration != _showGeneration || _window is null) return;
-                    // 窗口出现前先把内容层收起来，背景层垫一层背景色（避免首帧露黑）。
-                    _window.PrepareForIntro(null);
+                    // 窗口出现前先把内容层收起来，并把刚拍的截图立即垫上去。
+                    _window.PrepareForIntro(restoreShot);
                     _window.WindowState = WindowState.Normal;
                     _window.Show();
                     _window.WindowState = WindowState.FullScreen;
                     // 从任务栏收回也算一次「开屏」：重演一遍过渡，而不是直接闪出来
-                    _window.BeginBackgroundIntro(null);
+                    _window.BeginBackgroundIntro(restoreShot);
                     _window.ReassertFullScreen();
                     DispatcherTimer.RunOnce(() => _window?.ReassertFullScreen(), TimeSpan.FromMilliseconds(60));
                 }
@@ -181,20 +183,22 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             if (_settings.ShowCameraReminder) _cameraService.StartMonitoring();
             RefreshAll();
 
-            // 1.5.1：开屏不再截屏（III 层删除）。这里只保证「当前画面」背景图就绪，
-            // 取图同样放线程池，UI 线程不陪着等。
-            await Task.Run(WallpaperService.CaptureCurrentScreenForShow);
-            // 同样的竞态兜底：取图期间被 Hide / 新一次 Show 取代，就不再继续显示。
+            // 开屏截图：窗口还没 Show，拍到的是干净桌面；它的作用是「立即铺满屏幕」，
+            // 让背景图还没就绪的那段时间看不到黑屏 / 黑边。截屏是 GDI 逐像素拷贝，放线程池。
+            var introShotTask = Task.Run(() => ScreenCaptureService.CapturePrimaryScreen(0.0, IntroScreenshotMaxWidth()));
+            var currentScreenTask = Task.Run(WallpaperService.CaptureCurrentScreenForShow);
+            var introShot = await introShotTask;
+            await currentScreenTask;
+            // 同样的竞态兜底：截屏期间被 Hide / 新一次 Show 取代，就不再继续显示。
             if (showGeneration != _showGeneration || _window is null) return;
-            // 窗口出现前先把内容层收起来，背景层垫一层背景色：
-            // 第一帧不会把完整界面先渲染出来，全透明窗口也不会先露一下黑。
-            _window.PrepareForIntro(null);
+            // 窗口出现前先把内容层收起来，并把刚拍的截图立即垫上去。
+            _window.PrepareForIntro(introShot);
             _window.WindowState = WindowState.FullScreen;
             _window.Show();
             // 复用的窗口 Hide→Show 时状态有概率落回 Normal（窗口化），Show 之后再落一次全屏；
             // 再排一次给平台把状态真正应用完（Windows 上偶尔会晚一拍）。
             _window.WindowState = WindowState.FullScreen;
-            _window.BeginBackgroundIntro(null);
+            _window.BeginBackgroundIntro(introShot);
             // 复用窗口 Show 之后，平台有时晚一拍才把它落回普通窗口：立刻补一次，再各补一拍。
             _window.ReassertFullScreen();
             DispatcherTimer.RunOnce(() => _window?.ReassertFullScreen(), TimeSpan.FromMilliseconds(60));
@@ -513,6 +517,17 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         // 光停定时器是不够的：之前设的执行状态会一直挂在系统上，屏幕从此不许关。
         // 必须显式清成 ES_CONTINUOUS（= 不再阻止睡眠）。
         SetThreadExecutionState(ES_CONTINUOUS);
+    }
+
+    /// <summary>
+    /// 开屏垫底截图的目标宽度：主屏的一半（像素量降到 1/4）。
+    /// 这张图只在开屏过渡里出现零点几秒，降一半分辨率看不出来；4K 屏上一次全屏抓取能省几十毫秒。
+    /// 返回 0 表示按原分辨率抓（拿不到屏幕尺寸时保持旧行为）。
+    /// </summary>
+    private static int IntroScreenshotMaxWidth()
+    {
+        var width = ScreenCaptureService.GetPrimaryScreenPixelSize().Width;
+        return width > 0 ? Math.Max(640, width / 2) : 0;
     }
 
     public void ExitFullScreen() => Hide();
