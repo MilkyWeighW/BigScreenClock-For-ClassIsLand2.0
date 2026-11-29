@@ -164,9 +164,17 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         // 不在这里补通知，几个色块会停在切换前那套颜色上（色块与右边 hex 对不上）
         NotifyAllColorsChanged();
 
-        LoadAllCourseNames();
-        RestoreSelectedCourses();
-        LoadCameraDevices();
+        // 课程名要读 CI 的 Settings.json 与档案 JSON、摄像头要枚举设备（几十到几百毫秒）：
+        // 推迟到页面真正显示时再做，别让打开设置页的第一帧等它们。只做一次。
+        Loaded += (_, _) =>
+        {
+            if (_dataLoaded) return;
+            _dataLoaded = true;
+            LoadAllCourseNames();
+            RestoreSelectedCourses();
+            LoadCameraDevices();
+        };
+
         StartPreviewSync();
 
         // CI 主题在明亮/黑暗间切换（跟随档）→ 重新套色，预览跟着变
@@ -191,8 +199,12 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         // 三个定时器都是 DispatcherTimer，跑着就会攥着这一页不放，一并停掉。
         _previewSyncTimer?.Stop();
         _backgroundPreviewTimer?.Stop();
+        _layoutPreviewTimer?.Stop();
         StopPreviewProgress();
     }
+
+    /// <summary>课程名/摄像头这些「读盘 + 枚举」是否已经做过（见构造函数里的 Loaded）。</summary>
+    private bool _dataLoaded;
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -209,7 +221,16 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             return;
         }
 
-        // 位置现在由组件自己的「位置偏移」负责，不再有位置滑块需要跟着大屏回写同步
+        // 1.4.3.0：组件页调的是布局对象（位置 / 大小 / 拉伸 / 顺序 / 启用）——这类改动要即时反映，
+        // 不参与 1 秒防抖：拖着位置滑块还要等一秒才动，手感会碎。其余设置统一等停手 1 秒再刷。
+        if (e.PropertyName is nameof(PluginSettings.ComponentLayouts))
+        {
+            // 拖位置/大小滑块时每个刻度都会冒泡一次，这里按 16ms 合并：
+            // RefreshForPreview 会重算颜色/字体并递归遍历 CI 组件树，同步逐次执行会把一帧塞满。
+            ScheduleLayoutPreviewSync();
+            return;
+        }
+
         SchedulePreviewSync();
     }
 
@@ -306,19 +327,24 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     /// 预览的刷新：尺寸取一次 + 让 ViewModel 把「平时只在进大屏时才同步一次」的那几项
     /// （字号、颜色、音量条/课程信息开关）从设置里重读一遍。
     ///
-    /// 防抖 200 毫秒：拖字号/颜色滑块会连着触发很多次，每次都去读组件与天气缓存太浪费；
-    /// 通知只在 UI 线程上发，所以这里用 DispatcherTimer 而不是 System.Timers.Timer。
-    /// 背景类设置不走这条轻量路径，它们要重建背景位图，由 1 秒防抖的
-    /// <see cref="ScheduleBackgroundPreviewRefresh"/> 统一处理。
+    /// 1.4.3.0：防抖统一成 1 秒（除组件位置外）—— 连续改任何设置都只落最后一次，
+    /// 保存（SettingsStore + Plugin.SettingsSaveDebouncer）与渲染用同一个节拍。
+    /// 组件位置/大小改动走 <see cref="SchedulePreviewSync"/> 的 immediate 分支，立即生效。
+    /// 通知只在 UI 线程上发，所以用 DispatcherTimer 而不是 System.Timers.Timer。
     /// </summary>
     private void StartPreviewSync()
     {
         UpdatePreviewSize();
 
-        _previewSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        _previewSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000) };
         _previewSyncTimer.Tick += (_, _) =>
         {
             _previewSyncTimer!.Stop();
+
+            // 1.4.3.0：1 秒防抖结束、真正开始渲染时，让预览下面那根进度条从 0 跑到 100。
+            // 以前这条进度只在「背景类设置」重刷时出现，其它设置改了是静默重渲染，看不出来。
+            StartPreviewProgress();
+
             _previewSyncing = true;
             try { _clockViewModel?.RefreshForPreview(); }
             finally { _previewSyncing = false; }
@@ -329,17 +355,56 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         _clockViewModel?.RefreshForPreview();   // 首次进来先把数据填上（没进过大屏时预览也有内容）
     }
 
-    private void SchedulePreviewSync()
+    private void SchedulePreviewSync(bool immediate = false)
     {
         if (_previewSyncing) return;
 
-        // 背景类设置的 1 秒防抖窗口里不插 200ms 的轻量刷新：这段时间用户还在改，
+        // 组件位置/大小这类布局改动：立即刷一次，不进防抖等待
+        if (immediate)
+        {
+            _previewSyncTimer?.Stop();
+            _previewSyncing = true;
+            try { _clockViewModel?.RefreshForPreview(); }
+            finally { _previewSyncing = false; }
+            return;
+        }
+
+        // 背景类设置的 1 秒防抖窗口里不插轻量刷新：这段时间用户还在改，
         // 等停手后由 RefreshPreviewAfterBackgroundChange 统一刷一次，免得同一轮改动手动刷两遍。
         if (_backgroundPreviewTimer is { IsEnabled: true }) return;
 
         if (_previewSyncTimer is not { } timer) return;
         timer.Stop();
         timer.Start();
+    }
+
+    /// <summary>组件布局类改动的预览合并定时器（见 <see cref="ScheduleLayoutPreviewSync"/>）。</summary>
+    private DispatcherTimer? _layoutPreviewTimer;
+
+    /// <summary>
+    /// 组件位置/大小/拉伸/透明度改动 → 16ms 合并后刷一次预览。
+    /// 这些改动每拖动一格就会冒泡一次 <see cref="PluginSettings.ComponentLayouts"/>，
+    /// 逐个同步执行 RefreshForPreview（含递归遍历 CI 组件树）会把一帧塞满；
+    /// 合并后最坏 60fps 一次，手感与「即时」没有区别。
+    /// </summary>
+    private void ScheduleLayoutPreviewSync()
+    {
+        if (_previewSyncing) return;
+
+        if (_layoutPreviewTimer is null)
+        {
+            _layoutPreviewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+            _layoutPreviewTimer.Tick += (_, _) =>
+            {
+                _layoutPreviewTimer!.Stop();
+                _previewSyncing = true;
+                try { _clockViewModel?.RefreshForPreview(); }
+                finally { _previewSyncing = false; }
+            };
+        }
+
+        _layoutPreviewTimer.Stop();
+        _layoutPreviewTimer.Start();
     }
 
     // ===== 背景类设置的自动刷新（1 秒防抖 + 进度条）=====

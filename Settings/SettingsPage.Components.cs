@@ -191,6 +191,13 @@ public partial class SettingsPage
     {
         if (_suppressListRebuild) return;
 
+        // 只有「实例增删 / 顺序变化」才需要重建行。换图或改填充方式同样会冒泡成
+        // ImageInstances，但 ComponentId 列表没变、行上的文字也没变——以前每次都整条重建，
+        // 改一个下拉框就让组件条与选中项闪一下。结构没变直接不动。
+        var expected = _settings.ImageInstances.Select(instance => instance.ComponentId).ToList();
+        var current = ComponentItems.Where(IsStickerItem).Select(item => item.Descriptor.Id).ToList();
+        if (expected.SequenceEqual(current)) return;
+
         foreach (var item in ComponentItems.Where(IsStickerItem).ToList())
         {
             item.Layout.PropertyChanged -= OnComponentLayoutChanged;

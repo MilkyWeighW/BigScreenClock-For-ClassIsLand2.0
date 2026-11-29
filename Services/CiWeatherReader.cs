@@ -64,40 +64,70 @@ public static class CiWeatherReader
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(settingsPath));
-            var root = doc.RootElement;
-            if (!TryGetProp(root, "LastWeatherInfo", out var lw)) return (null, null, new());
-            if (!TryGetProp(lw, "current", out var current)) return (null, null, new());
-
-            var code = TryGetProp(current, "weather", out var w) ? w.GetString() : null;
-            if (!string.IsNullOrEmpty(code)) code = code.PadLeft(2, '0'); // "2" → "02"
-
-            var temp = TryGetProp(current, "temperature", out var t)
-                && TryGetProp(t, "value", out var tv)
-                ? tv.GetString()
-                : null;
-
-            var alerts = new List<AlertInfo>();
-            if (TryGetProp(lw, "alerts", out var alertsEl) && alertsEl.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var a in alertsEl.EnumerateArray())
-                {
-                    var title = GetStr(a, "title");
-                    if (string.IsNullOrWhiteSpace(title)) continue;
-                    alerts.Add(new AlertInfo
-                    {
-                        Title = title,
-                        Level = GetStr(a, "level"),
-                        Type = GetStr(a, "type"),
-                        Detail = GetStr(a, "detail"),
-                    });
-                }
-            }
-            return (code, temp, alerts);
+            return TryGetProp(doc.RootElement, "LastWeatherInfo", out var lw)
+                ? ReadWeatherFrom(lw)
+                : (null, null, new());
         }
         catch
         {
             return (null, null, new());
         }
+    }
+
+    /// <summary>
+    /// 一次读盘、一次解析，同时给出天气、降雨小时数与降雨提醒标题。
+    /// 大屏每 60 秒刷新一次；原来三个入口各自 ReadAllText + Parse 同一份文件，
+    /// CI 的 Settings.json 往往几百 KB，慢盘上等于三倍不必要的 IO。
+    /// </summary>
+    public static ((string? WeatherCode, string? Temperature, List<AlertInfo> Alerts) Weather,
+        int? RainHours, string? RainReminder) ReadAll(string settingsPath)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(settingsPath));
+            if (!TryGetProp(doc.RootElement, "LastWeatherInfo", out var lw))
+                return ((null, null, new()), null, null);
+
+            var weather = ReadWeatherFrom(lw);
+            var (minutely, hourly) = ReadRainArraysFrom(lw);
+            return (weather, ComputeRainHours(minutely, hourly), ComputeRainReminder(minutely, hourly));
+        }
+        catch
+        {
+            return ((null, null, new()), null, null);
+        }
+    }
+
+    private static (string? WeatherCode, string? Temperature, List<AlertInfo> Alerts) ReadWeatherFrom(JsonElement lw)
+    {
+        if (!TryGetProp(lw, "current", out var current)) return (null, null, new());
+
+        var code = TryGetProp(current, "weather", out var w) ? w.GetString() : null;
+        if (!string.IsNullOrEmpty(code)) code = code.PadLeft(2, '0'); // "2" → "02"
+
+        var temp = TryGetProp(current, "temperature", out var t)
+            && TryGetProp(t, "value", out var tv)
+            ? tv.GetString()
+            : null;
+
+        var alerts = new List<AlertInfo>();
+        if (TryGetProp(lw, "alerts", out var alertsEl) && alertsEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var a in alertsEl.EnumerateArray())
+            {
+                var title = GetStr(a, "title");
+                if (string.IsNullOrWhiteSpace(title)) continue;
+                alerts.Add(new AlertInfo
+                {
+                    Title = title,
+                    Level = GetStr(a, "level"),
+                    Type = GetStr(a, "type"),
+                    Detail = GetStr(a, "detail"),
+                });
+            }
+        }
+
+        return (code, temp, alerts);
     }
 
     /// <summary>weathercn 天气码中「降水」类码（雨/雪/冻雨，雾/霾/沙尘不算）。用于未来降雨提醒。</summary>
@@ -137,10 +167,19 @@ public static class CiWeatherReader
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(settingsPath));
-            var root = doc.RootElement;
-            if (!TryGetProp(root, "LastWeatherInfo", out var lw)) return (null, null);
+            return TryGetProp(doc.RootElement, "LastWeatherInfo", out var lw)
+                ? ReadRainArraysFrom(lw)
+                : (null, null);
+        }
+        catch
+        {
+            return (null, null);
+        }
+    }
 
-            int[]? minutely = null;
+    private static (int[]? Minutely, int[]? Hourly) ReadRainArraysFrom(JsonElement lw)
+    {
+        int[]? minutely = null;
             if (TryGetProp(lw, "minutely", out var minEl)
                 && TryGetProp(minEl, "precipitation", out var precEl)
                 && TryGetProp(precEl, "value", out var mv) && mv.ValueKind == JsonValueKind.Array)
@@ -152,12 +191,7 @@ public static class CiWeatherReader
                 && TryGetProp(whEl, "value", out var hv) && hv.ValueKind == JsonValueKind.Array)
                 hourly = ReadIntArray(hv);
 
-            return (minutely, hourly);
-        }
-        catch
-        {
-            return (null, null);
-        }
+        return (minutely, hourly);
     }
 
     /// <summary>纯计算：由分钟级降水数组 + 逐小时天气码数组推算降雨提醒主标题；无雨返回 null。</summary>
@@ -198,7 +232,9 @@ public static class CiWeatherReader
         if (minutely is { Count: > 0 })
         {
             for (var i = 0; i < minutely.Count; i++)
-                if (minutely[i] > 0) return i / 60;
+                // 与主标题（ComputeRainReminder 的 i/60 + 1）同一口径：不足一小时也按「1 小时内」算，
+                // 否则主标题说「1 小时内」、副标题却按 0 小时判，带伞提醒在边界上对不上。
+                if (minutely[i] > 0) return (i + 59) / 60;
         }
 
         if (hourlyWeather is { Count: > 0 })

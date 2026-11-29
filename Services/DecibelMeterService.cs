@@ -43,6 +43,9 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
     private int _monitorGeneration;
     private string _noiseLevelText = "等待检测...";
     private double _noiseLevelProgress;
+
+    /// <summary>上一次已经发给界面的进度（音频线程写、音频线程读）：没变就不排 UI 调度。</summary>
+    private double _lastPostedProgress = double.NaN;
     private bool _isMonitoring;
     private string _statusMessage = "";
     private NoiseLevel? _currentSegmentLevel;
@@ -79,7 +82,13 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
     public double NoiseLevelProgress
     {
         get => _noiseLevelProgress;
-        private set { _noiseLevelProgress = value; OnPropertyChanged(); }
+        private set
+        {
+            // 采样每 200ms 一次：值没变就别发通知，否则 VM 每秒要多做五次「启动动画」判断。
+            if (Math.Abs(_noiseLevelProgress - value) < 1e-6) return;
+            _noiseLevelProgress = value;
+            OnPropertyChanged();
+        }
     }
 
     public bool IsMonitoring
@@ -243,7 +252,10 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
         _shouldMonitor = false;
         StopWatchdog();
         StopMonitoringInternal();
-        CloseLogWriter();
+
+        // 日志文件的 Flush/Dispose 与保留规则判断（可能删文件）也在磁盘上做：放后台，
+        // 别让退出淡出等它（_logGate 会保证与日志泵互斥）。
+        _ = Task.Run(() => CloseLogWriter());
     }
 
     private void StopMonitoringInternal()
@@ -252,17 +264,23 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
         // （见 OnRecordingStopped 的判断），不会把紧接着新建的那次监听状态带坏。
         var wi = _waveIn;
         _waveIn = null;
-        IsMonitoring = false;
+
+        // 属性通知可能发生在 UI 线程，也可能在插件收尾的非 UI 线程：按线程决定同步还是 Post。
+        if (Dispatcher.UIThread.CheckAccess()) IsMonitoring = false;
+        else Dispatcher.UIThread.Post(() => IsMonitoring = false);
+
         if (wi == null) return;
 
-        try
+        // StopRecording/Dispose 会等 WinMM 的音频回调线程退出，可能阻塞几十到几百毫秒。
+        // 退出大屏时这一段正好压在淡出动画上，用户感知就是「点退出卡一下」。
+        // 引用已经摘掉、状态此刻就是「未在监听」，设备停止与释放交给线程池。
+        _ = Task.Run(() =>
         {
-            wi.StopRecording();
-            wi.DataAvailable -= OnDataAvailable;
-            wi.RecordingStopped -= OnRecordingStopped;
-            wi.Dispose();
-        }
-        catch { }
+            try { wi.StopRecording(); } catch { }
+            try { wi.DataAvailable -= OnDataAvailable; } catch { }
+            try { wi.RecordingStopped -= OnRecordingStopped; } catch { }
+            try { wi.Dispose(); } catch { }
+        });
     }
 
     private void OnRecordingStopped(object? sender, StoppedEventArgs e)
@@ -283,6 +301,10 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
 
     private void OnDataAvailable(object? sender, WaveInEventArgs e)
     {
+        // 已经停止（退出 / 最小化 / 看门狗重启中）：旧设备的迟到回调直接丢弃，
+        // 别在退出淡出期间继续往 UI 线程推进度通知。
+        if (!_shouldMonitor) return;
+
         _lastDataReceived = DateTime.Now;
         if (e.BytesRecorded == 0) return;
 
@@ -322,7 +344,14 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
             // 条在两个采样点之间的滑动由 VM 的动画补平滑（这里不再节流，避免条看着一顿一顿）。
             var progress = NoiseLevelDisplay.ProgressOf(result.Level, result.SmoothedRms,
                 _settings.DecibelGoodThreshold, _settings.DecibelNormalThreshold, _settings.DecibelNoisyThreshold);
-            Dispatcher.UIThread.Post(() => NoiseLevelProgress = progress);
+            // 值没变就不排 UI 调度：静音或稳定噪声环境下，每秒 5 次空 Post 也会让绑定反复失效。
+            // 注意首帧：_lastPostedProgress 初值是 NaN，而 NaN 参与的任何比较都是 false——
+            // 只写 Math.Abs(...) > 0.01 会把第一次（也就永远没有第二次赋值）挡掉，进度条从此不动。
+            if (double.IsNaN(_lastPostedProgress) || Math.Abs(progress - _lastPostedProgress) > 0.01)
+            {
+                _lastPostedProgress = progress;
+                Dispatcher.UIThread.Post(() => NoiseLevelProgress = progress);
+            }
 
             // 计数：段结束结算事件（事件等级已由探测器按段内占比判定）
             if (result.EventFired && result.EventLevel.HasValue)
@@ -349,6 +378,15 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
     // 音频回调线程在写日志，UI 线程（停监测 / 拨开关 / 看门狗）在关日志，同一支 StreamWriter
     // 两头一起碰就是「写一半被 Dispose」。所有碰 _logWriter 的地方都走这把锁。
     private readonly object _logGate = new();
+
+    /// <summary>日志行队列：音频回调线程只入队，真正的写盘交给后台泵（见 PumpLogQueueAsync）。</summary>
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _logQueue = new();
+
+    /// <summary>后台泵是否在跑（0/1）。音频线程用 Interlocked 抢占，避免每块音频都排一个新任务。</summary>
+    private int _logPumpBusy;
+
+    /// <summary>日志行的内存队列上限：磁盘长期写不动时丢新行，别让内存无限涨。</summary>
+    private const int LogQueueCapacity = 8 * 1024;
 
     private void EnsureLogWriter()
     {
@@ -422,6 +460,7 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
         {
             try { _logWriter?.Flush(); _logWriter?.Dispose(); } catch { }
             _logWriter = null;
+            _logQueue.Clear();
             if (judge && _logPath != null) TryDeleteUnqualifiedLog(_logPath);
             _logPath = null;
             _logFirstSample = null;
@@ -460,43 +499,106 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
 
     private void WriteDebugLog(double rawRms, double peak, SampleResult result)
     {
-        // 整段都在锁里：音频回调这条线程在写，UI 线程随时可能来关文件
+        // 音频回调线程只做「组一行 + 入队」：以前这里持锁写文件、每 20 行 Flush，
+        // 还用 FileInfo.Length 查文件大小；磁盘一慢就拖住采样，音量条与持续判定都跟着抖。
+        if (!_settings.EnableNoiseDebugLog)
+        {
+            // 开关中途关掉：把已经开着的文件结算掉（不必等下一轮监测）
+            lock (_logGate)
+            {
+                if (_logWriter is not null) CloseLogWriter();
+            }
+
+            return;
+        }
+
+        string eventState = !_detector.IsSegmentActive ? "无段"
+            : _detector.SegmentLevel.HasValue ? "已起算" : "记录中";
+        string episodeLevel = _detector.SegmentLevel?.ToString() ?? "";
+
+        var now = DateTime.Now;
         lock (_logGate)
         {
-            // 开关中途拨动也即时生效：刚打开就补建文件，刚关闭就把这份结算掉（不必重进大屏时钟）
-            if (_logWriter == null) EnsureLogWriterLocked();
-            if (_logWriter == null) return;
-            if (!_settings.EnableNoiseDebugLog) { CloseLogWriter(); return; }
-
-            string eventState = !_detector.IsSegmentActive ? "无段"
-                : _detector.SegmentLevel.HasValue ? "已起算" : "记录中";
-            string episodeLevel = _detector.SegmentLevel?.ToString() ?? "";
-
-            var now = DateTime.Now;
             _logFirstSample ??= now;
             _logLastSample = now;
+        }
 
-            _logWriter.WriteLine(
-                $"{now:HH:mm:ss.fff},{rawRms:F4},{peak:F4},{result.SmoothedRms:F4}," +
-                $"{result.Level},{episodeLevel},{eventState},{result.EventFired}");
-            if (++_logLines >= 20)
+        _logQueue.Enqueue(
+            $"{now:HH:mm:ss.fff},{rawRms:F4},{peak:F4},{result.SmoothedRms:F4}," +
+            $"{result.Level},{episodeLevel},{eventState},{result.EventFired}");
+
+        // 队列封顶：磁盘长期写不动时丢新行，别让内存无限涨。
+        while (_logQueue.Count > LogQueueCapacity && _logQueue.TryDequeue(out _))
+        {
+        }
+
+        if (Interlocked.Exchange(ref _logPumpBusy, 1) == 0)
+            _ = Task.Run(PumpLogQueueAsync);
+    }
+
+    /// <summary>
+    /// 日志泵：在线程池上把队列里的行写进文件。
+    /// 建目录/删旧日志/查文件大小这些磁盘操作全在这里做，不再出现在音频回调线程上。
+    /// </summary>
+    private async Task PumpLogQueueAsync()
+    {
+        try
+        {
+            while (true)
             {
-                _logWriter.Flush();
-                _logLines = 0;
-                // 到这个硬上限就换新文件（换掉的这一份同样过一遍保留规则）
-                if (_logPath != null)
+                while (_logQueue.TryDequeue(out var line))
                 {
-                    try
+                    lock (_logGate)
                     {
-                        if (new FileInfo(_logPath).Length > LogRollThresholdKb * 1024L)
+                        if (_logWriter is null) EnsureLogWriterLocked();
+                        if (_logWriter is null) return;
+                        if (!_settings.EnableNoiseDebugLog)
                         {
                             CloseLogWriter();
-                            EnsureLogWriterLocked();
+                            _logQueue.Clear();
+                            return;
+                        }
+
+                        _logWriter.WriteLine(line);
+                        if (++_logLines >= 20)
+                        {
+                            _logWriter.Flush();
+                            _logLines = 0;
+                            RollLogIfNeededLocked();
                         }
                     }
-                    catch { }
                 }
+
+                // 入队与「队列已空」之间可能刚好来了新行：再确认一次，避免丢行。
+                if (_logQueue.IsEmpty) return;
+                await Task.Delay(10).ConfigureAwait(false);
             }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _logPumpBusy, 0);
+
+            // 收尾时恰好有新行入队：再拉一次泵。
+            if (!_logQueue.IsEmpty && Interlocked.Exchange(ref _logPumpBusy, 1) == 0)
+                _ = Task.Run(PumpLogQueueAsync);
+        }
+    }
+
+    /// <summary>到了单文件硬上限就换新文件（换掉的这一份同样过保留规则）。调用方需持有 _logGate。</summary>
+    private void RollLogIfNeededLocked()
+    {
+        if (_logPath is null) return;
+        try
+        {
+            if (new FileInfo(_logPath).Length > LogRollThresholdKb * 1024L)
+            {
+                CloseLogWriter();
+                EnsureLogWriterLocked();
+            }
+        }
+        catch
+        {
+            // 查询大小失败：保持当前文件
         }
     }
 

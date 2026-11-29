@@ -132,7 +132,10 @@ public static class ScreenCaptureService
             var pixels = ReadPixels(memoryDc, bitmap, captureWidth, captureHeight);
             if (pixels is null) return null;
 
-            Darken(pixels, factor);
+            // factor == 1 就是「不压暗」：省掉三通道乘法，但仍要把 GetDIBits 未定义的
+            // alpha 字节补成不透明（4K 下 830 万像素，也只是一遍或运算）。
+            if (factor < 0.999) Darken(pixels, factor);
+            else FillOpaque(pixels);
             return Encode(pixels, captureWidth, captureHeight);
         }
         catch
@@ -197,6 +200,13 @@ public static class ScreenCaptureService
             var red = (byte)(((pixel >> 16) & 0xFF) * factor);
             pixels[i] = 0xFF000000u | ((uint)red << 16) | ((uint)green << 8) | blue;
         }
+    }
+
+    /// <summary>不压暗时只把 alpha 字节补成 0xFF（GetDIBits 对 32bpp BI_RGB 的高位字节不保证）。</summary>
+    private static void FillOpaque(uint[] pixels)
+    {
+        for (var i = 0; i < pixels.Length; i++)
+            pixels[i] |= 0xFF000000u;
     }
 
     /// <summary>

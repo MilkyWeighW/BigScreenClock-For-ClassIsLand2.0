@@ -148,6 +148,17 @@
         <ItemGroup>
             <_CipxUnused Include="$(OutputPath)$(AssemblyName).pdb"
                          Condition="'$(Configuration)' == 'Release'" />
+            <!-- NuGet 的 XML 文档运行时不读：WebView2.Core.xml 一项就有 600 KB，压进包里纯属陪跑。 -->
+            <_CipxUnused Include="$(OutputPath)*.xml" />
+            <!-- WebView2 原生 Loader 按 RID 带了三份（x64/x86/arm64）。ClassIsland 的 Windows 发行版
+                 是 x64/x86，win-arm64 那份在包内用不上；需要原生 ARM64 宿主时用
+                 -p:KeepArm64WebView2Loader=true 重新打包。 -->
+            <_CipxUnused Include="$(OutputPath)runtimes\win-arm64\native\WebView2Loader.dll"
+                         Condition="'$(KeepArm64WebView2Loader)' != 'true'" />
+            <!-- 本项目只支持 64 位宿主：x86 的 Loader 默认也剔掉（约 155 KB）。
+                 真的要在 32 位 ClassIsland 上用网页背景时，加 -p:KeepX86WebView2Loader=true 打回来。 -->
+            <_CipxUnused Include="$(OutputPath)runtimes\win-x86\native\WebView2Loader.dll"
+                         Condition="'$(KeepX86WebView2Loader)' != 'true'" />
         </ItemGroup>
         <Delete Files="@(_CipxUnused)" ContinueOnError="true" />
     </Target>

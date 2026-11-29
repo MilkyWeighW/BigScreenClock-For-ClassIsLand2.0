@@ -36,6 +36,24 @@ public sealed class EarthquakeReader
 
     private readonly IServiceProvider _serviceProvider;
 
+    // ===== 反射缓存 =====
+    // 大屏每秒 Read 一次（横波倒计时每秒都在变）。每次都 GetProperty / GetMethod /
+    // GetType().Assembly.GetType 会在 UI 线程上固定烧掉几十次反射调用；这里按
+    // 「类型 + 名称（+ 参数个数）」缓存成员，provider 设置对象本身也缓存一小段时间
+    // （对方换档 / 重载插件时最多延迟这么久才发现）。
+    private const int ProviderCacheSeconds = 30;
+
+    private static readonly string[] EventKeyProperties = { "E2Id", "EventId" };
+
+    private readonly Dictionary<(Type Type, string Name, bool IsPublic), PropertyInfo?> _propCache = new();
+    private readonly Dictionary<(Type Type, string Name, int Arity), MethodInfo?> _methodCache = new();
+
+    private object? _cachedSettings;
+    private DateTime _cachedSettingsAt;
+
+    private Type? _calculatorType;
+    private bool _calculatorResolved;
+
     public EarthquakeReader(IServiceProvider serviceProvider) => _serviceProvider = serviceProvider;
 
     /// <summary>
@@ -85,7 +103,7 @@ public sealed class EarthquakeReader
             if (Math.Abs(myLat) < 0.01 && Math.Abs(myLon) < 0.01) return new EarthquakeReading(null, eventKey);
             if (quakeLat is null || quakeLon is null) return new EarthquakeReading(null, eventKey);
 
-            var calculator = settings.GetType().Assembly.GetType(CalculatorTypeName);
+            var calculator = GetCalculatorType(settings.GetType());
             var distance = Calc(calculator, "GetDistance", myLat, myLon, quakeLat.Value, quakeLon.Value)
                            ?? HaversineKm(myLat, myLon, quakeLat.Value, quakeLon.Value);
 
@@ -117,9 +135,9 @@ public sealed class EarthquakeReader
     /// 这场地震的标识：优先用对方的事件编号（E2Id / EventId），没有就退回「震中 + 发震时刻」。
     /// 同一场地震这几样都不会变，换了一场就会变——正是调用方要的。
     /// </summary>
-    private static string? EventKeyOf(object info)
+    private string? EventKeyOf(object info)
     {
-        foreach (var name in new[] { "E2Id", "EventId" })
+        foreach (var name in EventKeyProperties)
         {
             var value = GetProp(info, name)?.ToString();
             if (!string.IsNullOrWhiteSpace(value)) return value;
@@ -130,8 +148,28 @@ public sealed class EarthquakeReader
         return $"{place}|{GetProp(info, "ShockTime")}";
     }
 
-    /// <summary>从 CI 提醒主机服务里找到地震预警插件的设置对象。</summary>
+    /// <summary>从 CI 提醒主机服务里找到地震预警插件的设置对象（结果缓存 30 秒）。</summary>
     private object? FindProviderSettings()
+    {
+        var now = DateTime.UtcNow;
+        if (_cachedSettings is not null && (now - _cachedSettingsAt).TotalSeconds < ProviderCacheSeconds)
+            return _cachedSettings;
+
+        try
+        {
+            var settings = FindProviderSettingsCore();
+            _cachedSettings = settings;
+            _cachedSettingsAt = now;
+            return settings;
+        }
+        catch
+        {
+            // 对方正在重载 / 服务暂时不可用：沿用上一次找到的实例，别在大屏上表现为「地震消失」
+            return _cachedSettings;
+        }
+    }
+
+    private object? FindProviderSettingsCore()
     {
         var host = _serviceProvider.GetService<INotificationHostService>();
         if (host is null) return null;
@@ -166,11 +204,17 @@ public sealed class EarthquakeReader
     /// catch 吞成了「没有地震」，于是大屏上永远不弹——连它自己的「测试预警」也弹不出来
     /// （2026-10-30 用户反馈：本地演练时大屏毫无反应）。
     /// </summary>
-    private static double? Calc(Type? calculator, string methodName, params double[] args)
+    private double? Calc(Type? calculator, string methodName, params double[] args)
     {
         if (calculator is null) return null;
 
-        var method = FindOverload(calculator, methodName, args.Length);
+        var key = (calculator, methodName, args.Length);
+        if (!_methodCache.TryGetValue(key, out var method))
+        {
+            method = FindOverload(calculator, methodName, args.Length);
+            _methodCache[key] = method;
+        }
+
         if (method is null) return null;
 
         try
@@ -184,20 +228,40 @@ public sealed class EarthquakeReader
         }
     }
 
+    /// <summary>对方计算器所在的类型：按程序集缓存一次（每次 Read 都查 Assembly.GetType 也是白费）。</summary>
+    private Type? GetCalculatorType(Type settingsType)
+    {
+        if (_calculatorResolved && _calculatorType?.Assembly == settingsType.Assembly)
+            return _calculatorType;
+
+        _calculatorResolved = true;
+        _calculatorType = settingsType.Assembly.GetType(CalculatorTypeName);
+        return _calculatorType;
+    }
+
     /// <summary>在类型上找「名字对、参数个数对、参数都是 double/double?、返回值是 double」的静态方法。</summary>
     internal static MethodInfo? FindOverload(Type? calculator, string methodName, int arity)
         => StaticOverloadFinder.Find(calculator, methodName, arity, typeof(double), typeof(double));
 
     /// <summary>读属性值。默认只找公开属性；<paramref name="isPublic"/> 为 false 时也允许 internal。</summary>
-    private static object? GetProp(object? target, string name, bool isPublic = true)
+    private object? GetProp(object? target, string name, bool isPublic = true)
     {
         if (target is null) return null;
-        var flags = BindingFlags.Instance | BindingFlags.Public
-                    | (isPublic ? BindingFlags.Default : BindingFlags.NonPublic);
-        return target.GetType().GetProperty(name, flags)?.GetValue(target);
+
+        var type = target.GetType();
+        var key = (type, name, isPublic);
+        if (!_propCache.TryGetValue(key, out var property))
+        {
+            var flags = BindingFlags.Instance | BindingFlags.Public
+                        | (isPublic ? BindingFlags.Default : BindingFlags.NonPublic);
+            property = type.GetProperty(name, flags);
+            _propCache[key] = property;
+        }
+
+        return property?.GetValue(target);
     }
 
-    private static double? GetDouble(object? target, string name)
+    private double? GetDouble(object? target, string name)
     {
         var value = GetProp(target, name);
         return value is null ? null : Convert.ToDouble(value);

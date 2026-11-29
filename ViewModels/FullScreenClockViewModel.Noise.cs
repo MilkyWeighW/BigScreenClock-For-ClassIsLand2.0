@@ -119,7 +119,8 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     public string NoiseLevelText => _decibelService.IsMonitoring ? SlotNames[CurrentSlot] : _decibelService.NoiseLevelText;
 
     /// <summary>右侧状态文字的颜色：按当前档位取「已达到」色（随主题换），与下方五档文字同源。</summary>
-    public IBrush NoiseLevelTextBrush => (Chrome.IsLight ? SlotReachedBrushesLight : SlotReachedBrushesDark)[CurrentSlot];
+    // 1.5.0：档位文字也走主题色（亮度随档位提升），与音量条、计数一致。
+    public IBrush NoiseLevelTextBrush => VolumeAccentBrushForStage(CurrentSlot + 1);
 
     /// <summary>音量条五档文字集合（安静/良好/一般/吵闹/嘈杂）。</summary>
     public ObservableCollection<NoiseLevelSlotItem> NoiseLevelSlots => _noiseLevelSlots;
@@ -203,10 +204,8 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             _isRecordingVisible = value;
             OnPropertyChanged();
             NotifyRecordingPlacement();
-            // 「正在记录」出现/消失会改变计数行的宽度与含义：计数片段重算，
-            // 悬停小字「暂未记录到吵闹」也要跟着让位（见 UpdateNoiseIdleHint）。
+            // 「正在记录」出现/消失会改变计数行的宽度与含义：计数片段重算
             UpdateNoisyDisplay();
-            UpdateNoiseIdleHint();
         }
     }
 
@@ -301,9 +300,9 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         if (_counter.NormalCount > 0 || _counter.NoisyCount > 0)
         {
             if (_counter.NormalCount > 0)
-                list.Add(new NoisyDisplaySegment { Text = $"  一般 {_counter.NormalCount} 次", Foreground = CountNormal });
+                list.Add(new NoisyDisplaySegment { Text = $"  一般 {_counter.NormalCount} 次", Foreground = CountNormal, Kind = 1 });
             if (_counter.NoisyCount > 0)
-                list.Add(new NoisyDisplaySegment { Text = $"  吵闹 {_counter.NoisyCount} 次", Foreground = CountNoisy });
+                list.Add(new NoisyDisplaySegment { Text = $"  吵闹 {_counter.NoisyCount} 次", Foreground = CountNoisy, Kind = 2 });
         }
         else if (_settings.SkipFirst3Min)
         {
@@ -311,9 +310,11 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             // 大屏在上课中途打开时不能从打开时刻重新计时；课表查不到（不在上课）就退回 CI 事件值。
             var start = LookupCurrentClassStart()
                         ?? (_classStartTime == default ? (DateTime?)null : _classStartTime);
-            var remaining = start is null
-                ? 0
-                : _settings.SkipFirstMinutes * 60 - (int)(NowVirtual - start.Value).TotalSeconds;
+            var limit = Math.Max(0, _settings.SkipFirstMinutes * 60);
+            var elapsed = start is null ? int.MaxValue : (int)(NowVirtual - start.Value).TotalSeconds;
+            // 夹到 [0, limit]：用户手动调过时间、或课表开始时间落在「未来」时 elapsed 会是负数，
+            // 不夹的话倒计时会算出 111:23 这种离谱数字（还会把计数行撑宽、被 Viewbox 缩成小字）。
+            var remaining = start is null ? 0 : Math.Clamp(limit - elapsed, 0, limit);
             if (remaining > 0)
                 list.Add(new NoisyDisplaySegment
                 {
@@ -327,54 +328,21 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>鼠标是否靠近计数区（视图在 PointerEntered/PointerExited 里通过 <see cref="SetNoiseHintPointer"/> 维护）。</summary>
-    private bool _noiseHintPointerInside;
-
-    private bool _showNoiseIdleHint;
-
-    /// <summary>
-    /// 是否显示「暂未记录到吵闹」小字：只在鼠标靠近计数区、且当节课还没有任何一般/吵闹记录时为真。
-    /// 它不是计数片段，不占计数行的宽度；平时没人看的时候就该消失。
-    /// </summary>
-    public bool ShowNoiseIdleHint
-    {
-        get => _showNoiseIdleHint;
-        private set
-        {
-            if (_showNoiseIdleHint == value) return;
-            _showNoiseIdleHint = value;
-            OnPropertyChanged();
-        }
-    }
-
-    /// <summary>计数区旁的小字提示文案（视图直接绑定，不再拼说明性长句）。</summary>
-    public string NoiseIdleHintText => "暂未记录到吵闹";
-
-    /// <summary>视图在计数区 PointerEntered/PointerExited 时调用：只影响这行悬停小字的显隐。</summary>
-    public void SetNoiseHintPointer(bool isNear)
-    {
-        if (_noiseHintPointerInside == isNear) return;
-        _noiseHintPointerInside = isNear;
-        UpdateNoiseIdleHint();
-    }
-
-    /// <summary>重算悬停小字：有记录、正在记录、或鼠标不在计数区时都不显示。</summary>
-    private void UpdateNoiseIdleHint()
-    {
-        ShowNoiseIdleHint = _noiseHintPointerInside
-                            && !IsRecordingVisible   // 正记着还说「没记录到」自相矛盾
-                            && _counter.NormalCount == 0
-                            && _counter.NoisyCount == 0;
-    }
+    /// <summary>计数片段签名用的可复用缓冲（每秒拼一次，避免 LINQ + 多次字符串分配）。</summary>
+    private readonly System.Text.StringBuilder _noisySignatureBuilder = new();
 
     private void UpdateNoisyDisplay()
     {
-        // 计数被清零/累加后，悬停小字也跟着变（这条路径覆盖换课清零、事件计数、保护期结束）
-        UpdateNoiseIdleHint();
         var segments = BuildNoisySegments();
-        var signature = string.Join("|", segments.Select(s =>
-            s.Text + ":" + s.Icon + ":" + (IsCountNoisy(s.Foreground) ? "R"
-                : IsCountNormal(s.Foreground) ? "Y" : "P")));
+        // 签名只用来判断「内容有没有变」。以前是按画刷引用比较颜色类别，而计数色每次都是
+        // 新建的 SolidColorBrush，引用永远不相等 → 类别恒为「其它」，颜色变了却判不出。
+        // 现在由片段自带 Kind（普通文字 / 一般计数 / 吵闹计数），与画刷实例无关。
+        var builder = _noisySignatureBuilder;
+        builder.Clear();
+        foreach (var segment in segments)
+            builder.Append(segment.Text).Append(':').Append(segment.Icon).Append(':').Append(segment.Kind).Append('|');
+
+        var signature = builder.ToString();
         if (signature == _noisyDisplaySignature) return;
 
         _noisyDisplaySignature = signature;
@@ -387,6 +355,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             NoisyDisplaySegments[i].Text = segments[i].Text;
             NoisyDisplaySegments[i].Icon = segments[i].Icon;
             NoisyDisplaySegments[i].Foreground = segments[i].Foreground;
+            NoisyDisplaySegments[i].Kind = segments[i].Kind;
         }
         while (NoisyDisplaySegments.Count < segments.Count)
             NoisyDisplaySegments.Add(segments[NoisyDisplaySegments.Count]);
@@ -439,6 +408,39 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         return segments;
     }
 
+
+    /// <summary>
+    /// 音量条填充色：主题色按当前档位提亮 —— **声音越大越亮**（1.4.3.0）。
+    /// 与进度条共用 <see cref="ClockThemeApplier.ResolveProgressColor"/>，跟随 CI 强调色时一起变。
+    /// stage 0（未监测）不画填充，调用方直接给轨道色。
+    /// </summary>
+    private IBrush VolumeAccentBrushForStage(int stage)
+    {
+        var accent = Color.Parse(ClockThemeApplier.ResolveProgressColor(_settings));
+        var amount = Math.Clamp(0.15 + 0.10 * stage, 0, 0.75);
+        var bright = Color.FromArgb(
+            255,
+            (byte)Math.Round(accent.R + (255 - accent.R) * amount),
+            (byte)Math.Round(accent.G + (255 - accent.G) * amount),
+            (byte)Math.Round(accent.B + (255 - accent.B) * amount));
+        return new SolidColorBrush(bright);
+    }
+
+    /// <summary>音量条轨道色：主题色压暗 + 半透明，没到的那几段用它。</summary>
+    private IBrush VolumeAccentTrackBrush
+    {
+        get
+        {
+            var accent = Color.Parse(ClockThemeApplier.ResolveProgressColor(_settings));
+            var track = Color.FromArgb(
+                90,
+                (byte)Math.Round(accent.R * 0.55),
+                (byte)Math.Round(accent.G * 0.55),
+                (byte)Math.Round(accent.B * 0.55));
+            return new SolidColorBrush(track);
+        }
+    }
+
     /// <summary>
     /// 把当前档位同步到 5 段（与右侧状态文字同一个档位源 CurrentSlot）：
     /// 已到（含当前）档位的段上该档位色并略微加宽（见 <see cref="VolumeSegmentWeight"/>），
@@ -449,10 +451,14 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     {
         var segments = VolumeSegments;
         var stage = _decibelService.IsMonitoring ? CurrentSlot + 1 : 0;
+        // 1.4.3.0：音量条只用主题色，靠**亮度**区分音量：
+        // 声音越大（档位越高）填充越亮；轨道是同一主题色的压暗版。不再按五档各用一色。
+        var fill = VolumeAccentBrushForStage(stage);
+        var track = VolumeAccentTrackBrush;
         for (var i = 0; i < segments.Count; i++)
         {
             segments[i].Weight = VolumeSegmentWeight(i, stage, segments.Count);
-            segments[i].Fill = i < stage ? SlotBrushes[i] : VolumeSegmentPendingBrush;
+            segments[i].Fill = i < stage ? fill : track;
         }
     }
 
@@ -531,6 +537,9 @@ public sealed class VolumeSegmentItem : INotifyPropertyChanged
 /// </summary>
 public class NoisyDisplaySegment : INotifyPropertyChanged
 {
+    /// <summary>片段类型：0 = 普通文字，1 = 一般计数，2 = 吵闹计数（只参与去重签名，不参与绘制）。</summary>
+    public int Kind { get; set; }
+
     private string _text = "";
     public string Text
     {

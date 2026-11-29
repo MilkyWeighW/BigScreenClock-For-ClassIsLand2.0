@@ -43,10 +43,43 @@ namespace LargeScreenClockRevived.ViewModels;
 
 public partial class FullScreenClockViewModel : INotifyPropertyChanged
 {
+    /// <summary>宿主课程服务：首次用到时解析一次，之后复用——每秒刷新不该反复走 DI。</summary>
+    private ILessonsService? _lessonsService;
+    private bool _lessonsServiceResolved;
+
+    /// <summary>每次 Tick 只允许一次 RefreshAll 在跑/排队：UI 卡顿时不把每一秒的刷新都排进队列。</summary>
+    private int _refreshQueued;
+
+    /// <summary>CurrentDate 上一次算出来是哪一天：日期（含农历/星期）一天只变一次。</summary>
+    private DateTime _lastDateTextDay;
+
+    /// <summary>
+    /// 显示代次：开屏流程里有 await（后台截屏），期间用户可能已经点了隐藏/又点了一次显示。
+    /// 每次 Show/Hide 都抬一次，await 醒来发现不是自己这一轮就立刻退出，不再去 Show 窗口。
+    /// </summary>
+    private int _showGeneration;
+
+    private ILessonsService? LessonsService
+    {
+        get
+        {
+            if (!_lessonsServiceResolved)
+            {
+                _lessonsServiceResolved = true;
+                try { _lessonsService = _serviceProvider.GetService<ILessonsService>(); }
+                catch { _lessonsService = null; }
+            }
+
+            return _lessonsService;
+        }
+    }
+
     public void Show()
     {
-        Dispatcher.UIThread.Post(() =>
+        Dispatcher.UIThread.Post(async () =>
         {
+            var showGeneration = ++_showGeneration;
+
             // 若上一次退出还在淡出（窗口还没真正 Hide），先取消，避免刚叫回来又被藏掉
             _window?.CancelHideFade();
 
@@ -69,6 +102,8 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             // 主动触发通知让绑定重新求值（修复：改完颜色后要重启 CI 才生效的问题）
             RefreshAppearanceBindings();
             RefreshRemindersNow();
+            // 一言（1.4.3.0）：每次打开大屏请求一次，之后每 10 分钟刷新（Stop 在 Hide 里）
+            HitokotoService.Start();
             UpdateEarthquakeAlert();   // 正赶上一场地震时，开屏就有（否则等下个整秒的刷新）
 
             if (_window == null)
@@ -99,12 +134,18 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                 // 已最小化时再触发 Show（设置页按钮/托盘菜单）→ 先拉回全屏再刷新
                 if (_window.WindowState == WindowState.Minimized)
                 {
-                    // 先拍一张「大屏还没出现」的干净桌面，供开屏过渡垫底用（不预压暗，压暗由背景层做动画）
-                    var restoreShot = ScreenCaptureService.CapturePrimaryScreen(0.0);
-                    // 「当前画面」背景：窗口出现前顺手截一张（这一档不受三种获取时机的约束）
-                    WallpaperService.CaptureCurrentScreenForShow();
-                    // 窗口出现前先把内容层收起来，避免第一帧把整个界面「闪」出来
-                    _window.PrepareForIntro();
+                    // 先拍一张「大屏还没出现」的干净桌面，供开屏过渡垫底用（不预压暗，压暗由背景层做动画）；
+                    // 「当前画面」背景也在窗口出现前顺手截一张（这一档不受三种获取时机的约束）。
+                    // 截屏是 GDI 逐像素拷贝，放线程池并行做，UI 线程只等结果，不再陪着一起卡。
+                    var restoreShotTask = Task.Run(() => ScreenCaptureService.CapturePrimaryScreen(0.0, IntroScreenshotMaxWidth()));
+                    var restoreCurrentScreenTask = Task.Run(WallpaperService.CaptureCurrentScreenForShow);
+                    var restoreShot = await restoreShotTask;
+                    await restoreCurrentScreenTask;
+                    // 等截屏这几十毫秒里用户可能已经关掉/又点了一次：不是自己这一轮就退出，
+                    // 否则会把已经开始淡出的窗口重新 Show 出来。
+                    if (showGeneration != _showGeneration || _window is null) return;
+                    // 窗口出现前先把内容层收起来，并把刚拍的截图垫在背景上（避免首帧露黑）
+                    _window.PrepareForIntro(restoreShot);
                     _window.WindowState = WindowState.Normal;
                     _window.Show();
                     _window.WindowState = WindowState.FullScreen;
@@ -147,11 +188,18 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             // 先拍干净桌面再显示窗口：开屏过渡的第一拍要看到「原来的画面」，
             // 不能在窗口出现之后再截（那样会把大屏自己截进去）。
             // 压暗不在这里乘：交给 BackgroundLayer 的 IntroVeil 淡入，压暗才有动画。
-            var introShot = ScreenCaptureService.CapturePrimaryScreen(0.0);
-            // 「当前画面」背景：同样在这一刻（窗口还没 Show）截一张，避免拍到大屏自己
-            WallpaperService.CaptureCurrentScreenForShow();
-            // 窗口出现前先把内容层收起来：否则第一帧会把完整界面先渲染出来（用户反馈的「闪一下」）
-            _window.PrepareForIntro();
+            // 两次截屏都放线程池（窗口此时还没 Show，拍到的仍是干净桌面），
+            // 4K 屏上一次全屏抓取要几十毫秒，UI 线程没必要站着等。
+            var introShotTask = Task.Run(() => ScreenCaptureService.CapturePrimaryScreen(0.0, IntroScreenshotMaxWidth()));
+            var currentScreenTask = Task.Run(WallpaperService.CaptureCurrentScreenForShow);
+            var introShot = await introShotTask;
+            await currentScreenTask;
+            // 同样的竞态兜底：截屏期间被 Hide / 新一次 Show 取代，就不再继续显示。
+            if (showGeneration != _showGeneration || _window is null) return;
+            // 窗口出现前先把内容层收起来，并把刚拍的截图垫在背景上：
+            // 否则第一帧会把完整界面先渲染出来（用户反馈的「闪一下」），
+            // 而全透明窗口在截图还没铺上时会先露一下黑。
+            _window.PrepareForIntro(introShot);
             _window.WindowState = WindowState.FullScreen;
             _window.Show();
             // 复用的窗口 Hide→Show 时状态有概率落回 Normal（窗口化），Show 之后再落一次全屏；
@@ -178,6 +226,11 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             if (_window == null || !IsWindowVisible) return;
             _window.WindowState = WindowState.Minimized;
             ShowCiMainWindow();
+
+            // 1.4.3.0：一最小化就停掉麦克风采集（以前要等「最小化超过 N 分钟」才停）。
+            // 收进任务栏还一直开着麦克风，既费电也容易让用户误会；点回任务栏时 Show() 会重新 StartMonitoring。
+            _decibelService.StopMonitoring();
+
             ScheduleMinimizePause();
         });
     }
@@ -284,23 +337,33 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     {
         Dispatcher.UIThread.Post(() =>
         {
+            // 作废还在等截屏的那一轮 Show（见 _showGeneration）。
+            _showGeneration++;
+
             CancelMinimizePause();
             _pausedForMinimize = false;
 
             // 退出时整窗淡出（时长跟着设置里的动画速率），淡完再真正 Hide。
-            // 服务可以先停：淡出期间画面是静态的，不需要继续采集。
+            //
+            // 1.4.3.0：**先停数据源，再起淡出**。以前是「先起淡出、再停服务」，
+            // 嘈杂时每一拍都有新的分贝/档位进来推着界面重绘，淡出那半秒的合成器被占满，
+            // 看起来就是「越吵越退不出去 / 退出没有动画」。停干净之后淡出期间画面是静态的。
             if (_window is { } window)
             {
                 // 先停置顶守卫：淡出的这半秒别再抬课表栏，否则退出瞬间会闪一下
                 window.PrepareForExit();
+
+                StopUpdateTimer();
+                StopAntiScreensaver();
+                HitokotoService.Stop();
+                _decibelService.StopMonitoring();
+                _cameraService.StopMonitoring();
+                _progressAnimTimer?.Stop();
+
                 var speed = Math.Clamp(_settings.AnimationSpeed, 0.5, 2.0);
                 window.HideWithFade((int)Math.Round(480 / speed));
             }
 
-            StopUpdateTimer();
-            StopAntiScreensaver();
-            _decibelService.StopMonitoring();
-            _cameraService.StopMonitoring();
             UnsubscribeToClassEvents();
             IsWindowVisible = false;
             SetMainWindowVisible(true);
@@ -311,7 +374,17 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     {
         if (_updateTimer != null) return;
         _updateTimer = new System.Timers.Timer(1000); // 时间只显示到秒，1s 足够
-        _updateTimer.Elapsed += (_, _) => Dispatcher.UIThread.Post(RefreshAll);
+        _updateTimer.Elapsed += (_, _) =>
+        {
+            // 合并排队：UI 线程忙（开屏、模糊、设置页重建）时，每秒的 Tick 只保留最近一次，
+            // 否则恢复后会把积压的 RefreshAll 一口气跑完，表现为「卡一下然后追帧」。
+            if (Interlocked.Exchange(ref _refreshQueued, 1) != 0) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                try { RefreshAll(); }
+                finally { Interlocked.Exchange(ref _refreshQueued, 0); }
+            });
+        };
         _updateTimer.AutoReset = true;
         _updateTimer.Start();
     }
@@ -322,6 +395,23 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         _updateTimer.Stop();
         _updateTimer.Dispose();
         _updateTimer = null;
+    }
+
+
+    /// <summary>
+    /// 右上角日期那一行：按 <see cref="PluginSettings.DateStyle"/> 出文字。
+    /// 0 = 公历；1 = 公历 + 农历；2 = 文言（只显示农历文言一行，如「甲辰年冬月廿三」）。
+    /// 农历拿不到（日期超出历法范围）时两种农历样式都退回公历，绝不留空行。
+    /// </summary>
+    private string BuildDateText(DateTime now)
+    {
+        var solar = now.ToString("yyyy年M月d日 dddd");
+        return _settings.DateStyle switch
+        {
+            1 => LunarDateText.ShortText(now) is { } lunar ? solar + " · " + lunar : solar,
+            2 => LunarDateText.ClassicalText(now, _settings.ClassicalDateTemplate) ?? solar,
+            _ => solar,
+        };
     }
 
     private void RefreshAll()
@@ -338,15 +428,21 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         // 时间偏移为 0 时它等于本机时间，默认设置下与 1.3.1.1 的读数完全一致。
         var now = CiTimeService.Now;
         CurrentTime = now.ToString("HH:mm:ss");
-        CurrentDate = now.ToString("yyyy年M月d日 dddd");
+        // 日期（公历 + 农历 + 星期）一天只可能变一次：没必要每秒重排一遍农历表。
+        // 日期样式/文言模板变化时由 OnSettingsPropertyChanged 直接重算，不走这里。
+        if (now.Date != _lastDateTextDay || string.IsNullOrEmpty(CurrentDate))
+        {
+            _lastDateTextDay = now.Date;
+            CurrentDate = BuildDateText(now);
+        }
+
         UpdateDateSubtitle();   // 日期下方副标题（深夜/周五/月初），每秒刷新
 
-        try
+        if (LessonsService is { } lessons)
         {
-            var lessonsService = _serviceProvider.GetRequiredService<ILessonsService>();
-            CurrentCourseName = lessonsService.CurrentSubject?.Name ?? "";
+            try { CurrentCourseName = lessons.CurrentSubject?.Name ?? ""; }
+            catch { /* 宿主正在换档案：保持上一秒的课名 */ }
         }
-        catch { }
 
         // 课程定位用 CI 虚拟时间（与实际打铃对齐）
         UpdateCourseInfo(NowVirtual);
@@ -428,6 +524,18 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         // 光停定时器是不够的：之前设的执行状态会一直挂在系统上，屏幕从此不许关。
         // 必须显式清成 ES_CONTINUOUS（= 不再阻止睡眠）。
         SetThreadExecutionState(ES_CONTINUOUS);
+    }
+
+    /// <summary>
+    /// 开屏垫底截图的目标宽度：主屏的一半（像素量降到 1/4）。
+    /// 这张图只在开屏过渡里出现零点几秒，还压着暗色、随后被新背景交叉淡入，
+    /// 降一半分辨率看不出来；但 4K 屏上一次全屏抓取 + 压暗 + 拷贝能省下几十毫秒的 UI 线程时间。
+    /// 返回 0 表示按原分辨率抓（拿不到屏幕尺寸时保持旧行为）。
+    /// </summary>
+    private static int IntroScreenshotMaxWidth()
+    {
+        var width = ScreenCaptureService.GetPrimaryScreenPixelSize().Width;
+        return width > 0 ? Math.Max(640, width / 2) : 0;
     }
 
     public void ExitFullScreen() => Hide();

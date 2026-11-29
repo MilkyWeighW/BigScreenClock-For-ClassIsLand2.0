@@ -14,14 +14,15 @@
     <Grid ColumnDefinitions="*,Auto">
 
         <!-- ============ 左：五个页签 ============ -->
-        <TabControl Classes="compact" Padding="0" Margin="0 8 0 0">
+        <!-- 默认停在外观页（1.4.3.0）：组件页是调位置的常用页，但打开设置那一刻更常看的是外观。 -->
+        <TabControl Classes="compact" Padding="0" Margin="0 8 0 0" SelectedIndex="3">
             <TabItem>
                 <TabItem.Header>
                     <controls1:IconText Glyph="&#xE075;" Text="组件"/>
                 </TabItem.Header>
                 <Grid RowDefinitions="*,Auto">
                     <ScrollViewer Grid.Row="0">
-                        <StackPanel Classes="settings-container animated-intro">
+                        <StackPanel Classes="settings-container">
                             <!-- ============ 组件 ============ -->
                             <Grid ColumnDefinitions="*,Auto">
                                 <ListBox Grid.Column="0" x:Name="ComponentBar" ItemsSource="{Binding EnabledItems}"
@@ -204,6 +205,27 @@
                                                             BorderThickness="1"/>
                                                 </cp:ColorPicker.Content>
                                             </cp:ColorPicker>
+                                        </StackPanel>
+                                    </controls2:SettingsExpanderItem.Footer>
+                                </controls2:SettingsExpanderItem>
+                                <controls2:SettingsExpanderItem Content="全局字体"
+                                                                Description="大屏所有组件的默认字体；组件页里单独设置的字体优先。">
+                                    <controls2:SettingsExpanderItem.Footer>
+                                        <ComboBox Width="190" ItemsSource="{Binding GlobalFontFamilyOptions}"
+                                                  SelectedItem="{Binding GlobalFontFamilyOption, Mode=TwoWay}"
+                                                  VerticalAlignment="Center"/>
+                                    </controls2:SettingsExpanderItem.Footer>
+                                </controls2:SettingsExpanderItem>
+                                <controls2:SettingsExpanderItem Content="音量条宽度"
+                                                                Description="占屏幕宽度的百分比；与时钟长度无关（1.4.3 起彻底解耦）。"
+                                    IsVisible="{Binding IsVolumeSelected}">
+                                    <controls2:SettingsExpanderItem.Footer>
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Slider Width="180" Minimum="10" Maximum="100" TickFrequency="1"
+                                                    Value="{Binding VolumeBarWidthPercent, Mode=TwoWay}"
+                                                    VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding VolumeBarWidthPercentText}" FontSize="12" Width="48"
+                                                       TextAlignment="Center" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </controls2:SettingsExpanderItem.Footer>
                                 </controls2:SettingsExpanderItem>
@@ -414,7 +436,7 @@
                     <controls1:IconText Glyph="&#xE813;" Text="显示内容"/>
                 </TabItem.Header>
                 <ScrollViewer>
-                    <StackPanel Classes="settings-container animated-intro">
+                    <StackPanel Classes="settings-container">
                         <!-- ============ 显示内容 ============ -->
                         <controls1:IconText Glyph="&#xF483;" Text="显示内容" Margin="0 4 0 4"/>
 
@@ -472,7 +494,7 @@
                     <controls1:IconText Glyph="&#xEB80;" Text="音量与记录"/>
                 </TabItem.Header>
                 <ScrollViewer>
-                    <StackPanel Classes="settings-container animated-intro">
+                    <StackPanel Classes="settings-container">
                     <!-- ============ 音量检测 ============ -->
                     <Separator Margin="0 12 0 4"/>
                     <controls1:IconText Glyph="&#xEB80;" Text="音量检测" Margin="0 4 0 4"/>
@@ -671,10 +693,42 @@
                     <controls1:IconText Glyph="&#xEC4A;" Text="外观"/>
                 </TabItem.Header>
                 <ScrollViewer>
-                    <StackPanel Classes="settings-container animated-intro">
+                    <StackPanel Classes="settings-container">
                     <!-- ============ 外观 ============ -->
                     <Separator Margin="0 12 0 4"/>
                     <controls1:IconText Glyph="&#xEC4A;" Text="外观" Margin="0 4 0 4"/>
+
+                    <!-- 1.4.3.0：日期行的农历 / 文言样式与时钟冒号开关。
+                         冒号是「时」「分」两个组件的内部件，关掉只收冒号，数字与「.」不受影响。 -->
+                    <controls2:SettingsExpander Header="日期与时钟"
+                                                Description="日期行样式（农历 / 文言）与时钟冒号"
+                                                IconSource="{controls1:FluentIconSource &#xE304;}">
+                        <controls2:SettingsExpanderItem Content="日期样式"
+                                                        Description="农历只影响右上角日期那一行">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <ComboBox SelectedIndex="{Binding DateStyleIndex}" FontSize="13" MinWidth="180">
+                                    <ComboBoxItem Content="公历"/>
+                                    <ComboBoxItem Content="公历 + 农历"/>
+                                    <ComboBoxItem Content="文言（农历）"/>
+                                </ComboBox>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                        <controls2:SettingsExpanderItem Content="文言模板"
+                                                        Description="占位符：{干支} {年} {月} {日} {生肖}"
+                                                        IsVisible="{Binding IsClassicalDateStyle}">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <TextBox Width="240" FontSize="13" VerticalAlignment="Center"
+                                         Watermark="{Binding DefaultClassicalTemplate}"
+                                         Text="{Binding ClassicalDateTemplate, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                        <controls2:SettingsExpanderItem Content="显示时钟冒号"
+                                                        Description="关掉后「时」「分」之间不再显示冒号">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <ToggleSwitch IsChecked="{Binding ShowClockColon}"/>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                    </controls2:SettingsExpander>
 
                     <controls2:SettingsExpander Header="主题"
                                                 Description="开了自定义背景则由其决定明暗"
@@ -696,10 +750,15 @@
                                                 IconSource="{controls1:FluentIconSource &#xE790;}">
                         <controls2:SettingsExpander.Footer>
                             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <Border Width="18" Height="18" CornerRadius="4"
-                                        Background="{Binding ThemeAccentBrush}"
-                                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                                        BorderThickness="1"/>
+                                <cp:ColorPicker Width="90" Height="28" IsAccentColorsVisible="False"
+                                                IsEnabled="{Binding IsAccentEditable}"
+                                                Color="{Binding ThemeAccentColorValue, Mode=TwoWay}">
+                                    <cp:ColorPicker.Content>
+                                        <Border Background="{Binding ThemeAccentBrush}" CornerRadius="4"
+                                                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                                BorderThickness="1"/>
+                                    </cp:ColorPicker.Content>
+                                </cp:ColorPicker>
                                 <TextBlock Text="{Binding ThemeAccentText}" FontSize="12"
                                            VerticalAlignment="Center"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
@@ -831,15 +890,110 @@
                             </controls2:SettingsExpanderItem.Footer>
                         </controls2:SettingsExpanderItem>
 
-                        <controls2:SettingsExpanderItem Content="背景明暗"
-                                                        Description="负值压暗、正值提亮。">
+                        <!-- ===== 图层（1.4.3.0）=====
+                             三层（I 基础 / II 滤镜 / III 动漫）共用这一组普通设置：
+                             先用「图层」下拉选一层，下面这些控件就改那一层，不再摊成三个折叠组。 -->
+                        <controls2:SettingsExpanderItem Content="图层"
+                                                        Description="基础层（I）/ 滤镜层（II）/ 动漫层（III）">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <ComboBox SelectedIndex="{Binding SelectedLayerIndex, Mode=TwoWay}"
+                                          FontSize="13" MinWidth="180">
+                                    <ComboBoxItem Content="基础层（I）"/>
+                                    <ComboBoxItem Content="滤镜层（II）"/>
+                                    <ComboBoxItem Content="动漫层（III）"/>
+                                </ComboBox>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                        <controls2:SettingsExpanderItem Content="启用该层"
+                                                        IsVisible="{Binding IsFilterLayerSelected}">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <ToggleSwitch IsChecked="{Binding FilterLayer.Enabled, Mode=TwoWay}"/>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                        <controls2:SettingsExpanderItem Content="亮度" Description="负值压暗、正值提亮">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <Slider Width="180" Minimum="-100" Maximum="100" TickFrequency="1"
+                                        Value="{Binding SelectedLayer.Brightness, Mode=TwoWay}" VerticalAlignment="Center"/>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                        <controls2:SettingsExpanderItem Content="透明度" Description="与开屏动画的运行时透明度相乘">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <Slider Width="180" Minimum="0" Maximum="100" TickFrequency="1"
+                                        Value="{Binding SelectedLayer.Opacity, Mode=TwoWay}" VerticalAlignment="Center"/>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                        <controls2:SettingsExpanderItem Content="大小" Description="百分比，100 = 原尺寸">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <Slider Width="180" Minimum="50" Maximum="200" TickFrequency="1"
+                                        Value="{Binding SelectedLayer.Scale, Mode=TwoWay}" VerticalAlignment="Center"/>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                        <controls2:SettingsExpanderItem Content="颜色附加" Description="HEX，留空 = 不加色；右边是强度">
                             <controls2:SettingsExpanderItem.Footer>
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Slider Width="180" Value="{Binding BackgroundDim}" Minimum="-100" Maximum="100"
-                                            TickFrequency="10" VerticalAlignment="Center"/>
-                                    <TextBlock Text="{Binding BackgroundDimText}" FontSize="12"
-                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="60"
-                                               TextAlignment="Center" VerticalAlignment="Center"/>
+                                    <TextBox Width="110" FontSize="13" Watermark="#00000000"
+                                             Text="{Binding SelectedLayer.TintColor, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+                                    <Slider Width="140" Minimum="0" Maximum="100" TickFrequency="1"
+                                            Value="{Binding SelectedLayer.TintStrength, Mode=TwoWay}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                        <controls2:SettingsExpanderItem Content="景深比例"
+                                                        Description="只用于启动动画的放大倍率，不是常规缩放"
+                                                        IsVisible="{Binding IsBaseLayerSelected}">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <Slider Width="180" Minimum="100" Maximum="180" TickFrequency="1"
+                                        Value="{Binding BaseLayer.DepthZoom, Mode=TwoWay}" VerticalAlignment="Center"/>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                        <controls2:SettingsExpanderItem Content="滤镜来源"
+                                                        IsVisible="{Binding IsFilterLayerSelected}">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <ComboBox SelectedIndex="{Binding FilterLayer.SourceKind, Mode=TwoWay}"
+                                          FontSize="13" MinWidth="160">
+                                    <ComboBoxItem Content="颜色"/>
+                                    <ComboBoxItem Content="图片"/>
+                                </ComboBox>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                        <controls2:SettingsExpanderItem Content="滤镜颜色"
+                                                        Description="来源选「颜色」时用它"
+                                                        IsVisible="{Binding IsFilterLayerSelected}">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <TextBox Width="140" FontSize="13" Watermark="#FF1B1B1F"
+                                         Text="{Binding FilterLayer.Color, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                        <controls2:SettingsExpanderItem Content="滤镜图片"
+                                                        Description="来源选「图片」时用它"
+                                                        IsVisible="{Binding IsFilterLayerSelected}">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="{Binding FilterImageSummary}" FontSize="12" MaxWidth="150"
+                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                    <Button Content="选择图片" FontSize="13" Padding="12,5" CornerRadius="6"
+                                            Cursor="Hand" Click="PickFilterImage_Click"/>
+                                    <Button Content="清除" FontSize="13" Padding="12,5" CornerRadius="6"
+                                            Cursor="Hand" Click="ClearFilterImage_Click"/>
+                                </StackPanel>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                        <controls2:SettingsExpanderItem Content="叠加纹理"
+                                                        Description="叠在滤镜结果之上；强度在右边"
+                                                        IsVisible="{Binding IsFilterLayerSelected}">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="{Binding FilterTextureSummary}" FontSize="12" MaxWidth="120"
+                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                    <Button Content="选择纹理" FontSize="13" Padding="12,5" CornerRadius="6"
+                                            Cursor="Hand" Click="PickFilterTexture_Click"/>
+                                    <Button Content="清除" FontSize="13" Padding="12,5" CornerRadius="6"
+                                            Cursor="Hand" Click="ClearFilterTexture_Click"/>
+                                    <Slider Width="110" Minimum="0" Maximum="100" TickFrequency="1"
+                                            Value="{Binding FilterLayer.TextureOpacity, Mode=TwoWay}"
+                                            VerticalAlignment="Center"/>
                                 </StackPanel>
                             </controls2:SettingsExpanderItem.Footer>
                         </controls2:SettingsExpanderItem>
@@ -848,6 +1002,7 @@
                         <settings:BackgroundExtrasPanel Margin="0 8 0 0"/>
 
                     </controls2:SettingsExpander>
+
 
                     <controls2:SettingsExpander Header="动画速率"
                                                 Description="开屏推近与淡入淡出的快慢，越大越快"
@@ -870,7 +1025,7 @@
                     <controls1:IconText Glyph="&#xE84F;" Text="运行"/>
                 </TabItem.Header>
                 <ScrollViewer>
-                    <StackPanel Classes="settings-container animated-intro">
+                    <StackPanel Classes="settings-container">
                     <!-- ============ 运行 ============ -->
                     <Separator Margin="0 12 0 4"/>
                     <controls1:IconText Glyph="&#xE84F;" Text="运行" Margin="0 4 0 4"/>
@@ -893,6 +1048,38 @@
                                     <TextBlock Text="{Binding MinimizePauseMinutesText}" FontSize="12"
                                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="52"
                                                TextAlignment="Center" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                    </controls2:SettingsExpander>
+
+                    <!-- 1.4.3.0：预设 —— 保存 / 套用整份设置（外观 + 组件 + 行为），切换即时生效 -->
+                    <controls2:SettingsExpander Header="预设"
+                                                Description="保存或套用整份设置（外观 + 组件 + 行为），切换即时生效"
+                                                IconSource="{controls1:FluentIconSource &#xE8B7;}">
+                        <controls2:SettingsExpanderItem Content="套用 / 删除">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <ComboBox Width="180" FontSize="13" VerticalAlignment="Center"
+                                              ItemsSource="{Binding PresetOptions}"
+                                              SelectedItem="{Binding SelectedPreset, Mode=TwoWay}"
+                                              DisplayMemberBinding="{Binding Name}"/>
+                                    <Button Content="套用" FontSize="13" Padding="12,5" CornerRadius="6"
+                                            Cursor="Hand" Click="ApplyPreset_Click"/>
+                                    <Button Content="删除" FontSize="13" Padding="12,5" CornerRadius="6"
+                                            Cursor="Hand" Click="DeletePreset_Click"/>
+                                </StackPanel>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                        <controls2:SettingsExpanderItem Content="保存当前设置"
+                                                        Description="把此刻的全部设置存成一个命名预设">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBox Width="180" FontSize="13" VerticalAlignment="Center"
+                                             Watermark="预设名字"
+                                             Text="{Binding NewPresetName, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+                                    <Button Content="保存" FontSize="13" Padding="12,5" CornerRadius="6"
+                                            Cursor="Hand" Click="SavePreset_Click"/>
                                 </StackPanel>
                             </controls2:SettingsExpanderItem.Footer>
                         </controls2:SettingsExpanderItem>

@@ -11,7 +11,7 @@
          贴纸（image:实例id）只是图片：字体 / 文字材质 / 前景色这几行对它隐藏，
          图片本身在 SettingsPage 下方的「贴纸」面板里管（新增/换图/填充方式）。 -->
     <controls2:SettingsExpander x:Name="PanelRoot"
-                                Header="外观（颜色 / 长宽比 / 字体 / 文字材质）"
+                                Header="外观（高亮 / 长宽比 / 字体 / 文字材质）"
                                 Description="只作用于当前选中的组件；默认值下与 1.3.1.1 完全一致。"
                                 IsExpanded="True" Margin="0 12 0 0">
 
@@ -45,31 +45,28 @@
                 </controls2:SettingsExpanderItem.Footer>
             </controls2:SettingsExpanderItem>
 
-            <!-- 逐组件颜色：只覆盖这个组件里的文字与图标前景。
-                 进度条填充 / 音量档位色 / 背景这些「语义色」各自有设置项，不跟着一起改。
-                 空 AccentColor = 跟随主题色；贴纸没有前景色可改，这一行不显示。 -->
-            <controls2:SettingsExpanderItem Content="组件颜色"
-                                            Description="只改这个组件里的文字与图标前景；「跟随主题色」= 用主题自带配色。"
+            <!-- 重点高亮（1.5.1）：给这个组件的每段文字垫一层强调色底（荧光笔效果），
+                 文字颜色本身不变；空 = 不标注。ComponentLayout.AccentColor 现在就是这个高亮色。 -->
+            <controls2:SettingsExpanderItem Content="重点高亮"
+                                            Description="给组件内所有文字垫一层强调色底，用来标重点；文字颜色不变。"
                                             IsVisible="{Binding !IsSticker}">
                 <controls2:SettingsExpanderItem.Footer>
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <ComboBox Width="116" SelectedIndex="{Binding AccentModeIndex, Mode=TwoWay}"
+                        <ComboBox Width="110" SelectedIndex="{Binding AccentModeIndex, Mode=TwoWay}"
                                   VerticalAlignment="Center">
-                            <ComboBoxItem Content="跟随主题色"/>
-                            <ComboBoxItem Content="自定义颜色"/>
+                            <ComboBoxItem Content="不标注"/>
+                            <ComboBoxItem Content="高亮"/>
                         </ComboBox>
-                        <cp:ColorPicker Width="90" Height="28" IsAccentColorsVisible="False"
-                                        IsVisible="{Binding IsAccentCustom}"
-                                        Color="{Binding AccentColorValue, Mode=TwoWay}">
+                        <cp:ColorPicker Color="{Binding AccentColorValue, Mode=TwoWay}" Width="90" Height="28"
+                                        IsAccentColorsVisible="False"
+                                        IsEnabled="{Binding IsAccentCustom}">
                             <cp:ColorPicker.Content>
                                 <Border Background="{Binding AccentColorBrush}" CornerRadius="3"
                                         BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
                                         BorderThickness="1"/>
                             </cp:ColorPicker.Content>
                         </cp:ColorPicker>
-                        <TextBlock Text="{Binding AccentColorHex}" FontSize="12" Width="72"
-                                   TextAlignment="Center" VerticalAlignment="Center"
-                                   IsVisible="{Binding IsAccentCustom}"
+                        <TextBlock Text="{Binding AccentColorHex}" FontSize="12" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                     </StackPanel>
                 </controls2:SettingsExpanderItem.Footer>
@@ -118,15 +115,20 @@
                 </controls2:SettingsExpanderItem.Footer>
             </controls2:SettingsExpanderItem>
 
-            <!-- 文字材质：在组件内容下面垫一块真的玻璃底（源自上游 BackdropLayer / LiquidGlass），
-                 档位名与上游 GlassMode 一致；不套图标、只盖这块组件的内容区域。 -->
+            <!-- 文字材质（1.4.3.0）：玻璃垫层整套回滚，改成按混合模式给文字上 tint 滤色。
+                 档位只决定混合模式（Screen / Multiply），tint 空 = 主题色。 -->
             <controls2:SettingsExpanderItem Content="文字材质"
-                                            Description="在组件下面垫一块玻璃（玻璃底 + 折射），不是改文字本身；半透明最省性能，磨砂/折射在背景图下最明显。"
+                                            Description="按混合模式给文字上 tint 滤色（等效 Skia 颜色矩阵），不再是玻璃垫层。"
                                             IsVisible="{Binding !IsSticker}">
                 <controls2:SettingsExpanderItem.Footer>
-                    <ComboBox Width="150" ItemsSource="{Binding TextMaterialOptions}"
-                              SelectedIndex="{Binding TextMaterialIndex, Mode=TwoWay}"
-                              VerticalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ComboBox Width="150" ItemsSource="{Binding TextMaterialOptions}"
+                                  SelectedIndex="{Binding TextMaterialIndex, Mode=TwoWay}"
+                                  VerticalAlignment="Center"/>
+                        <TextBox Width="110" FontSize="13" VerticalAlignment="Center"
+                                 Watermark="tint（空=主题色）"
+                                 Text="{Binding MaterialTint, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+                    </StackPanel>
                 </controls2:SettingsExpanderItem.Footer>
             </controls2:SettingsExpanderItem>
 

@@ -111,6 +111,20 @@ public static class ComponentImageStore
     {
         ArgumentNullException.ThrowIfNull(instance);
 
+        var name = ImportForInstance(sourcePath);
+        var previous = instance.File;
+        instance.File = name;
+        CleanupReplacedFile(previous, instance, settings);
+    }
+
+    /// <summary>
+    /// 把贴纸图片复制进配置目录并返回新文件名（**不写实例**）。
+    /// 复制/格式校验是慢 IO：调用方放到线程池去做，回来后自己把 <see cref="ImageInstance.File"/>
+    /// 写成返回值（属性通知必须在 UI 线程触发，否则大屏侧会在非 UI 线程改控件）。
+    /// </summary>
+    /// <exception cref="InvalidOperationException">配置目录不可用，或文件头认不出图片格式。</exception>
+    public static string ImportForInstance(string sourcePath)
+    {
         var folder = Plugin.ConfigFolder;
         if (string.IsNullOrWhiteSpace(folder)) throw new InvalidOperationException("插件配置目录不可用");
 
@@ -141,15 +155,25 @@ public static class ComponentImageStore
             throw;
         }
 
-        var previous = instance.File;
-        instance.File = name;
+        return name;
+    }
 
-        // 删旧副本前先确认没有别的实例还在用它：同一张图被两个贴纸引用时不至于把别人的图删了
-        if (!string.IsNullOrWhiteSpace(previous)
-            && !string.Equals(previous, name, StringComparison.OrdinalIgnoreCase)
-            && !AnyInstanceUses(settings, previous, except: instance))
+    /// <summary>
+    /// 删掉被替换下来的旧副本（别的实例还引用同一张时保留）。
+    /// 可在后台线程调用：枚举实例列表失败只是这次不清理，不影响新图已经生效。
+    /// </summary>
+    public static void CleanupReplacedFile(string? previous, ImageInstance instance, PluginSettings settings)
+    {
+        if (string.IsNullOrWhiteSpace(previous)) return;
+        if (string.Equals(previous, instance.File, StringComparison.OrdinalIgnoreCase)) return;
+
+        try
         {
-            DeleteFile(previous);
+            if (!AnyInstanceUses(settings, previous, except: instance)) DeleteFile(previous);
+        }
+        catch
+        {
+            // UI 线程正在增删实例：这一次不删，文件留在目录里，下次换图再清
         }
     }
 

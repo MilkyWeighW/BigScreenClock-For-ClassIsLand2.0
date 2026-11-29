@@ -12,6 +12,7 @@ using Avalonia.Media.Transformation;
 using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using ClassIsland.Core;
 using LargeScreenClockRevived.Helpers;
 using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.ViewModels;
@@ -27,6 +28,9 @@ namespace LargeScreenClockRevived.Views;
 /// </summary>
 public partial class ClockSurface : UserControl
 {
+    /// <summary>没设置全局字体时的内置字体（与 ClockSurface.axaml 根节点上的默认值一致）。</summary>
+    private static readonly FontFamily DefaultFontFamily = FontFamily.Parse("Microsoft YaHei,SimHei,sans-serif");
+
     /// <summary>
     /// 这一份是设置页里的预览吗？
     /// 预览按真实屏幕尺寸（等比缩放到预览框里的是整个面），所以实测尺寸、行位置与大屏一模一样。
@@ -96,7 +100,6 @@ public partial class ClockSurface : UserControl
         SizeChanged += (_, _) =>
         {
             UpdateSizeDependentLayout();
-            ScheduleGlassCapture();   // 玻璃采样的背景快照按大屏尺寸拍，尺寸变了要重拍
         };
         DataContextChanged += (_, _) =>
         {
@@ -122,7 +125,6 @@ public partial class ClockSurface : UserControl
         VolumePanel.SizeChanged += (_, _) => ApplyBodyPositions();
         VolumeHost.SizeChanged += (_, _) => ApplyBodyPositions();
         Loaded += (_, _) => ApplyBodyPositions();
-        Loaded += (_, _) => ScheduleGlassCapture();
         Loaded += (_, _) => UpdatePreviewPlaceholders();
         Loaded += (_, _) =>
         {
@@ -156,8 +158,52 @@ public partial class ClockSurface : UserControl
         UnhookSignals();
     }
 
+    /// <summary>
+    /// 套用大屏全局字体：只改这一面墙根节点的 FontFamily，组件里没单独设字体的文字自然继承。
+    /// 组件页里给单个组件设的字体仍由 <see cref="ComponentHost"/> 用 SetCurrentValue 覆盖，优先级更高。
+    /// </summary>
+    private void ApplyGlobalFont() => FontFamily = ResolveGlobalFont();
+
+    /// <summary>
+    /// 解析实际使用的字体：用户设置的全局字体 → ClassIsland 主窗口的字体（CI 主题/字体设置的最终结果）
+    /// → 主题资源里的字体键 → 内置兜底。空设置时默认就是「跟随 ClassIsland」。
+    /// </summary>
+    private static FontFamily ResolveGlobalFont()
+    {
+        var custom = Plugin.Settings?.GlobalFontFamily;
+        if (!string.IsNullOrWhiteSpace(custom))
+        {
+            try { return new FontFamily(custom); } catch { /* 字体名不合法：退回 CI */ }
+        }
+
+        try
+        {
+            if (AppBase.Current?.MainWindow is { } main && main.FontFamily is { } ciFont)
+                return ciFont;
+        }
+        catch
+        {
+            // CI 还没起主窗口：继续走资源键兜底
+        }
+
+        foreach (var key in new object[] { "ContentControlThemeFontFamily", "ThemeFontFamily", "AppFontFamily", "DefaultFontFamily" })
+        {
+            try
+            {
+                if (Application.Current is { } app && app.TryGetResource(key, null, out var value)
+                    && value is FontFamily family)
+                    return family;
+            }
+            catch { }
+        }
+
+        return DefaultFontFamily;
+    }
+
     private void HookSignals()
     {
+        ApplyGlobalFont();
+
         if (!_settingsHooked && Plugin.Settings is { } settings)
         {
             settings.PropertyChanged += OnPluginSettingsChanged;
@@ -206,6 +252,12 @@ public partial class ClockSurface : UserControl
         // 实例内部的 PropertyChanged 与集合变更都会被 PluginSettings 冒泡成一次 ImageInstances 通知，
         // 这里接住就够了，不用自己再挂一遍集合事件。
         // 旧版单图字段已不再参与渲染（见 ResolveStickerSources），这里也就没必要再听它。
+        if (e.PropertyName is nameof(PluginSettings.GlobalFontFamily))
+        {
+            ApplyGlobalFont();
+            return;
+        }
+
         if (e.PropertyName is nameof(PluginSettings.ImageInstances))
         {
             SyncStickerHosts();
@@ -219,8 +271,9 @@ public partial class ClockSurface : UserControl
         if (e.PropertyName is nameof(PluginSettings.ComponentLayouts))
         {
             ApplyComponentVisibility();
+            // ApplyComponentOrder 末尾已经排过位置，这里不要再调一次 ApplyBodyPositions：
+            // 拖组件滑块时每一格都会走到这里，重复的一遍全量定位纯属浪费。
             ApplyComponentOrder();
-            ApplyBodyPositions();
             return;
         }
 
@@ -276,10 +329,6 @@ public partial class ClockSurface : UserControl
             HookSignals();
         }
 
-        // 文字材质不再是「垫在文字后面的面板」：这一层只提供字形纹理烘焙服务，
-        // 一块面板目标都不登记、也不画任何面板（面板登记已在 ComponentHost 里整体拆除）。
-        Backdrop.GlassTargets = Array.Empty<GlassTarget>();
-
         ApplyButtonHalo();
         ApplyBackdrop();
     }
@@ -288,17 +337,20 @@ public partial class ClockSurface : UserControl
     /// 窗口显示之前调用：先把内容层收起来，避免窗口出现的第一帧把整个界面「闪」出来。
     /// 真正的开屏过渡仍由 <see cref="BeginIntro"/> 驱动；窗口没走过渡（比如预览）时不会被这个影响。
     /// </summary>
-    public void PrepareIntro()
+    public void PrepareIntro(Bitmap? priorScreenshot = null)
     {
         if (IsPreview) return;
         // 作废还在等背景层的那一轮：它的 await 醒来后不能再动 ContentLayer。
         CancelContentIntro();
         StopContentIntroFade();
+        // 上一次退出淡出若被打断/刚结束，整面可能停在半透明：下次开屏必须从全不透明开始。
+        Opacity = 1;
         // 只负责瞬时收起：淡入改由 PlayIntroAsync 用 DispatcherTimer 显式驱动，
         // 不再给 ContentLayer 挂 Transitions —— 那份过渡很容易被别处（合理地）清掉，表现就是硬切。
         ContentLayer.Opacity = 0;
-        // 背景层同样瞬时收掉：否则第二次开屏的第一帧会先露出上一轮的壁纸，再开始过渡。
-        BackLayer.PrepareForIntro();
+        // 背景层同样瞬时收掉（并把 Show 前拍的截图垫上，避免首帧露黑）：
+        // 否则第二次开屏的第一帧会先露出上一轮的壁纸，再开始过渡。
+        BackLayer.PrepareForIntro(priorScreenshot);
     }
 
     /// <summary>
@@ -361,8 +413,7 @@ public partial class ClockSurface : UserControl
             // 定时器已经在跑就别重开（重开会把 opacity 从当前值拉回 0 再淡一遍，看着像闪一下）。
             if (_contentIntroTimer is null && ContentLayer.Opacity < 0.99) StartContentIntroFade(fadeMs);
 
-            // 开屏时背景可能还在淡入：等它演完再拍一张真实背景给玻璃采样
-            ScheduleGlassCapture();
+            // 1.4.3.0：玻璃采样已经整套停用，这里不再排「等背景演完拍一张」的后台任务。
         }
         catch (Exception ex)
         {
@@ -499,6 +550,7 @@ public partial class ClockSurface : UserControl
         Set(CourseHost, null);
         Set(ReminderPanelHost, null);
         Set(ProgressHost, null);
+        Set(QuoteHost, null);
 
         // 贴纸：每个实例各自看「自己的启用开关 + 有没有图」，没图/坏图不留空壳
         SetStickerVisibility();
@@ -945,23 +997,40 @@ public partial class ClockSurface : UserControl
     /// 可读性改由这圈柔光扛：深色主题白字配黑晕、明亮主题黑字配白晕，
     /// 底片于是可以只留一点同色系的淡彩，看着是「同一家族里挑出来的一个」，而不是贴上去的黑块。
     /// </summary>
+    private DropShadowEffect? _minimizeHalo;
+    private DropShadowEffect? _exitHalo;
+
     private void ApplyButtonHalo()
     {
         if (DataContext is not FullScreenClockViewModel vm) return;
 
-        // 两个控件不能共用一个 Effect 实例，各建一份
-        foreach (var button in new[] { MinimizeButton, ExitButton })
+        // 两个控件不能共用一个 Effect 实例，各建一份；但每换一次主题都 new 一个
+        // DropShadowEffect 会让合成器反复分配离屏缓冲。这里对象复用，只改颜色。
+        var color = vm.Chrome.IsLight ? Colors.White : Colors.Black;
+        ApplyHalo(MinimizeButton, ref _minimizeHalo, color);
+        ApplyHalo(ExitButton, ref _exitHalo, color);
+    }
+
+    private static void ApplyHalo(Button button, ref DropShadowEffect? halo, Color color)
+    {
+        if (button.Content is not Control content) return;
+
+        if (halo is null)
         {
-            if (button.Content is not Control content) continue;
-            content.Effect = new DropShadowEffect
+            halo = new DropShadowEffect
             {
-                Color = vm.Chrome.IsLight ? Colors.White : Colors.Black,
+                Color = color,
                 OffsetX = 0,
                 OffsetY = 0,
                 BlurRadius = 4,
                 Opacity = 0.9,
             };
+            content.Effect = halo;
+            return;
         }
+
+        halo.Color = color;
+        if (!ReferenceEquals(content.Effect, halo)) content.Effect = halo;
     }
 
     private void OnBackdropSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -986,144 +1055,10 @@ public partial class ClockSurface : UserControl
 
         BackLayer.Apply(settings, IsPreview);
         ApplyQuakeFrost(vm);
-        RefreshGlassBackdrop(settings);
-        ScheduleGlassCapture();
     }
 
-    // ===== 组件玻璃底（上游 BackdropLayer / LiquidGlass）=====
+    // ===== 组件玻璃底（已删除：1.4.3.0 材质回滚成混合模式滤色）=====
 
-    /// <summary>玻璃层手里有没有「按真实背景拍的像素快照」；有的话整层不再压暗（拍的时候已经压过）。</summary>
-    private bool _glassUsesSnapshot;
-
-    /// <summary>背景快照排队标记：同一轮里多次请求只拍一张。</summary>
-    private bool _glassCaptureScheduled;
-
-    /// <summary>
-    /// 把玻璃档位与采样参数推给玻璃层。档位上限恒为 Liquid：这一层现在**不画任何面板**，
-    /// 只负责按 <see cref="ComponentHost"/> 每个 TextBlock 的矩形烘「字形玻璃」纹理，
-    /// 档位取各自的 <see cref="ComponentLayout.TextMaterial"/>（见 BackdropLayer.TryBakeGlyphGlass）。
-    /// </summary>
-    private void RefreshGlassBackdrop(PluginSettings settings)
-    {
-        if (DataContext is not FullScreenClockViewModel vm) return;
-
-        Backdrop.SetPalette(vm.Chrome, Color.TryParse(settings.BackgroundColor, out var bg) ? bg : Colors.Black);
-        Backdrop.DrawBackground = false;   // 背景由 BackgroundLayer 画（壁纸 / 网页 / 截图），这层只画玻璃
-        Backdrop.Apply(
-            // 快照拍不到时才退回按自定义图片文件采样；壁纸/截屏/网页没有稳定文件路径
-            settings.BackgroundEnabled && (BackgroundKind)settings.BackgroundKind == BackgroundKind.CustomImage
-                ? BackgroundImageStore.ResolvePath(settings.BackgroundImageFile)
-                : null,
-            settings.BackgroundImageStretch,
-            _glassUsesSnapshot ? 0 : settings.BackgroundDim,
-            (int)GlassMode.Liquid,
-            35, 24, 55, 45,          // glassOpacity / blurRadius / refraction / frost（上游默认值）
-            adjusting: settings.AdjustingLayout,
-            autoGlassFallback: false, // 按用户要求：自动降档先关死
-            resetAdaptiveQuality: false);
-    }
-
-    /// <summary>背景改了 / 尺寸变了 / 开屏结束时排一次「拍真实背景」。Dispatcher 后台优先级，同一轮只拍一张。</summary>
-    private void ScheduleGlassCapture()
-    {
-        if (_glassCaptureScheduled) return;
-        _glassCaptureScheduled = true;
-        Dispatcher.UIThread.Post(CaptureGlassBackground, DispatcherPriority.Background);
-    }
-
-    /// <summary>
-    /// 把 <see cref="BackgroundLayer"/> 当前显示的画面拍成像素，交给玻璃层当采样源。
-    /// 这样玻璃里透出来的就是真实背景（壁纸 / 自定义图片 / 当前画面截屏），而不是按文件猜。
-    /// 采样分辨率折到约 1920 宽：玻璃本来就糊，没必要按 4K 拷一份。
-    /// </summary>
-    private unsafe void CaptureGlassBackground()
-    {
-        _glassCaptureScheduled = false;
-        if (Plugin.Settings is not { } settings) return;
-        if (DataContext is not FullScreenClockViewModel) return;
-
-        // 网页背景在独立 WebView2 窗口里，这块 BackgroundLayer 是透明的，拍不到；
-        // 纯色也没有「图」可采。这两种档不喂快照，退回底色采样（颜色会不准，见回报）。
-        if (!settings.BackgroundEnabled
-            || (BackgroundKind)settings.BackgroundKind is BackgroundKind.WebPage or BackgroundKind.SolidColor)
-        {
-            ClearGlassSnapshot(settings);
-            return;
-        }
-
-        var size = BackLayer.Bounds.Size;
-        if (size.Width < 8 || size.Height < 8) return;
-
-        // 按逻辑像素 1:1 拍：RenderTargetBitmap 是在 visual 自己的坐标里画的，
-        // 这里给的像素尺寸就等于布局尺寸，采样坐标与玻璃层的层内坐标天然对齐（不受 DPI 影响）。
-        var pxW = Math.Max(64, (int)Math.Round(size.Width));
-        var pxH = Math.Max(64, (int)Math.Round(size.Height));
-
-        try
-        {
-            using var snapshot = new RenderTargetBitmap(new PixelSize(pxW, pxH), new Vector(96, 96));
-            snapshot.Render(BackLayer);
-
-            // RenderTargetBitmap 本身没有 Lock：借一张 WriteableBitmap 转一手，再拷成裸像素。
-            var pixels = new uint[pxW * pxH];
-            using (var staging = new WriteableBitmap(new PixelSize(pxW, pxH), new Vector(96, 96),
-                       PixelFormat.Bgra8888, AlphaFormat.Premul))
-            {
-                using var frame = staging.Lock();
-                snapshot.CopyPixels(frame, AlphaFormat.Premul);
-                fixed (uint* dst = pixels)
-                {
-                    var rowBytes = pxW * 4;
-                    for (var y = 0; y < pxH; y++)
-                        Buffer.MemoryCopy((byte*)frame.Address + (long)y * frame.RowBytes,
-                            (byte*)dst + (long)y * rowBytes, rowBytes, rowBytes);
-                }
-            }
-
-            // 玻璃本来就糊，采样没必要按 4K 存：抽稀到 ≤1920 宽，省内存也省 StackBlur 时间
-            var step = Math.Max(1, pxW / 1920);
-            if (step > 1)
-            {
-                var ow = Math.Max(1, pxW / step);
-                var oh = Math.Max(1, pxH / step);
-                var small = new uint[ow * oh];
-                for (var y = 0; y < oh; y++)
-                for (var x = 0; x < ow; x++)
-                    small[y * ow + x] = pixels[(long)y * step * pxW + (long)x * step];
-                pixels = small;
-                pxW = ow;
-                pxH = oh;
-            }
-
-            // 几乎全透明（网页档 / 背景还没出来）就别喂，否则玻璃里会是黑的
-            var opaque = 0;
-            for (var i = 0; i < pixels.Length; i += 97)
-                if ((pixels[i] >> 24) > 0) opaque++;
-            var sampled = Math.Max(1, pixels.Length / 97);
-            if (opaque * 10 < sampled)
-            {
-                ClearGlassSnapshot(settings);
-                return;
-            }
-
-            _glassUsesSnapshot = true;
-            Backdrop.SetExternalBackground(pixels, new PixelSize(pxW, pxH));
-            RefreshGlassBackdrop(settings);
-        }
-        catch
-        {
-            // 拍不到就退回按文件/底色采样：颜色会不准，但不崩
-            ClearGlassSnapshot(settings);
-        }
-    }
-
-    private void ClearGlassSnapshot(PluginSettings settings)
-    {
-        if (!_glassUsesSnapshot) return;
-        _glassUsesSnapshot = false;
-        Backdrop.SetExternalBackground(null, default);
-        RefreshGlassBackdrop(settings);
-    }
 
     /// <summary>
     /// 地震预警那层「整屏压色」：用一条半透明底色压暗/压亮整屏，
@@ -1213,9 +1148,6 @@ public partial class ClockSurface : UserControl
     /// <summary>时钟与音量条之间至少留出的距离（音量条顶上来时的联动依据）。</summary>
     private const double ClockVolumeGap = 24;
 
-    /// <summary>音量条宽度 / 时钟文字宽度。只作一根细线，比时钟短很多，不横贯半个屏幕。</summary>
-    private const double VolumeBarWidthRatio = 0.42;
-
     /// <summary>正在套用布局（也是往设置里写回实际位置的时候），用来挡住写回引发的重入。</summary>
     private bool _applyingLayout;
 
@@ -1248,13 +1180,12 @@ public partial class ClockSurface : UserControl
             // 地震提醒是整屏正中的浮层，不参与这里的限位：它来去都不该把时钟顶走
             const double topLimit = 0.0;
 
-            // 音量条宽度按时钟整条的实测宽度收一截（时钟字号一变它就跟着变）。
-            // 以前与时钟等宽，看着像一条和时钟一样长的横幅；收窄后更像仪表。
-            // 值没变就不赋值，免得 SizeChanged 再进来一轮。
-            var clockWidth = ClockStrip.Bounds.Width;
-            if (clockWidth > 0)
+            // 音量条宽度只认设置里的「音量条宽度」（占屏幕宽度百分比），1.4.3.0 起与时钟彻底解耦：
+            // 时钟字号/数字宽度怎么变都不再影响它。值没变就不赋值，免得 SizeChanged 再进来一轮。
+            var areaWidth = BodyArea.Bounds.Width;
+            if (areaWidth > 0)
             {
-                var barWidth = Math.Round(clockWidth * VolumeBarWidthRatio);
+                var barWidth = Math.Round(areaWidth * Math.Clamp(settings.VolumeBarWidthPercent, 10, 100) / 100.0);
                 if (Math.Abs(VolumePanel.Width - barWidth) > 0.5)
                     VolumePanel.Width = barWidth;
             }
@@ -1333,8 +1264,12 @@ public partial class ClockSurface : UserControl
     /// </summary>
     private void UpdateClockSeparators()
     {
-        HourMinuteSeparator.IsVisible = HourHost.IsVisible && MinuteHost.IsVisible;
-        MinuteSecondSeparator.IsVisible = MinuteHost.IsVisible && SecondHost.IsVisible;
+        // 1.4.3.0：两个冒号并进了「时」「分」组件内部（跟着它们缩放/平移/套字体），
+        // 「.」并进了「毫秒」组件内部；所以这里只管「开关 + 相邻两段是否都在」。
+        // 冒号开不开是设置项，关掉后两个冒号一起收，毫秒前的「.」不受影响。
+        var showColon = Plugin.Settings?.ShowClockColon ?? true;
+        HourMinuteSeparator.IsVisible = showColon && HourHost.IsVisible && MinuteHost.IsVisible;
+        MinuteSecondSeparator.IsVisible = showColon && MinuteHost.IsVisible && SecondHost.IsVisible;
         SecondMillisecondSeparator.IsVisible = SecondHost.IsVisible && MillisecondHost.IsVisible;
     }
 
@@ -1596,21 +1531,6 @@ public partial class ClockSurface : UserControl
         (DataContext as FullScreenClockViewModel)?.Minimize();
     }
 
-    /// <summary>
-    /// 鼠标进入计数区域：把指针状态转给 VM。
-    /// 「暂未记录到吵闹」现在不再用悬停弹层，而是在计数片段后补一行小字（第 9 条），
-    /// 显不显示由 VM 的 ShowNoiseIdleHint 决定，这里只负责告诉它鼠标在不在附近。
-    /// </summary>
-    private void CounterArea_PointerEntered(object? sender, PointerEventArgs e)
-    {
-        if (DataContext is FullScreenClockViewModel vm) vm.SetNoiseHintPointer(true);
-    }
-
-    /// <summary>鼠标离开计数区域：同样转给 VM，由它收起小字提示。</summary>
-    private void CounterArea_PointerExited(object? sender, PointerEventArgs e)
-    {
-        if (DataContext is FullScreenClockViewModel vm) vm.SetNoiseHintPointer(false);
-    }
 }
 
 /// <summary>

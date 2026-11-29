@@ -11,7 +11,10 @@
          ComponentSecondaryFontSize（辅助信息：各块正下方的颜文字）。
          统一在这里改，避免各个组件各写一个数、看着不齐。 -->
     <UserControl.Resources>
-        <sys:Double x:Key="ComponentFontSize">24</sys:Double>
+        <!-- 1.5.1：除时钟外所有组件统一这套默认样式——
+             字号 ComponentFontSize（主信息）/ ComponentSecondaryFontSize（辅助信息），
+             颜色白色，字重不加粗；各组件仍各自持有字号设置，不继承、不联动。 -->
+        <sys:Double x:Key="ComponentFontSize">20</sys:Double>
         <sys:Double x:Key="ComponentSecondaryFontSize">16</sys:Double>
     </UserControl.Resources>
 
@@ -30,11 +33,6 @@
              ApplyBodyPositions 那套定位与写回不受影响）。 -->
         <views:BackgroundLayer x:Name="BackLayer" Grid.RowSpan="2"/>
 
-        <!-- 字形玻璃的烘焙服务（上游 BackdropLayer / LiquidGlass）。
-             这一层**不画任何面板**：它只按 ComponentHost 里每块 TextBlock 的矩形，把「该矩形背后的玻璃」
-             烘成一张小位图，由 ComponentHost 当文字前景画刷（字形填充）套上去 —— 玻璃作用在字上，
-             文字后面没有面板。采样源是 ClockSurface 把 BackgroundLayer 当前画面拍成的像素快照。 -->
-        <views:BackdropLayer x:Name="Backdrop" Grid.RowSpan="2"/>
 
         <!-- 内容层：开屏时整层淡入（背景先出来、文字随后浮上来）。
              包在外面的这一层只做透明度动画，里面的布局与绑定与原来完全一致。 -->
@@ -63,11 +61,11 @@
                     <StackPanel x:Name="WeatherBlock" Spacing="2">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <controls1:FluentIcon Glyph="{Binding WeatherIcon}" FontSize="{StaticResource ComponentFontSize}" VerticalAlignment="Center"
-                                                  Foreground="{Binding WeatherBrush}"/>
-                            <TextBlock Text="{Binding WeatherText}" FontSize="{StaticResource ComponentFontSize}" FontWeight="Bold"
-                                       Foreground="{Binding WeatherBrush}" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                                                  Foreground="White"/>
+                            <TextBlock Text="{Binding WeatherText}" FontSize="{StaticResource ComponentFontSize}"
+                                       Foreground="White" VerticalAlignment="Center" TextWrapping="NoWrap"/>
                         </StackPanel>
-                        <TextBlock Text="{Binding WeatherSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="{Binding Chrome.TextSecondary}"
+                        <TextBlock Text="{Binding WeatherSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White"
                                    IsVisible="{Binding HasWeatherSubtitle}" Margin="2,0,0,0"/>
                     </StackPanel>
                     </views:ComponentHost>
@@ -76,11 +74,11 @@
                     <StackPanel x:Name="RainBlock" Spacing="2">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <controls1:FluentIcon Glyph="&#xF453;" FontSize="{StaticResource ComponentFontSize}" VerticalAlignment="Center"
-                                       Foreground="{Binding RainColorBrush}"/>
-                            <TextBlock Text="{Binding RainReminderTitle}" FontSize="{StaticResource ComponentFontSize}" FontWeight="Bold"
-                                       Foreground="{Binding RainColorBrush}" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                                       Foreground="White"/>
+                            <TextBlock Text="{Binding RainReminderTitle}" FontSize="{StaticResource ComponentFontSize}"
+                                       Foreground="White" VerticalAlignment="Center" TextWrapping="NoWrap"/>
                         </StackPanel>
-                        <TextBlock Text="{Binding RainSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="{Binding Chrome.TextSecondary}"
+                        <TextBlock Text="{Binding RainSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White"
                                    IsVisible="{Binding HasRainSubtitle}" Margin="2,0,0,0"/>
                     </StackPanel>
                     </views:ComponentHost>
@@ -89,19 +87,19 @@
                     <StackPanel x:Name="CountdownBlock" Spacing="2">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <controls1:FluentIcon Glyph="&#xF361;" FontSize="{StaticResource ComponentFontSize}" VerticalAlignment="Center"
-                                       Foreground="{Binding Chrome.TextPrimary}"/>
-                            <TextBlock Text="{Binding CountdownText}" FontSize="{StaticResource ComponentFontSize}" FontWeight="Bold"
-                                       Foreground="{Binding Chrome.Countdown}" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                                       Foreground="White"/>
+                            <TextBlock Text="{Binding CountdownText}" FontSize="{StaticResource ComponentFontSize}"
+                                       Foreground="White" VerticalAlignment="Center" TextWrapping="NoWrap"/>
                         </StackPanel>
-                        <TextBlock Text="{Binding CountdownSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="{Binding Chrome.TextSecondary}"
+                        <TextBlock Text="{Binding CountdownSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White"
                                    IsVisible="{Binding HasCountdownSubtitle}" Margin="2,0,0,0"/>
                     </StackPanel>
                     </views:ComponentHost>
                     <!-- 文本块（并入第一行时；无天气且无倒计时时作主位） -->
                     <views:ComponentHost x:Name="TextHost" ComponentId="textMerge" VerticalAlignment="Center">
                     <StackPanel x:Name="ReminderTextBlock" Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="{Binding ReminderText}" FontSize="{StaticResource ComponentFontSize}" FontWeight="Bold"
-                                   Foreground="{Binding Chrome.TextBody}" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                        <TextBlock Text="{Binding ReminderText}" FontSize="{StaticResource ComponentFontSize}"
+                                   Foreground="White" VerticalAlignment="Center" TextWrapping="NoWrap"/>
                     </StackPanel>
                     </views:ComponentHost>
                 </StackPanel>
@@ -110,16 +108,16 @@
                 <ScrollViewer x:Name="AlertDetailScroll"
                               HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
                               SizeChanged="DetailScroll_SizeChanged">
-                    <TextBlock Text="{Binding ExpandedAlertDetail}" FontSize="{StaticResource ComponentFontSize}" Foreground="{Binding Chrome.TextBody}"
+                    <TextBlock Text="{Binding ExpandedAlertDetail}" FontSize="{StaticResource ComponentFontSize}" Foreground="White"
                                TextWrapping="NoWrap" VerticalAlignment="Center"/>
                 </ScrollViewer>
                 </views:ComponentHost>
                 <views:ComponentHost x:Name="DateHost" ComponentId="date" Grid.Column="2" HorizontalAlignment="Right"
                                      Margin="28,0,0,0" VerticalAlignment="Center">
                 <StackPanel x:Name="DateBlock" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding CurrentDate}" FontSize="{StaticResource ComponentFontSize}" Foreground="{Binding Chrome.TextMuted}"
+                    <TextBlock Text="{Binding CurrentDate}" FontSize="{StaticResource ComponentFontSize}" Foreground="White"
                                HorizontalAlignment="Right" PointerPressed="DateText_PointerPressed"/>
-                    <TextBlock Text="{Binding DateSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="{Binding Chrome.TextSecondary}"
+                    <TextBlock Text="{Binding DateSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White"
                                HorizontalAlignment="Right" IsVisible="{Binding HasDateSubtitle}"/>
                 </StackPanel>
                 </views:ComponentHost>
@@ -140,6 +138,7 @@
                             HorizontalAlignment="Center" VerticalAlignment="Top">
                     <!-- 字体跟随 CI 主界面字体，数字用表格宽度（tnum）免得秒数跳动时整行抖 -->
                     <views:ComponentHost x:Name="HourHost" ComponentId="clockHour" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="HourText" Text="{Binding HourText}"
                                FontSize="{Binding ClockFontSize}"
                                FontWeight="Bold"
@@ -147,15 +146,17 @@
                                FontFamily="{Binding ClockFontFamily}"
                                FontFeatures="{Binding ClockFontFeatures}"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="HourMinuteSeparator" Text=":"
+                                   FontSize="{Binding ClockFontSize}"
+                                   FontWeight="Bold"
+                                   Foreground="{Binding FontColor}"
+                                   FontFamily="{Binding ClockFontFamily}"
+                                   FontFeatures="{Binding ClockFontFeatures}"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
                     </views:ComponentHost>
-                    <TextBlock x:Name="HourMinuteSeparator" Text=":"
-                               FontSize="{Binding ClockFontSize}"
-                               FontWeight="Bold"
-                               Foreground="{Binding FontColor}"
-                               FontFamily="{Binding ClockFontFamily}"
-                               FontFeatures="{Binding ClockFontFeatures}"
-                               VerticalAlignment="Center"/>
                     <views:ComponentHost x:Name="MinuteHost" ComponentId="clockMinute" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="MinuteText" Text="{Binding MinuteText}"
                                FontSize="{Binding ClockFontSize}"
                                FontWeight="Bold"
@@ -163,15 +164,17 @@
                                FontFamily="{Binding ClockFontFamily}"
                                FontFeatures="{Binding ClockFontFeatures}"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="MinuteSecondSeparator" Text=":"
+                                   FontSize="{Binding ClockFontSize}"
+                                   FontWeight="Bold"
+                                   Foreground="{Binding FontColor}"
+                                   FontFamily="{Binding ClockFontFamily}"
+                                   FontFeatures="{Binding ClockFontFeatures}"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
                     </views:ComponentHost>
-                    <TextBlock x:Name="MinuteSecondSeparator" Text=":"
-                               FontSize="{Binding ClockFontSize}"
-                               FontWeight="Bold"
-                               Foreground="{Binding FontColor}"
-                               FontFamily="{Binding ClockFontFamily}"
-                               FontFeatures="{Binding ClockFontFeatures}"
-                               VerticalAlignment="Center"/>
                     <views:ComponentHost x:Name="SecondHost" ComponentId="clockSecond" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="SecondText" Text="{Binding SecondText}"
                                FontSize="{Binding ClockFontSize}"
                                FontWeight="Bold"
@@ -179,7 +182,10 @@
                                FontFamily="{Binding ClockFontFamily}"
                                FontFeatures="{Binding ClockFontFeatures}"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </StackPanel>
                     </views:ComponentHost>
+                    <views:ComponentHost x:Name="MillisecondHost" ComponentId="clockMs" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="SecondMillisecondSeparator" Text="."
                                FontSize="{Binding ClockFontSize}"
                                FontWeight="Bold"
@@ -187,7 +193,6 @@
                                FontFamily="{Binding ClockFontFamily}"
                                FontFeatures="{Binding ClockFontFeatures}"
                                VerticalAlignment="Center"/>
-                    <views:ComponentHost x:Name="MillisecondHost" ComponentId="clockMs" VerticalAlignment="Center">
                     <TextBlock x:Name="MillisecondText" Text="{Binding MillisecondText}"
                                FontSize="{Binding ClockFontSize}"
                                FontWeight="Bold"
@@ -195,6 +200,7 @@
                                FontFamily="{Binding ClockFontFamily}"
                                FontFeatures="{Binding ClockFontFeatures}"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </StackPanel>
                     </views:ComponentHost>
                 </StackPanel>
 
@@ -211,26 +217,26 @@
                          也就没有以前那种「没有过渡、直接闪一下」的突兀感。 -->
                     <Grid ColumnDefinitions="Auto,*,Auto">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <controls1:FluentIcon Glyph="&#xEB70;" FontSize="20"
-                                       Foreground="{Binding NoiseTitleColor}" VerticalAlignment="Center"/>
-                            <TextBlock Text="教室音量" FontSize="20" FontWeight="Bold"
-                                       Foreground="{Binding NoiseTitleColor}" VerticalAlignment="Center"/>
+                            <controls1:FluentIcon Glyph="&#xEB70;" FontSize="{StaticResource ComponentFontSize}"
+                                       Foreground="White" VerticalAlignment="Center"/>
+                            <TextBlock Text="教室音量" FontSize="{StaticResource ComponentFontSize}"
+                                       Foreground="White" VerticalAlignment="Center"/>
                         </StackPanel>
                         <TextBlock Grid.Column="1" Text="{Binding RecordingText}"
-                                   Foreground="{Binding RecordingForeground}"
+                                   Foreground="White"
                                    IsVisible="{Binding RecordingInMeterTitle}"
-                                   FontSize="20" FontWeight="Bold"
+                                   FontSize="{StaticResource ComponentFontSize}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                    TextWrapping="NoWrap"/>
                         <!-- 设置页预览专用：没在上课时假装正在记录，好让这一行在预览里也看得见 -->
                         <TextBlock x:Name="PreviewRecordingPlaceholder" Grid.Column="1"
-                                   Text="正在记录：一般" Foreground="{Binding RecordingForeground}"
+                                   Text="正在记录：一般" Foreground="White"
                                    IsVisible="False"
-                                   FontSize="20" FontWeight="Bold"
+                                   FontSize="{StaticResource ComponentFontSize}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                    TextWrapping="NoWrap"/>
-                        <TextBlock Grid.Column="2" Text="{Binding NoiseLevelText}" FontSize="20" FontWeight="Bold"
-                                   Foreground="{Binding NoiseLevelTextBrush}"
+                        <TextBlock Grid.Column="2" Text="{Binding NoiseLevelText}" FontSize="{StaticResource ComponentFontSize}"
+                                   Foreground="White"
                                    HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
                     <!-- 五档音量细线：一条高 7、圆角 3.5（= 高/2）的胶囊细线，5 段依次对应「安静/良好/一般/吵闹/嘈杂」。
@@ -250,6 +256,17 @@
                      而 ComponentHost 是按 ComponentId 读布局的，所以只能一实例一壳。
                      这一层本身不吃鼠标（贴纸只是装饰），每个壳仍按老规矩贴在主体区右侧居中、
                      位置/大小用组件页里的「位置偏移 / 大小倍率」调。 -->
+                <!-- 一言（1.4.3.0）：主体区底部居中一行。字号/字重与音量条标题一致（20 / Bold），
+                     取不到时显示占位「—」。位置、大小照样由组件页里 quote 那一份布局调。 -->
+                <views:ComponentHost x:Name="QuoteHost" ComponentId="quote"
+                                     HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                                     Margin="0,0,0,10">
+                    <TextBlock Text="{Binding QuoteText}" FontSize="{StaticResource ComponentFontSize}"
+                               Foreground="White"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               TextWrapping="NoWrap"/>
+                </views:ComponentHost>
+
                 <!-- Panel.ZIndex：贴纸压在所有内容之上（组件之间允许重叠，贴纸层永远最上）。 -->
                 <Panel x:Name="StickerLayer" IsHitTestVisible="False" ZIndex="1000"/>
             </Grid>
@@ -266,10 +283,8 @@
                 <!-- 不给这一块加 ClipToBounds：组件之间允许重叠，外壳的 RenderTransform 本来就画在自然边界外，
                      自己再裁一刀会让放大后的计数/提示被切掉。内容本身由 Viewbox「只缩不放大」兜住宽度。 -->
                 <Border VerticalAlignment="Center"
-                        TextElement.FontSize="{Binding CountFontSize}"
-                        x:Name="CounterAreaBorder"
-                        PointerEntered="CounterArea_PointerEntered"
-                        PointerExited="CounterArea_PointerExited">
+                        TextElement.FontSize="{StaticResource ComponentFontSize}"
+                        x:Name="CounterAreaBorder">
                     <StackPanel VerticalAlignment="Center">
                     <!-- 左对齐、宽度贴合内容：它是玻璃目标，Stretch 的话玻璃会盖满整列。
                          用 DockPanel 而不是 StackPanel：横向 StackPanel 量子项时给的是**无限宽**，
@@ -280,19 +295,19 @@
                         <!-- 注意顺序：DockPanel 只有**最后一个**子项拿来填剩余空间，
                              右边那条必须写在前面。 -->
                         <TextBlock DockPanel.Dock="Right" Text="{Binding RecordingText}"
-                                   Foreground="{Binding RecordingForeground}"
+                                   Foreground="White"
                                    IsVisible="{Binding RecordingInCounter}"
-                                   FontWeight="Bold" Margin="16,0,0,0"
+                                   Margin="16,0,0,0"
                                    VerticalAlignment="Center"/>
                         <!-- 设置页预览专用：没在上课时假装有计数，好让计数字号在预览里也调得动。
                              放在 DockPanel 里面而不是外面：它撑起来的宽度就是 CounterStrip 的宽度。
                              分段着色跟真实计数一致（一般=黄、吵闹=红），字号在预览里才看得出效果。 -->
                         <StackPanel x:Name="PreviewCounterPlaceholder" DockPanel.Dock="Left"
                                     Orientation="Horizontal" IsVisible="False" VerticalAlignment="Center">
-                            <TextBlock Text="一般 3 次" FontWeight="Bold"
-                                       Foreground="{Binding CountNormalForeground}"/>
-                            <TextBlock Text="吵闹 1 次" FontWeight="Bold" Margin="16,0,0,0"
-                                       Foreground="{Binding CountNoisyForeground}"/>
+                            <TextBlock Text="一般 3 次"
+                                       Foreground="White"/>
+                            <TextBlock Text="吵闹 1 次" Margin="16,0,0,0"
+                                       Foreground="White"/>
                         </StackPanel>
                         <Viewbox x:Name="CounterContent" HorizontalAlignment="Left" VerticalAlignment="Center"
                                  Stretch="Uniform" StretchDirection="DownOnly">
@@ -308,27 +323,16 @@
                                             <!-- 图标（如 ⏳/✅ 位置）：无图标的片段自动不占位 -->
                                             <controls1:FluentIcon Glyph="{Binding Icon}"
                                                                   IsVisible="{Binding HasIcon}"
-                                                                  Foreground="{Binding Foreground}"
+                                                                  Foreground="White"
                                                                   VerticalAlignment="Center"
                                                                   Margin="14,0,6,0"/>
-                                            <TextBlock Text="{Binding Text}" Foreground="{Binding Foreground}"
-                                                       FontWeight="Bold"/>
+                                            <TextBlock Text="{Binding Text}" Foreground="White"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </Viewbox>
                     </DockPanel>
-                        <!-- 第 9 条：不再用悬停弹层讲记录规则，改成紧跟计数片段的一行小字。
-                             只在「暂未记录到吵闹」的空窗期出现（ShowNoiseIdleHint 由 VM 算），
-                             鼠标靠近计数区时把指针状态转给 VM（SetNoiseHintPointer），由它决定看不看得见。 -->
-                        <TextBlock x:Name="NoiseIdleHintTextBlock"
-                                   Text="{Binding NoiseIdleHintText}"
-                                   IsVisible="{Binding ShowNoiseIdleHint}"
-                                   FontSize="{StaticResource ComponentSecondaryFontSize}"
-                                   Foreground="{Binding Chrome.TextSecondary}"
-                                   Margin="0,2,0,0"
-                                   TextWrapping="NoWrap"/>
                     </StackPanel>
                 </Border>
                 </views:ComponentHost>
@@ -343,14 +347,14 @@
                          IsVisible="{Binding ShowCourseInfo}">
                     <Panel>
                         <TextBlock Text="{Binding CourseInfoText}"
-                                   FontSize="{Binding CourseInfoFontSize}" FontWeight="Bold"
-                                   Foreground="{Binding CourseInfoColor}"/>
+                                   FontSize="{StaticResource ComponentFontSize}"
+                                   Foreground="White"/>
                         <!-- 设置页预览专用：没在上课时假装有课程信息，
                              否则「课程信息字号」在预览里根本看不出效果 -->
                         <TextBlock x:Name="PreviewCoursePlaceholder" IsVisible="False"
                                    Text="晚自习（1）"
-                                   FontSize="{Binding CourseInfoFontSize}" FontWeight="Bold"
-                                   Foreground="{Binding CourseInfoColor}"/>
+                                   FontSize="{StaticResource ComponentFontSize}"
+                                   Foreground="White"/>
                     </Panel>
                 </Viewbox>
                 </views:ComponentHost>
@@ -406,23 +410,23 @@
                         <!-- 降雨提醒（未并入第一行才在面板显示）：☔ + 主标题 + 小字号副标题，用降水色 -->
                         <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowRainReminderPanel}">
                             <controls1:FluentIcon Glyph="&#xF453;" FontSize="{StaticResource ComponentFontSize}" VerticalAlignment="Center"
-                                       Foreground="{Binding RainColorBrush}"/>
-                            <TextBlock Text="{Binding RainReminderTitle}" FontSize="{StaticResource ComponentFontSize}" FontWeight="Bold"
-                                       Foreground="{Binding RainColorBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                            <TextBlock Text="{Binding RainSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="{Binding Chrome.TextSecondary}" VerticalAlignment="Center"
+                                       Foreground="White"/>
+                            <TextBlock Text="{Binding RainReminderTitle}" FontSize="{StaticResource ComponentFontSize}"
+                                       Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding RainSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White" VerticalAlignment="Center"
                                        IsVisible="{Binding HasRainSubtitle}"/>
                         </StackPanel>
                         <!-- 倒计时（未并入第一行才在面板显示） -->
                         <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowCountdownPanel}">
                             <controls1:FluentIcon Glyph="&#xF361;" FontSize="{StaticResource ComponentFontSize}" VerticalAlignment="Center"
-                                       Foreground="{Binding Chrome.TextPrimary}"/>
-                            <TextBlock Text="{Binding CountdownText}" FontSize="{StaticResource ComponentFontSize}" FontWeight="Bold"
-                                       Foreground="{Binding Chrome.Countdown}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                            <TextBlock Text="{Binding CountdownSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="{Binding Chrome.TextSecondary}" VerticalAlignment="Center"
+                                       Foreground="White"/>
+                            <TextBlock Text="{Binding CountdownText}" FontSize="{StaticResource ComponentFontSize}"
+                                       Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding CountdownSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White" VerticalAlignment="Center"
                                        IsVisible="{Binding HasCountdownSubtitle}"/>
                         </StackPanel>
                         <!-- 文本（未并入第一行才在面板显示；跟随 CI 主界面文本组件） -->
-                        <TextBlock Text="{Binding ReminderText}" FontSize="{StaticResource ComponentFontSize}" Foreground="{Binding Chrome.TextBody}"
+                        <TextBlock Text="{Binding ReminderText}" FontSize="{StaticResource ComponentFontSize}" Foreground="White"
                                    TextWrapping="Wrap" IsVisible="{Binding ShowTextPanel}"/>
                         <!-- 预警（排最下，区级统一发布按等级着色；点击标题右侧「>」在标题同一行右侧横向展开详情全文） -->
                         <StackPanel Spacing="3" IsVisible="{Binding ShowAlertsRow}">
@@ -436,9 +440,9 @@
                                                     PointerEntered="AlertPointerEntered" PointerExited="AlertPointerExited"
                                                     PointerPressed="AlertPointerPressed">
                                             <controls1:FluentIcon Glyph="{Binding Icon}" FontSize="{Binding IconFontSize}"
-                                                       Foreground="{Binding Foreground}" VerticalAlignment="Center"/>
-                                            <TextBlock Text="{Binding DisplayText}" Foreground="{Binding Foreground}"
-                                                       FontSize="{Binding FontSize}" FontWeight="Bold" TextWrapping="Wrap"/>
+                                                       Foreground="White" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding DisplayText}" Foreground="White"
+                                                       FontSize="{Binding FontSize}" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -454,7 +458,7 @@
         <!-- 底部全宽「底边进度带」：固定贴窗口最底部、横向铺满全屏，亮色已完成 + 深蓝低饱和剩余 -->
         <views:ComponentHost x:Name="ProgressHost" ComponentId="progress" Grid.Row="1">
         <ProgressBar Minimum="0" Maximum="100" Value="{Binding CourseProgress}"
-                     Height="6"
+                     Height="7"
                      Foreground="{Binding ProgressFillBrush}" Background="{Binding ProgressTrackBrush}">
             <ProgressBar.Template>
                 <ControlTemplate TargetType="ProgressBar">
@@ -497,11 +501,11 @@
                              HorizontalAlignment="Center" VerticalAlignment="Center">
                         <StackPanel Spacing="6" HorizontalAlignment="Center">
                             <TextBlock Text="{Binding EarthquakeLine1}"
-                                       FontSize="{Binding EarthquakeLine1FontSize}" FontWeight="Bold"
+                                       FontSize="{Binding EarthquakeLine1FontSize}"
                                        Foreground="{Binding EarthquakeAlertBrush}"
                                        HorizontalAlignment="Center" TextWrapping="NoWrap"/>
                             <TextBlock Text="{Binding EarthquakeLine2}"
-                                       FontSize="{Binding EarthquakeLine2FontSize}" FontWeight="Bold"
+                                       FontSize="{Binding EarthquakeLine2FontSize}"
                                        Foreground="{Binding EarthquakeAlertBrush}"
                                        HorizontalAlignment="Center" TextWrapping="NoWrap"/>
                         </StackPanel>

@@ -22,14 +22,14 @@ namespace LargeScreenClockRevived.Views;
 /// </summary>
 public partial class FullScreenClockWindow : Window
 {
-    private const int TopmostGuardIntervalMs = 1500;
+    private const int TopmostGuardIntervalMs = 2000;
 
     /// <summary>
     /// 躲光标的延迟取消源：鼠标一动就作废上一次的延迟，换一个新的。
     /// 每次 PointerMoved 都 new 一个却从不 Dispose 会一路漏 CTS 与它的 timer 注册（旧代码的问题），
     /// 这里改成「取消并释放旧的、换新的」，窗口关闭时统一清掉最后一个。
     /// </summary>
-    private CancellationTokenSource? _hideCursorCts;
+    private DispatcherTimer? _hideCursorTimer;
     private DispatcherTimer? _fadeOutTimer;
 
     /// <summary>
@@ -54,7 +54,7 @@ public partial class FullScreenClockWindow : Window
     /// 光靠 Opened/Activated 兜不住，这里在可见期间低频检查并把状态拉回 FullScreen。
     /// </summary>
     private readonly DispatcherTimer _fullScreenGuardTimer =
-        new() { Interval = TimeSpan.FromMilliseconds(700) };
+        new() { Interval = TimeSpan.FromMilliseconds(1500) };
 
     public FullScreenClockWindow()
     {
@@ -83,9 +83,8 @@ public partial class FullScreenClockWindow : Window
             _fadeOutTimer?.Stop();
             _fadeOutTimer = null;
             _isFadingOut = false;
-            _hideCursorCts?.Cancel();
-            _hideCursorCts?.Dispose();
-            _hideCursorCts = null;
+            _hideCursorTimer?.Stop();
+            _hideCursorTimer = null;
             (DataContext as FullScreenClockViewModel)?.ResetPositionLimits();
         };
 
@@ -198,6 +197,7 @@ public partial class FullScreenClockWindow : Window
         _fadeOutTimer?.Stop();
         _fadeOutTimer = null;
         Opacity = 1;
+        if (Surface is { } surface) surface.Opacity = 1;
         return wasFading;
     }
 
@@ -215,10 +215,12 @@ public partial class FullScreenClockWindow : Window
     /// 窗口显示前调用：先把大屏内容层收起来，避免第一帧把完整界面闪出来。
     /// 真正开屏过渡还是 <see cref="BeginBackgroundIntro"/> 在 Show 之后触发。
     /// </summary>
-    public void PrepareForIntro()
+    public void PrepareForIntro(Bitmap? priorScreenshot = null)
     {
         _introGeneration++;   // 作废上一次 Show 排下、还没起跑的延迟开场
-        Surface?.PrepareIntro();
+        Surface?.PrepareIntro(priorScreenshot);
+        // 上一次退出淡出若被打断，整面可能停在半透明：下次开屏从全不透明开始。
+        if (Surface is { } surface) surface.Opacity = 1;
     }
 
     /// <summary>
@@ -272,17 +274,26 @@ public partial class FullScreenClockWindow : Window
         _fadeOutTimer?.Stop();
         _fadeOutTimer = null;
 
+        // 淡出作用在画面上（ClockSurface），不改窗口本身的 Opacity：
+        // 全屏透明窗口每帧重设 Window.Opacity 会走分层窗口 alpha 合成，4K 下非常贵——
+        // 用户感知就是「点退出后卡半秒」。画面层淡出只重绘场景内容。
+        void SetFade(double value)
+        {
+            if (Surface is { } surface) surface.Opacity = value;
+            else Opacity = value;
+        }
+
         if (!IsVisible)
         {
             // 窗口已经不在屏幕上：不需要淡出，只保证下一次显示从全不透明开始
-            Opacity = 1;
+            SetFade(1);
             Hide();
             return;
         }
 
         if (durationMs <= 0)
         {
-            Opacity = 1;
+            SetFade(1);
             Hide();
             return;
         }
@@ -302,14 +313,14 @@ public partial class FullScreenClockWindow : Window
             // 以前用的 smoothstep 两端都慢，退出收尾拖沓；QuadraticEaseIn 起步足够缓，
             // 又不像三次方那样前半段几乎不动。
             var eased = FadeOutEasing.Ease(t);
-            Opacity = 1 - eased;
+            SetFade(1 - eased);
 
             if (t < 1) return;
 
             timer.Stop();
             if (ReferenceEquals(_fadeOutTimer, timer)) _fadeOutTimer = null;
             _isFadingOut = false;   // 淡出结束即复位：下一次 Hide 才能重新起一条动画
-            Opacity = 1;   // 复位：下次 Show 时开屏动画从透明层叠开始
+            SetFade(1);   // 复位：下次 Show 时开屏动画从全不透明开始
             Hide();
         };
         timer.Start();
@@ -350,26 +361,20 @@ public partial class FullScreenClockWindow : Window
     {
         Cursor = Cursor.Default;
 
-        // 取消并释放上一次的延迟，再换一个新的（见字段注释）。
-        var previous = _hideCursorCts;
-        _hideCursorCts = new CancellationTokenSource();
-        previous?.Cancel();
-        previous?.Dispose();
-
-        _ = HideCursorAfterDelayAsync(_hideCursorCts.Token);
-    }
-
-    /// <summary>鼠标静止 10 秒后把光标藏起来；被下一次移动取消时不做事。</summary>
-    private async Task HideCursorAfterDelayAsync(CancellationToken token)
-    {
-        try
+        // 复用同一个 DispatcherTimer：以前每次移动都 new 一个 CTS + Task.Delay(10s) 再取消，
+        // 高频指针移动下每秒会造出几百个定时器注册与任务对象。这里只是把 10 秒的计时重新起算，
+        // 零分配，也不产生任何后台任务。
+        if (_hideCursorTimer is null)
         {
-            await Task.Delay(10000, token).ConfigureAwait(false);
-            Dispatcher.UIThread.Post(() => Cursor = null);
+            _hideCursorTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+            _hideCursorTimer.Tick += (_, _) =>
+            {
+                _hideCursorTimer!.Stop();
+                Cursor = null;
+            };
         }
-        catch (OperationCanceledException)
-        {
-            // 鼠标又动了：这一次延迟作废
-        }
+
+        _hideCursorTimer.Stop();
+        _hideCursorTimer.Start();
     }
 }

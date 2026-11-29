@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using ClassIsland.Core.Helpers;
+using LargeScreenClockRevived.Helpers;
 
 namespace LargeScreenClockRevived.Models;
 
@@ -38,8 +39,8 @@ public class PluginSettings : INotifyPropertyChanged
     private double _volumePositionPercent = 80;     // 音量条中心在主体区高度的 80% 处
     // 非时钟/音量组件的默认字号统一到同一档：课程信息与吵闹计数都是 24，
     // 与 ClockSurface 里 ComponentFontSize 资源保持一致（日期/天气/提醒也用它）。
-    private int _courseInfoFontSize = 24;
-    private int _countFontSize = 24;
+    private int _courseInfoFontSize = 20;
+    private int _countFontSize = 20;
     private int _themeMode;
     private int _appliedPaletteVariant = ClockTheme.VariantUnknown;
     private bool _backgroundEnabled = false;
@@ -81,9 +82,9 @@ public class PluginSettings : INotifyPropertyChanged
 
     public PluginSettings()
     {
-        _targetCourseNames.CollectionChanged += (_, _) => OnPropertyChanged(nameof(TargetCourseNames));
-        _targetCourseIds.CollectionChanged += (_, _) => OnPropertyChanged(nameof(TargetCourseIds));
-        _monitoredCameras.CollectionChanged += (_, _) => OnPropertyChanged(nameof(MonitoredCameras));
+        _targetCourseNames.CollectionChanged += OnStringCollectionChanged;
+        _targetCourseIds.CollectionChanged += OnStringCollectionChanged;
+        _monitoredCameras.CollectionChanged += OnStringCollectionChanged;
         _imageInstances.CollectionChanged += OnImageInstancesChanged;
     }
 
@@ -94,7 +95,7 @@ public class PluginSettings : INotifyPropertyChanged
     public ObservableCollection<string> TargetCourseNames
     {
         get => _targetCourseNames;
-        set { _targetCourseNames = value; OnPropertyChanged(); }
+        set => SetStringCollection(ref _targetCourseNames, value, nameof(TargetCourseNames));
     }
 
     /// <summary>
@@ -103,7 +104,7 @@ public class PluginSettings : INotifyPropertyChanged
     public ObservableCollection<string> TargetCourseIds
     {
         get => _targetCourseIds;
-        set { _targetCourseIds = value; OnPropertyChanged(); }
+        set => SetStringCollection(ref _targetCourseIds, value, nameof(TargetCourseIds));
     }
 
     /// <summary>
@@ -440,6 +441,12 @@ public class PluginSettings : INotifyPropertyChanged
     private string _themeAccentColor = "";
 
     /// <summary>
+    /// 大屏全局字体族（空 = 内置默认：微软雅黑 / 黑体 / sans-serif 回退）。
+    /// 只是「默认值」：组件页里给单个组件设过字体的，那个组件仍以自己的设置为准。
+    /// </summary>
+    private string _globalFontFamily = "";
+
+    /// <summary>
     /// 当前生效的强调色（HEX，空 = 用主题自带的那套）。跟随 CI 时由
     /// <c>Helpers.CiThemeReader</c> 在启动与主题切换时写入；关掉跟随后可由用户自己调。
     /// </summary>
@@ -447,6 +454,13 @@ public class PluginSettings : INotifyPropertyChanged
     {
         get => _themeAccentColor;
         set { _themeAccentColor = value ?? ""; OnPropertyChanged(); }
+    }
+
+    /// <summary>大屏全局字体族（空 = 内置默认）。组件自己的字体设置优先于它。</summary>
+    public string GlobalFontFamily
+    {
+        get => _globalFontFamily;
+        set { _globalFontFamily = value ?? ""; OnPropertyChanged(); }
     }
 
     /// <summary>
@@ -467,6 +481,115 @@ public class PluginSettings : INotifyPropertyChanged
         get => _backgroundDim;
         set { _backgroundDim = Math.Clamp(value, -100, 100); OnPropertyChanged(); }
     }
+
+    // ===== 1.4.3.0：四层背景（base / filter / anime / components）=====
+
+    private BackdropLayerSettings _baseLayer = new();
+    private BackdropLayerSettings _filterLayer = new() { Enabled = false };
+    private BackdropLayerSettings _animeLayer = new() { Enabled = false };
+
+    /// <summary>
+    /// base 层（I）：最下面那层，来源仍由 <see cref="BackgroundKind"/> 决定。
+    /// 这里只放亮度 / 透明度 / 大小 / 颜色附加 / 景深这几项（a~f 里除模糊外）。
+    /// </summary>
+    public BackdropLayerSettings BaseLayer
+    {
+        get => _baseLayer;
+        set
+        {
+            if (ReferenceEquals(_baseLayer, value)) return;
+            _baseLayer.PropertyChanged -= OnBackdropLayerPropertyChanged;
+            _baseLayer = value ?? new BackdropLayerSettings();
+            _baseLayer.PropertyChanged += OnBackdropLayerPropertyChanged;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>
+    /// filter 层（II）：滤镜处理层，同时支持纹理叠加。默认关。
+    /// 来源可以是图片（B）或颜色（A），另有独立的纹理图片叠在滤镜结果之上。
+    /// </summary>
+    public BackdropLayerSettings FilterLayer
+    {
+        get => _filterLayer;
+        set
+        {
+            if (ReferenceEquals(_filterLayer, value)) return;
+            _filterLayer.PropertyChanged -= OnBackdropLayerPropertyChanged;
+            _filterLayer = value ?? new BackdropLayerSettings();
+            _filterLayer.PropertyChanged += OnBackdropLayerPropertyChanged;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>
+    /// anime 层（III）：由程序控制（开屏截屏 / 启动动画的放大底图），设置页只露亮度、透明度、大小、
+    /// 颜色附加、模糊、景深。默认关，base 来源选 C（截屏）时由动画接管。
+    /// </summary>
+    public BackdropLayerSettings AnimeLayer
+    {
+        get => _animeLayer;
+        set
+        {
+            if (ReferenceEquals(_animeLayer, value)) return;
+            _animeLayer.PropertyChanged -= OnBackdropLayerPropertyChanged;
+            _animeLayer = value ?? new BackdropLayerSettings();
+            _animeLayer.PropertyChanged += OnBackdropLayerPropertyChanged;
+            OnPropertyChanged();
+        }
+    }
+
+    private int _backdropLayerMigrationVersion;
+
+    /// <summary>
+    /// 三层背景的迁移版本：0 = 还没把老的单层背景搬进 base 层。迁移完置 1。
+    /// </summary>
+    public int BackdropLayerMigrationVersion
+    {
+        get => _backdropLayerMigrationVersion;
+        set { _backdropLayerMigrationVersion = value; OnPropertyChanged(); }
+    }
+
+    private void OnBackdropLayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // 三层里任何一项变化都冒泡成一次「对应层变了」：渲染侧只听 PluginSettings 这一个源。
+        if (ReferenceEquals(sender, _baseLayer)) OnPropertyChanged(nameof(BaseLayer));
+        else if (ReferenceEquals(sender, _filterLayer)) OnPropertyChanged(nameof(FilterLayer));
+        else if (ReferenceEquals(sender, _animeLayer)) OnPropertyChanged(nameof(AnimeLayer));
+    }
+
+    /// <summary>
+    /// 补齐三层背景：老配置（只有一套背景字段）把那一套搬进 base 层，filter/anime 保持关闭。
+    /// 启动时调一次（见 <see cref="Plugin.Initialize"/>），设置页打开时也兜一次。
+    /// </summary>
+    public void EnsureBackdropLayers()
+    {
+        if (_baseLayer is null) _baseLayer = new BackdropLayerSettings();
+        if (_filterLayer is null) _filterLayer = new BackdropLayerSettings { Enabled = false };
+        if (_animeLayer is null) _animeLayer = new BackdropLayerSettings { Enabled = false };
+
+        if (BackdropLayerMigrationVersion < 1)
+        {
+            _baseLayer.SourceKind = Math.Clamp(BackgroundKind, 0, 4);
+            _baseLayer.Color = BackgroundColor;
+            _baseLayer.ImageFile = BackgroundImageFile;
+            _baseLayer.Brightness = BackgroundDim;
+            _baseLayer.BlurRadius = WallpaperBlurRadius;
+            _baseLayer.DepthZoom = CurrentScreenZoom * 100;
+            _baseLayer.Opacity = 100;
+            _baseLayer.Scale = 100;
+            BackdropLayerMigrationVersion = 1;
+        }
+
+        // 幂等订阅：反序列化出来的新对象也要挂上，旧对象先摘
+        _baseLayer.PropertyChanged -= OnBackdropLayerPropertyChanged;
+        _baseLayer.PropertyChanged += OnBackdropLayerPropertyChanged;
+        _filterLayer.PropertyChanged -= OnBackdropLayerPropertyChanged;
+        _filterLayer.PropertyChanged += OnBackdropLayerPropertyChanged;
+        _animeLayer.PropertyChanged -= OnBackdropLayerPropertyChanged;
+        _animeLayer.PropertyChanged += OnBackdropLayerPropertyChanged;
+    }
+
 
     /// <summary>
     /// 背景类型：0 = 提取当前壁纸，1 = 纯色背景，2 = 自定义图片，3 = 当前画面，4 = 网页（见 <see cref="BackgroundKind"/>）。
@@ -748,6 +871,45 @@ public class PluginSettings : INotifyPropertyChanged
         set { _countFontSize = value; OnPropertyChanged(); }
     }
 
+    // ===== 1.4.3.0：时钟冒号与日期样式（农历 / 文言）=====
+
+    private bool _showClockColon = true;
+
+    /// <summary>
+    /// 时钟冒号（「时:分」与「分:秒」之间那两个「:」）是否显示，默认显示。
+    /// 冒号现在并进「时」「分」两个组件里，跟着它们一起缩放、平移、套字体；
+    /// 关掉只影响这两处冒号，毫秒前的「.」与数字本身都不变。
+    /// </summary>
+    public bool ShowClockColon
+    {
+        get => _showClockColon;
+        set { _showClockColon = value; OnPropertyChanged(); }
+    }
+
+    private int _dateStyle;
+
+    /// <summary>
+    /// 日期样式：0 = 公历（默认），1 = 公历 + 农历，2 = 文言（只显示农历文言一行，如「甲辰年冬月廿三」）。
+    /// 只改右上角日期那一行的文字，时钟数字、下方副标题与其余组件都不受影响。
+    /// </summary>
+    public int DateStyle
+    {
+        get => _dateStyle;
+        set { _dateStyle = Math.Clamp(value, 0, 2); OnPropertyChanged(); }
+    }
+
+    private string _classicalDateTemplate = LunarDateText.DefaultTemplate;
+
+    /// <summary>
+    /// 文言日期模板：占位符 {干支} {年} {月} {日} {生肖} {农历} 会被替换成农历对应的文字。
+    /// 写进配置是为了便于扩展与手改；模板写坏（或者一个占位符都不剩）时自动回退默认模板。
+    /// </summary>
+    public string ClassicalDateTemplate
+    {
+        get => _classicalDateTemplate;
+        set { _classicalDateTemplate = value ?? ""; OnPropertyChanged(); }
+    }
+
     /// <summary>
     /// 时钟垂直位置：时钟中心落在主体区（去掉顶部提醒行与底部各行后剩下的那块）高度的百分之几。
     /// 0 = 最上，100 = 最下；实际按该块的实测高度做了钳制，滑块拉到两端也不会跑到屏幕外。
@@ -766,6 +928,20 @@ public class PluginSettings : INotifyPropertyChanged
     {
         get => _volumePositionPercent;
         set { _volumePositionPercent = Math.Clamp(value, 0, 100); OnPropertyChanged(); }
+    }
+
+    private double _volumeBarWidthPercent = 28;
+
+    /// <summary>
+    /// 音量条宽度（占屏幕宽度的百分比，10~100，默认 28）。
+    ///
+    /// 1.4.3.0：**彻底与时钟解耦** —— 以前是「时钟实测宽度 × 0.42」，时钟字号一变音量条就跟着变，
+    /// 两个本该独立的组件被绑在一起。现在只认这一个数，跟时钟没有任何关系。
+    /// </summary>
+    public double VolumeBarWidthPercent
+    {
+        get => _volumeBarWidthPercent;
+        set { _volumeBarWidthPercent = Math.Clamp(value, 10, 100); OnPropertyChanged(); }
     }
 
     /// <summary>
@@ -893,7 +1069,7 @@ public class PluginSettings : INotifyPropertyChanged
     public ObservableCollection<string> MonitoredCameras
     {
         get => _monitoredCameras;
-        set { _monitoredCameras = value; OnPropertyChanged(); }
+        set => SetStringCollection(ref _monitoredCameras, value, nameof(MonitoredCameras));
     }
 
     /// <summary>
@@ -960,6 +1136,66 @@ public class PluginSettings : INotifyPropertyChanged
         EnsureImageInstances();
     }
 
+
+    // ===== 1.4.3.0：预设系统 =====
+
+    private ObservableCollection<SettingsPreset> _presets = new();
+
+    /// <summary>
+    /// 保存下来的设置预设（整份设置快照）。存在 Settings.json 里一起走，
+    /// 不额外开文件：预设本来就不大，跟着设置走也省掉一套路径与迁移。
+    /// </summary>
+    public ObservableCollection<SettingsPreset> Presets
+    {
+        get => _presets;
+        set
+        {
+            _presets = value ?? new ObservableCollection<SettingsPreset>();
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>
+    /// 应用一个预设：把快照逐项拷贝回当前实例（反射，与 <see cref="ResetAllToDefaults"/> 同一套思路）。
+    ///
+    /// 跳过三类：预设列表本身、「拖动中」这类运行时状态、以及各迁移版本号
+    /// （迁移只该在升级时跑一次，不能因为切预设又被触发）。拷贝完补齐组件与背景层，
+    /// 所有既有绑定自然重算 —— 这就是「切换时热重载」。
+    /// </summary>
+    public void ApplyPreset(SettingsPreset? preset)
+    {
+        var snapshot = Services.PresetStore.Restore(preset?.Json);
+        if (snapshot is null) return;
+
+        foreach (var property in typeof(PluginSettings).GetProperties(
+                     System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+        {
+            if (!property.CanRead || !property.CanWrite) continue;
+            if (property.GetIndexParameters().Length > 0) continue;
+
+            switch (property.Name)
+            {
+                case nameof(Presets):
+                case nameof(AdjustingLayout):
+                case nameof(AppliedPaletteVariant):
+                case nameof(ComponentVisibilityMigrationVersion):
+                case nameof(BackgroundDimMigrationVersion):
+                case nameof(StickerMigrationVersion):
+                case nameof(ComponentDefaultsMigrationVersion):
+                case nameof(ClockSplitMigrationVersion):
+                case nameof(StickerFontMigrationVersion):
+                case nameof(BackdropLayerMigrationVersion):
+                    continue;
+            }
+
+            try { property.SetValue(this, property.GetValue(snapshot)); }
+            catch { /* 单项拷贝失败不影响整次应用 */ }
+        }
+
+        EnsureComponentLayouts();
+        EnsureBackdropLayers();
+    }
+
     /// <summary>
     /// 一键重置：把所有公开设置项恢复成出厂默认（组件开关/顺序/大小位置、颜色字号、音量阈值、
     /// 背景与运行设置全在内）。做法是拿一份全新的 <see cref="PluginSettings"/> 当模板逐项拷贝，
@@ -996,6 +1232,10 @@ public class PluginSettings : INotifyPropertyChanged
                 // 时钟拆分与贴纸字体清理同理：重置后不该在下次启动被重新套一遍。
                 case nameof(ClockSplitMigrationVersion):
                 case nameof(StickerFontMigrationVersion):
+                // 背景层迁移版本同一道理：归 0 会让下次启动拿旧单层字段覆盖 BaseLayer。
+                case nameof(BackdropLayerMigrationVersion):
+                // 预设是用户资产，重置设置不该把它们一起清掉（确认框也只说重置设置）。
+                case nameof(Presets):
                     continue;
             }
 
@@ -1233,6 +1473,33 @@ public class PluginSettings : INotifyPropertyChanged
     /// </summary>
     private void OnComponentLayoutPropertyChanged(object? sender, PropertyChangedEventArgs e)
         => OnPropertyChanged(nameof(ComponentLayouts));
+
+    /// <summary>
+    /// 字符串集合属性赋值：退订旧集合、订阅新集合、再发变更通知。
+    ///
+    /// 反序列化 / 一键重置 / 套用预设都会走 setter。只换字段不重订阅的话，
+    /// 之后设置页对这些集合的 Clear()/Add() 不会再冒泡成 PropertyChanged，
+    /// 依赖它的即时刷新（如摄像头占用提醒）会失效，旧集合上的订阅还会攥住整份设置。
+    /// </summary>
+    private void SetStringCollection(ref ObservableCollection<string> field,
+        ObservableCollection<string>? value, string propertyName)
+    {
+        var next = value ?? new ObservableCollection<string>();
+        if (ReferenceEquals(field, next)) return;
+
+        field.CollectionChanged -= OnStringCollectionChanged;
+        field = next;
+        field.CollectionChanged += OnStringCollectionChanged;
+        OnPropertyChanged(propertyName);
+    }
+
+    /// <summary>三个字符串集合共用同一个变更处理器：按发送者认出是谁，再发同名通知。</summary>
+    private void OnStringCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (ReferenceEquals(sender, _targetCourseNames)) OnPropertyChanged(nameof(TargetCourseNames));
+        else if (ReferenceEquals(sender, _targetCourseIds)) OnPropertyChanged(nameof(TargetCourseIds));
+        else if (ReferenceEquals(sender, _monitoredCameras)) OnPropertyChanged(nameof(MonitoredCameras));
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

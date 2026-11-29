@@ -293,11 +293,9 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             var settingsPath = Path.Combine(CiDataDir, "Settings.json");
             if (!File.Exists(settingsPath)) return;
 
-            // 三个读法各自解析同一个文件——统一丢给线程池，别占 UI 线程
-            var (weather, rainHours, rainReminder) = await Task.Run(() => (
-                CiWeatherReader.ReadLastWeather(settingsPath),
-                CiWeatherReader.ReadRainHours(settingsPath),
-                CiWeatherReader.ReadRainReminder(settingsPath)));
+            // 一次读盘、一次解析，同时拿到天气/降雨小时数/降雨提醒；
+            // 整个读取丢给线程池，别占 UI 线程（以前同一份文件读了三遍）。
+            var (weather, rainHours, rainReminder) = await Task.Run(() => CiWeatherReader.ReadAll(settingsPath));
 
             var (code, temp, alerts) = weather;
 

@@ -242,12 +242,25 @@ public sealed class StickerPanelViewModel : INotifyPropertyChanged
     {
         if (_settings is null) return;
 
+        // 复制与格式校验是慢 IO（几十 MB 的原图会卡住 UI）：后台复制、回 UI 线程写实例。
+        _ = SetImageAsync(instance, sourcePath);
+    }
+
+    private async Task SetImageAsync(ImageInstance instance, string sourcePath)
+    {
         try
         {
-            ComponentImageStore.ReplaceForInstance(sourcePath, instance, _settings);
+            var name = await Task.Run(() => ComponentImageStore.ImportForInstance(sourcePath));
+
+            var previous = instance.File;
+            instance.File = name;
             Hint = $"已导入：{Path.GetFileName(sourcePath)}";
             Persist();
             Refresh();
+
+            // 旧副本的删除也丢后台：它不影响新图显示，没必要让用户等一次磁盘删除。
+            if (_settings is { } settings)
+                _ = Task.Run(() => ComponentImageStore.CleanupReplacedFile(previous, instance, settings));
         }
         catch (Exception ex)
         {

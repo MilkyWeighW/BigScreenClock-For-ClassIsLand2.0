@@ -188,6 +188,14 @@ public static class WallpaperService
             try
             {
                 WallpaperCacheService.ReplaceCurrentScreenSnapshot(capture, preview);
+                // 让「快照已换新」对背景层可见。背景层只按 SnapshotToken 判断手里那张图能不能复用；
+                // 这里不更新的话，新截图写进缓存后仍会被判成「没变化」而跳过加载，
+                // 大屏就会一直显示上一次开屏的截图（这次截屏白做）。
+                lock (StateGate)
+                {
+                    _snapshotToken = WallpaperCacheService.Generation + "|current-screen";
+                }
+
                 RaiseSnapshotChanged();
             }
             catch
@@ -348,31 +356,32 @@ public static class WallpaperService
         var radius = Math.Clamp((int)Math.Round(radiusInPixels), 0, StackBlur.MaxRadius);
         var key = purpose + "|" + generation + "|" + slot + "|" + baseWidth + "|" + radius;
 
-        if (WallpaperCacheService.TryGetProcessed(key) is { } cached) return cached;
-
-        var source = WallpaperCacheService.CloneSnapshot(slot);
-        if (source is null) return null;
-
-        if (radius <= 0)
-            return WallpaperCacheService.StoreProcessed(key, source);
-
-        try
+        // 整段（缓存查询 → 克隆 → 模糊 → 存缓存）都放线程池：
+        // 以前缓存查询与 CloneSnapshot 在第一个 await 之前，等于在 UI 线程上复制一整张 4K 位图
+        // （约 33MB），缓存命中也照复制；拖半径/开屏时会直接卡一帧。
+        return await Task.Run(() =>
         {
-            var blurred = await Task.Run(() =>
+            if (WallpaperCacheService.TryGetProcessed(key) is { } cached) return cached;
+
+            var source = WallpaperCacheService.CloneSnapshot(slot);
+            if (source is null) return null;
+
+            if (radius <= 0)
+                return WallpaperCacheService.StoreProcessed(key, source);
+
+            try
             {
-                try { return ImageBlur.Blur(source, radius); }
-                catch { return null; }
-            }).ConfigureAwait(false);
-
-            source.Dispose();
-            if (blurred is null) return null;
-            return WallpaperCacheService.StoreProcessed(key, blurred);
-        }
-        catch
-        {
-            try { source.Dispose(); } catch { }
-            return null;
-        }
+                var blurred = ImageBlur.Blur(source, radius);
+                source.Dispose();
+                if (blurred is null) return null;
+                return WallpaperCacheService.StoreProcessed(key, blurred);
+            }
+            catch
+            {
+                try { source.Dispose(); } catch { }
+                return null;
+            }
+        }).ConfigureAwait(false);
     }
 
     // ===== 获取流程 =====

@@ -35,7 +35,7 @@ public sealed class WebBackgroundService
     private const int LingerMs = 12_000;
 
     /// <summary>跟着大屏窗口挪位置的轮询间隔。比逐帧便宜，拖动窗口时也够跟手。</summary>
-    private static readonly TimeSpan FollowInterval = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan FollowInterval = TimeSpan.FromMilliseconds(500);
 
     /// <summary>
     /// 当前挂着的服务实例（同一时刻只有一个大屏窗口）。设置页面板改完本地网页/地址后
@@ -190,6 +190,10 @@ public sealed class WebBackgroundService
         if (!EnsureWindow(settings))
             return;
 
+        // 兜底底色跟着设置走：窗口是复用的，只在建窗时设一次的话，
+        // 之后改「背景色」要等窗口被 12 秒的 linger 释放并重建才生效。
+        _webWindow?.SetFallbackColor(ParseColorOrDefault(settings.BackgroundColor));
+
         SyncBounds();
         ShowWindow();
         NavigateIfNeeded(settings);
@@ -316,14 +320,23 @@ public sealed class WebBackgroundService
             }
 
             var position = _clockWindow.Position;
-            if (_webWindow.Position != position)
-                _webWindow.Position = position;
-
             var width = Math.Max(1, _clockWindow.ClientSize.Width);
             var height = Math.Max(1, _clockWindow.ClientSize.Height);
-            if (Math.Abs(_webWindow.Width - width) > 0.5) _webWindow.Width = width;
-            if (Math.Abs(_webWindow.Height - height) > 0.5) _webWindow.Height = height;
 
+            var boundsChanged = _webWindow.Position != position
+                                || Math.Abs(_webWindow.Width - width) > 0.5
+                                || Math.Abs(_webWindow.Height - height) > 0.5;
+
+            if (!boundsChanged)
+            {
+                // 大屏全屏时位置与尺寸都是常量：没必要每 500ms 再摆一次宿主窗口与 Z 序。
+                // 后两步各自都是一次 Win32 SetWindowPos，会让合成器跟着重排。
+                return;
+            }
+
+            _webWindow.Position = position;
+            _webWindow.Width = width;
+            _webWindow.Height = height;
             _webWindow.UpdateHostBounds();
             BringBelowClockWindow();
         }
@@ -336,7 +349,7 @@ public sealed class WebBackgroundService
     private void OnClockWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         // 只有可见性/窗口状态变化值得立刻同步一次；位置与客户区尺寸在 Avalonia 里
-        // 不是 AvaloniaProperty（不会触发这里），由 250ms 的跟随定时器兜住。
+        // 不是 AvaloniaProperty（不会触发这里），由 500ms 的跟随定时器兜住。
         if (e.Property != Visual.IsVisibleProperty
             && e.Property != Visual.BoundsProperty
             && e.Property != Window.WindowStateProperty)

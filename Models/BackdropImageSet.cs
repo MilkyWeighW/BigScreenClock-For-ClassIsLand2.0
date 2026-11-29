@@ -74,7 +74,7 @@ public sealed class BackdropImageSet : IDisposable
             return set;
         }
 
-        // The gate bounds temporary buffers across independent BackdropLayer instances.
+        // The gate bounds temporary buffers across independent backdrop instances.
         BuildGate.Wait(cancellationToken);
         try
         {

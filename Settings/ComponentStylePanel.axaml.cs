@@ -280,8 +280,7 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
     /// 切到「自定义颜色」时的起点色：大屏当前的时钟字体色（它就是这个组件原本的前景色）。
     /// 设置页里改主题时它跟着变；读不到就退回白色。
     /// </summary>
-    private static Color DefaultAccentColor
-        => ParseColor(Plugin.Settings?.FontColor) ?? Colors.White;
+    private static Color DefaultAccentColor => Color.FromRgb(0xFF, 0x8F, 0xB8);
 
     private static Color? ParseColor(string? hex)
     {
@@ -290,15 +289,16 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// 「文字材质」下拉的档位名，与上游 <see cref="GlassMode"/> 的中文名一致：
-    /// 关闭 / 半透明 / 磨砂 / 真•◯◯玻璃。
+    /// 「文字材质」下拉的档位名（1.4.3.0 起材质 = 混合模式滤色，不再是玻璃垫层）：
+    /// 关闭 / 滤色（Screen）/ 正片叠底（Multiply）/ 滤色（高对比）。
+    /// 数值仍沿用 0~3，老配置里的玻璃档位直接映射成对应的滤色档。
     /// </summary>
     public IReadOnlyList<string> TextMaterialOptions { get; } = new[]
     {
-        GlassModeNames.Name(GlassMode.Off),
-        GlassModeNames.Name(GlassMode.Translucent),
-        GlassModeNames.Name(GlassMode.Frosted),
-        GlassModeNames.Name(GlassMode.Liquid),
+        "关闭",
+        "滤色（Screen）",
+        "正片叠底（Multiply）",
+        "滤色（高对比）",
     };
 
     /// <summary>文字材质下标（0 关闭 / 1 半透明 / 2 磨砂 / 3 真•◯◯玻璃）。</summary>
@@ -312,6 +312,22 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
             if (_layout.TextMaterial == clamped) return;
             _layout.TextMaterial = clamped;
             OnPropertyChanged(nameof(TextMaterialIndex));
+        }
+    }
+
+    /// <summary>
+    /// 材质 tint（HEX，空 = 主题色）。1.4.3.0 的滤色以它为准，不再有玻璃纹理可挑。
+    /// </summary>
+    public string MaterialTint
+    {
+        get => _layout?.MaterialTint ?? "";
+        set
+        {
+            if (_layout is null) return;
+            var next = value ?? "";
+            if (string.Equals(_layout.MaterialTint, next, StringComparison.Ordinal)) return;
+            _layout.MaterialTint = next;
+            OnPropertyChanged(nameof(MaterialTint));
         }
     }
 

@@ -106,7 +106,9 @@ public static class WallpaperCacheService
     {
         lock (CacheGate)
         {
-            DisposeSnapshotLocked();
+            // 只换「壁纸」这一路的槽位：CurrentScreen2/3 是「当前画面」档的截图，与壁纸获取无关。
+            // 整体清空会让用户切一次壁纸档、点一次「重新获取」，当前画面的底图就凭空消失。
+            DisposeSnapshotLocked(keepCurrentScreen: true);
             foreach (var pair in images)
             {
                 if (pair.Value is null) continue;
@@ -115,8 +117,10 @@ public static class WallpaperCacheService
 
             _generation++;
             ClearProcessedLocked();
-            DeleteDiskCacheLocked();
         }
+
+        // 删盘是慢 IO：放到锁外，别让 UI 线程的取图/克隆一起等后台删目录。
+        DeleteDiskCache();
     }
 
     /// <summary>
@@ -139,10 +143,10 @@ public static class WallpaperCacheService
             Snapshot[WallpaperPixelSlot.CurrentScreen2] = image;
             if (preview is not null) Snapshot[WallpaperPixelSlot.CurrentScreen3] = preview;
 
-            // 代数 +1：模糊成品按 (代数, 槽位, 半径) 缓存，换图后旧成品自然失效
+            // 代数 +1：模糊成品按 (代数, 槽位, 半径) 缓存，换图后旧成品自然失效。
+            // 这里刻意不清成品缓存、也不删磁盘：清空会连带丢掉壁纸档已经烘好、与本次截图无关的成品；
+            // 旧代数的条目已经不可能命中，交给 LRU 淘汰即可。删盘 IO 更不该出现在开屏路径上。
             _generation++;
-            ClearProcessedLocked();
-            DeleteDiskCacheLocked();
         }
     }
 
@@ -155,8 +159,9 @@ public static class WallpaperCacheService
             {
                 DisposeSnapshotLocked();
                 ClearProcessedLocked();
-                DeleteDiskCacheLocked();
             }
+
+            DeleteDiskCache();
         }
         catch
         {
@@ -295,13 +300,26 @@ public static class WallpaperCacheService
 
     // ===== 槽位/成品字典（全部要求调用方持有 CacheGate）=====
 
-    private static void DisposeSnapshotLocked()
+    private static void DisposeSnapshotLocked(bool keepCurrentScreen = false)
     {
-        foreach (var bitmap in Snapshot.Values)
+        // 先把要保留的「当前画面」槽位摘出来，再统一释放其余主副本。
+        var keep = new Dictionary<WallpaperPixelSlot, Bitmap>();
+        if (keepCurrentScreen)
         {
+            foreach (var slot in new[] { WallpaperPixelSlot.CurrentScreen2, WallpaperPixelSlot.CurrentScreen3 })
+            {
+                if (Snapshot.TryGetValue(slot, out var bitmap)) keep[slot] = bitmap;
+            }
+        }
+
+        foreach (var (slot, bitmap) in Snapshot)
+        {
+            if (keep.ContainsKey(slot)) continue;
             try { bitmap.Dispose(); } catch { }
         }
+
         Snapshot.Clear();
+        foreach (var (slot, bitmap) in keep) Snapshot[slot] = bitmap;
     }
 
     private static void ClearProcessedLocked()
@@ -314,7 +332,11 @@ public static class WallpaperCacheService
         WeakCache.Clear();
     }
 
-    private static void DeleteDiskCacheLocked()
+    /// <summary>
+    /// 删掉磁盘上旧版本遗留的 PNG。不要求持 <see cref="CacheGate"/>：
+    /// 调用方都在锁外调用它，避免几毫秒的目录枚举/删除拖住持锁的取图线程。
+    /// </summary>
+    private static void DeleteDiskCache()
     {
         try
         {

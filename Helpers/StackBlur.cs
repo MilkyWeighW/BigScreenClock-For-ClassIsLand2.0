@@ -1,3 +1,5 @@
+using System.Buffers;
+
 namespace LargeScreenClockRevived.Helpers;
 
 /// <summary>
@@ -35,36 +37,46 @@ public static unsafe class StackBlur
         if (radius < 1 || width < 2 || height < 2) return;
         if (pixels.Length < width * height) return;
 
-        fixed (uint* pix = pixels)
-            Blur(pix, width, height, radius);
-    }
-
-    private static void Blur(uint* pix, int width, int height, int radius)
-    {
-        var wm = width - 1;
-        var hm = height - 1;
         var wh = width * height;
-
-        // 正方形的权重和：div 个像素、三角形权重，总和正好是 divsum
         var div = radius + radius + 1;
         var divsum = (div + 1) >> 1;
         divsum *= divsum;
 
-        // 查表代替除法：dv[加权和] = 加权和 / divsum
-        var dv = new short[256 * divsum];
-        for (var i = 0; i < 256 * divsum; i++)
-            dv[i] = (short)(i / divsum);
+        // 缓冲区走 ArrayPool：4K 图一次模糊要 3×wh 的 short（约 50MB）加查表，
+        // 每次 new 都落在 LOH 上，连续换半径/开屏时 GC 压力很大。池化后复用同一批数组；
+        // 这些数组在算法里都是「先写满再读」，不需要清零。
+        var dv = ArrayPool<short>.Shared.Rent(256 * divsum);
+        var r = ArrayPool<short>.Shared.Rent(wh);
+        var g = ArrayPool<short>.Shared.Rent(wh);
+        var b = ArrayPool<short>.Shared.Rent(wh);
+        var stack = ArrayPool<int>.Shared.Rent(div * 3);
+        var vmin = ArrayPool<int>.Shared.Rent(Math.Max(width, height));
 
-        // 横竖两遍的中间结果（每通道 0~255）
-        var r = new short[wh];
-        var g = new short[wh];
-        var b = new short[wh];
+        try
+        {
+            // 查表代替除法：dv[加权和] = 加权和 / divsum
+            for (var i = 0; i < 256 * divsum; i++)
+                dv[i] = (short)(i / divsum);
 
-        // 环形队列：最多同时装着 div 个像素的三个通道
-        var stack = new int[div * 3];
+            fixed (uint* pix = pixels)
+                Blur(pix, width, height, radius, div, divsum, dv, r, g, b, stack, vmin);
+        }
+        finally
+        {
+            ArrayPool<short>.Shared.Return(dv);
+            ArrayPool<short>.Shared.Return(r);
+            ArrayPool<short>.Shared.Return(g);
+            ArrayPool<short>.Shared.Return(b);
+            ArrayPool<int>.Shared.Return(stack);
+            ArrayPool<int>.Shared.Return(vmin);
+        }
+    }
 
-        // 纵向那遍用到的行偏移查表（每列算一次）
-        var vmin = new int[Math.Max(width, height)];
+    private static void Blur(uint* pix, int width, int height, int radius,
+        int div, int divsum, short[] dv, short[] r, short[] g, short[] b, int[] stack, int[] vmin)
+    {
+        var wm = width - 1;
+        var hm = height - 1;
 
         var r1 = radius + 1;
         var yi = 0;   // 当前像素在线性缓冲里的下标

@@ -39,6 +39,71 @@ public partial class SettingsPage
         }
     }
 
+
+    // ===== 1.4.3.0：日期样式（农历 / 文言）与时钟冒号 =====
+
+    /// <summary>日期样式：0 公历（默认）/ 1 公历 + 农历 / 2 文言（只显示农历文言一行）。</summary>
+    public int DateStyleIndex
+    {
+        get => _settings.DateStyle;
+        set
+        {
+            if (_settings.DateStyle == value) return;
+            _settings.DateStyle = value;
+            OnPropertyChanged(nameof(DateStyleIndex));
+            OnPropertyChanged(nameof(IsClassicalDateStyle));
+        }
+    }
+
+    /// <summary>选中文言样式时模板输入框才出现。</summary>
+    public bool IsClassicalDateStyle => _settings.DateStyle == 2;
+
+    /// <summary>文言模板（占位符见 <see cref="LunarDateText"/>），空串由模型回退默认模板。</summary>
+    public string ClassicalDateTemplate
+    {
+        get => _settings.ClassicalDateTemplate;
+        set
+        {
+            if (string.Equals(_settings.ClassicalDateTemplate, value, StringComparison.Ordinal)) return;
+            _settings.ClassicalDateTemplate = value ?? "";
+            OnPropertyChanged(nameof(ClassicalDateTemplate));
+        }
+    }
+
+    /// <summary>模板输入框的水印：默认模板本身，给手改的人一个参照。</summary>
+    public string DefaultClassicalTemplate => LunarDateText.DefaultTemplate;
+
+    /// <summary>
+    /// 音量条宽度（占屏幕宽度的百分比）。1.4.3.0 起这是宽度的**唯一**来源：
+    /// 以前是「时钟实测宽度 × 0.42」，时钟字号一变它就跟着变，两个组件被绑死。
+    /// </summary>
+    public double VolumeBarWidthPercent
+    {
+        get => _settings.VolumeBarWidthPercent;
+        set
+        {
+            if (Math.Abs(_settings.VolumeBarWidthPercent - value) < 0.01) return;
+            _settings.VolumeBarWidthPercent = value;
+            OnPropertyChanged(nameof(VolumeBarWidthPercent));
+            OnPropertyChanged(nameof(VolumeBarWidthPercentText));
+        }
+    }
+
+    /// <summary>宽度滑块的读数。</summary>
+    public string VolumeBarWidthPercentText => $"{_settings.VolumeBarWidthPercent:0}%";
+
+    /// <summary>时钟冒号开关（「时:分」「分:秒」两处）。</summary>
+    public bool ShowClockColon
+    {
+        get => _settings.ShowClockColon;
+        set
+        {
+            if (_settings.ShowClockColon == value) return;
+            _settings.ShowClockColon = value;
+            OnPropertyChanged(nameof(ShowClockColon));
+        }
+    }
+
     /// <summary>背景开关打开后，外观里那项「主题」就不起作用了，置灰。</summary>
     public bool IsAppearanceThemeEnabled => !_settings.BackgroundEnabled;
 
@@ -289,6 +354,37 @@ public partial class SettingsPage
             if (_settings.FollowClassIslandAccent == value) return;
             _settings.FollowClassIslandAccent = value;
             NotifyThemeAccentChanged();
+            OnPropertyChanged(nameof(IsAccentEditable));
+        }
+    }
+
+    /// <summary>全局字体下拉里「不指定」的那一项（存盘时对应空字符串 = 内置默认字体）。</summary>
+    private const string GlobalFontDefaultLabel = "默认（跟随 ClassIsland）";
+
+    private static readonly string[] GlobalFontOptions =
+    {
+        GlobalFontDefaultLabel,
+        "Microsoft YaHei", "Microsoft YaHei UI", "SimHei", "SimSun", "KaiTi", "FangSong",
+        "DengXian", "Segoe UI", "Arial", "Times New Roman", "Consolas",
+    };
+
+    /// <summary>外观页「全局字体」的候选列表。</summary>
+    public IReadOnlyList<string> GlobalFontFamilyOptions => GlobalFontOptions;
+
+    /// <summary>外观页「全局字体」的选中项（默认 = 内置字体）。</summary>
+    public string GlobalFontFamilyOption
+    {
+        get => string.IsNullOrWhiteSpace(_settings.GlobalFontFamily)
+            ? GlobalFontDefaultLabel
+            : _settings.GlobalFontFamily;
+        set
+        {
+            var family = string.Equals(value, GlobalFontDefaultLabel, StringComparison.Ordinal)
+                ? ""
+                : (value ?? "");
+            if (string.Equals(_settings.GlobalFontFamily, family, StringComparison.Ordinal)) return;
+            _settings.GlobalFontFamily = family;
+            OnPropertyChanged(nameof(GlobalFontFamilyOption));
         }
     }
 
@@ -299,8 +395,28 @@ public partial class SettingsPage
         ? DefaultAccent
         : DisplayColor(_settings.ThemeAccentColor);
 
-    /// <summary>主题色预览色块。不直接绑 ColorPicker：强调色是只读展示，写回由 platform 的读取逻辑负责。</summary>
+    /// <summary>主题色预览色块。</summary>
     public IBrush ThemeAccentBrush => new SolidColorBrush(AccentColorValue);
+
+    /// <summary>
+    /// 自定义主题色（1.5.0）：关掉「跟随 ClassIsland」后可自由设定。
+    /// 写入后立刻重刷所有依赖主题色的画刷（进度条 / 音量条 / 档位文字 / 计数）。
+    /// </summary>
+    public Color ThemeAccentColorValue
+    {
+        get => AccentColorValue;
+        set
+        {
+            var hex = value.ToString();
+            if (string.Equals(_settings.ThemeAccentColor, hex, StringComparison.OrdinalIgnoreCase)) return;
+            _settings.ThemeAccentColor = hex;
+            NotifyThemeAccentChanged();
+            _clockViewModel?.RefreshForPreview();
+        }
+    }
+
+    /// <summary>跟随 ClassIsland 时主题色不可手改（避免被下一次读取覆盖）。</summary>
+    public bool IsAccentEditable => !_settings.FollowClassIslandAccent;
 
     /// <summary>当前生效的强调色文本；还没取到值时说明「自动 / 默认」，别让用户对着空色块猜。</summary>
     public string ThemeAccentText
@@ -328,6 +444,8 @@ public partial class SettingsPage
         OnPropertyChanged(nameof(ThemeAccentBrush));
         OnPropertyChanged(nameof(ThemeAccentText));
         OnPropertyChanged(nameof(ThemeAccentHint));
+        OnPropertyChanged(nameof(ThemeAccentColorValue));
+        OnPropertyChanged(nameof(IsAccentEditable));
     }
 
     // ===== 外观颜色（HSV 颜色选择器，Avalonia.Controls.ColorPicker 双向绑定） =====

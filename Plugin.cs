@@ -19,8 +19,13 @@ public class Plugin : PluginBase
     public static IServiceProvider? ServiceProvider { get; set; }
     public static string? ConfigFolder { get; private set; }
 
+    // 1.4.3.0：保存防抖与渲染防抖统一成 1 秒（连续改设置只落最后一次盘）。
     private static readonly System.Timers.Timer SettingsSaveDebouncer =
-        new(400) { AutoReset = false };
+        new(1000) { AutoReset = false };
+
+    /// <summary>静态事件是否已经挂过（见 Initialize：插件重新启用时不能重复订阅）。</summary>
+    private static bool _saveDebouncerHooked;
+    private static bool _processExitHooked;
 
     /// <summary>
     /// 主动保存设置到文件。
@@ -71,6 +76,9 @@ public class Plugin : PluginBase
         // 组件布局按清单补齐：老配置里没有「组件」这一节，升级上来后设置页与组件壳都能直接读到默认值
         Settings.EnsureComponentLayouts();
 
+        // 四层背景（1.4.3.0）：老的单层背景搬进 base 层，filter / anime 默认关
+        Settings.EnsureBackdropLayers();
+
         // 时钟拆成时/分/秒/毫秒：旧 clock 布局复制给四个子组件（只搬一次）
         Settings.MigrateClockSplit();
 
@@ -102,20 +110,38 @@ public class Plugin : PluginBase
         if (File.Exists(settingsPath))
             ClockThemeApplier.MigrateLegacySettings(Settings);
 
-        // 设置保存防抖：拖滑条/连续修改不会狂写盘，停顿 400ms 后统一保存
-        SettingsSaveDebouncer.Elapsed += (_, _) =>
+        // 旧版本把预设列表也写进了每个预设的快照（自包含递归，体积指数膨胀）：
+        // 启动时就地剥掉内嵌的 presets，把已经变得巨大的 Settings.json 收回来。
+        if (Settings is { } loadedSettings)
         {
-            try { SaveSettings(); } catch { }
-        };
+            try { PresetStore.TrimInflatedPresets(loadedSettings); } catch { }
+        }
+
+        // 设置保存防抖：拖滑条/连续修改不会狂写盘，停顿 400ms 后统一保存。
+        // 静态事件只能挂一次：插件被禁用后重新启用会再走一遍 Initialize，
+        // 不守卫的话每次保存会被触发多次，旧 Settings 也会被静态 Timer 一直攥着。
+        if (!_saveDebouncerHooked)
+        {
+            _saveDebouncerHooked = true;
+            SettingsSaveDebouncer.Elapsed += (_, _) =>
+            {
+                try { SaveSettings(); } catch { }
+            };
+        }
+
         Settings.PropertyChanged += (_, _) =>
         {
             SettingsSaveDebouncer.Stop();
             SettingsSaveDebouncer.Start();
         };
 
-        // 进程退出前再同步刷一次：最后一次改动落在 400ms 防抖窗口里时，
-        // 异步保存可能还没轮到它，进程就没了。ProcessExit 不依赖宿主 API，最省事也最可靠。
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => FlushSettingsNow();
+        // 进程退出前再同步刷一次：最后一次改动落在防抖窗口里时，异步保存可能还没轮到它，
+        // 进程就没了。ProcessExit 不依赖宿主 API，最省事也最可靠；同样只挂一次。
+        if (!_processExitHooked)
+        {
+            _processExitHooked = true;
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => FlushSettingsNow();
+        }
 
         services.AddSingleton(Settings);
 

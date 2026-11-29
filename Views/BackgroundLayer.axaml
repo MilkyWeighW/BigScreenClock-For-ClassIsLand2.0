@@ -1,4 +1,4 @@
-﻿<UserControl xmlns="https://github.com/avaloniaui"
+<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="LargeScreenClockRevived.Views.BackgroundLayer"
              IsHitTestVisible="False">
@@ -10,21 +10,51 @@
          1.4.10 修订：第 3 档改成静态的「当前画面」（截屏 → 模糊位图），原先的丙烯材质层
          ExperimentalAcrylicBorder 与「实时/静态」分流整套删除，XAML 里不再有任何材质或透明层。 -->
     <Border x:Name="ClipBorder" ClipToBounds="True" CornerRadius="0">
+        <!-- 1.4.3.0 四层堆叠：I base → II filter → III anime → IV components（IV 是外面的内容层，不在本控件里）。
+             绘制顺序 = 子元素顺序（先画的在下面），所以这里从 base 往上写。 -->
         <Grid>
-            <!-- 纯色背景类型用（其它类型时透明、不显示） -->
-            <Border x:Name="SolidFill" Opacity="0"/>
+            <!-- ===== I base：最下面一层。来源仍由 BackgroundKind 决定 ===== -->
+            <Panel x:Name="BaseGroup" Opacity="1">
+                <!-- 纯色背景类型用（其它类型时透明、不显示） -->
+                <Border x:Name="SolidFill" Opacity="0"/>
 
-            <!-- 旧画面：开屏时是「当前屏幕截图」，运行中换背景时是上一张背景 -->
-            <Image x:Name="PriorImage" Stretch="UniformToFill" Opacity="0"/>
+                <!-- 目标画面：壁纸 / 自定义图片 / 当前画面的固定位图。景深放大用代码里创建的
+                     ScaleTransform 做（XAML 里 RenderTransform 内的命名元素不生成字段，故不在 XAML 里挂）。 -->
+                <Image x:Name="TargetImage" Stretch="UniformToFill" Opacity="0"
+                       RenderTransformOrigin="0.5,0.5"/>
 
-            <!-- 开屏压暗：只盖在旧画面（截图）上，先透明再淡入到压暗值，
+                <!-- a 亮度：负压暗 / 正提亮，用一层黑白薄膜等效 -->
+                <Border x:Name="BaseBrightness" Opacity="0"/>
+                <!-- d 颜色附加（混合程度由 TintStrength 给） -->
+                <Border x:Name="BaseTint" Opacity="0"/>
+            </Panel>
+
+            <!-- ===== II filter：滤镜处理层 + 纹理叠加。默认关 ===== -->
+            <Panel x:Name="FilterGroup" IsVisible="False" Opacity="0">
+                <!-- 来源 A：一层颜色 -->
+                <Border x:Name="FilterColor" Opacity="0"/>
+                <!-- 来源 B：一张图片 -->
+                <Image x:Name="FilterImage" Stretch="UniformToFill" Opacity="0"
+                       RenderTransformOrigin="0.5,0.5"/>
+                <!-- 纹理叠加（来源 B）：叠在滤镜结果之上 -->
+                <Image x:Name="FilterTexture" Stretch="UniformToFill" Opacity="0"/>
+                <Border x:Name="FilterBrightness" Opacity="0"/>
+                <Border x:Name="FilterTint" Opacity="0"/>
+            </Panel>
+
+            <!-- ===== III anime：由程序控制（开屏截屏 / 运行中换背景的旧画面） =====
+                 这里只套用户给的 a/b/c/d：亮度和颜色附加是薄膜，大小挂在 PriorImage 的 RenderTransform 上。
+                 它永远在组件（IV）之下，所以不会挡住组件。 -->
+            <Panel x:Name="AnimeGroup" Opacity="1">
+                <Image x:Name="PriorImage" Stretch="UniformToFill" Opacity="0"
+                       RenderTransformOrigin="0.5,0.5"/>
+                <Border x:Name="AnimeBrightness" Opacity="0"/>
+                <Border x:Name="AnimeTint" Opacity="0"/>
+            </Panel>
+
+            <!-- 开屏压暗：只盖在截图（anime）上，先透明再淡入到压暗值，
                  让「压暗」本身也有过渡，而不是第一帧直接黑一下。目标画面淡入时不参与。 -->
             <Border x:Name="IntroVeil" Background="#000000" Opacity="0"/>
-
-            <!-- 目标画面：壁纸 / 自定义图片 / 当前画面的固定位图。壁纸与当前画面的景深放大用代码里创建的
-                 ScaleTransform 做（XAML 里 RenderTransform 内的命名元素不生成字段，故不在 XAML 里挂）。 -->
-            <Image x:Name="TargetImage" Stretch="UniformToFill" Opacity="0"
-                   RenderTransformOrigin="0.5,0.5"/>
 
             <!-- 明暗遮罩：BackgroundDim（或当前画面的 CurrentScreenDim）负值压暗、正值提亮 -->
             <Border x:Name="Veil"/>

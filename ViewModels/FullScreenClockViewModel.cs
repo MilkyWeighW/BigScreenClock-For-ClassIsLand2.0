@@ -66,10 +66,11 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     private static readonly IBrush CountNoisyLightBrush = new SolidColorBrush(Color.Parse(SemanticColors.CountNoisyHex(true)));
 
     /// <summary>当前主题下「一般」计数色。</summary>
-    private IBrush CountNormal => Chrome.IsLight ? CountNormalLightBrush : CountNormalBrush;
+    // 1.5.0：计数文字（一般 / 吵闹）统一用主题色，只靠亮度区分强弱；不再用琥珀 / 红。
+    private IBrush CountNormal => VolumeAccentBrushForStage(2);
 
     /// <summary>当前主题下「吵闹」计数色。</summary>
-    private IBrush CountNoisy => Chrome.IsLight ? CountNoisyLightBrush : CountNoisyBrush;
+    private IBrush CountNoisy => VolumeAccentBrushForStage(5);
 
     /// <summary>给设置页预览的「一般」示意文字用，跟真实计数同一份语义色。</summary>
     public IBrush CountNormalForeground => CountNormal;
@@ -172,6 +173,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         _decibelService.PropertyChanged += OnDecibelPropertyChanged;
         _decibelService.NoiseEventRaised += OnNoiseEventRaised;
         _settings.PropertyChanged += OnSettingsPropertyChanged;
+        HitokotoService.Fetched += OnHitokotoFetched;
         HookClockTicker();   // 毫秒组件的 33ms ticker：只在窗口可见且它启用时跑，见 Clock.cs
 
         for (var i = 0; i < SlotNames.Length; i++)
@@ -248,6 +250,12 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             // 「显示精确打铃时间」子项：即时把末尾那段加减回去/去掉
             UpdateCourseInfo(NowVirtual);
         }
+        else if (args.PropertyName is nameof(PluginSettings.DateStyle)
+                 or nameof(PluginSettings.ClassicalDateTemplate))
+        {
+            // 日期样式 / 文言模板改了：立刻按新样式重出一行，不用等下一次整秒刷新
+            CurrentDate = BuildDateText(CiTimeService.Now);
+        }
         else if (args.PropertyName is nameof(PluginSettings.BackgroundEnabled)
                  or nameof(PluginSettings.BackgroundThemeMode))
         {
@@ -272,9 +280,13 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         }
         else if (args.PropertyName is nameof(PluginSettings.ThemeAccentColor))
         {
-            // 强调色（CI 同步或设置页手改）变了：进度条色可能换人，丢掉画刷缓存重新算
+            // 强调色（CI 同步或设置页手改）变了：进度条色可能换人，丢掉画刷缓存重新算。
+            // 1.5.0：档位文字与计数也走主题色，必须一起重新求值。
             _progressFillBrush = null;
             OnPropertyChanged(nameof(ProgressFillBrush));
+            OnPropertyChanged(nameof(NoiseLevelTextBrush));
+            OnPropertyChanged(nameof(CountNormalForeground));
+            OnPropertyChanged(nameof(CountNoisyForeground));
         }
         else if (args.PropertyName is nameof(PluginSettings.ThemeMode))
         {
@@ -299,6 +311,23 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             UpdateClockParts(value);
         }
     }
+
+
+    private string _quoteText = "—";
+
+    /// <summary>
+    /// 一言组件的正文（1.4.3.0）。显示期间启动时请求一次、之后每 10 分钟刷新；
+    /// 失败保留上一次成功的内容，第一次就失败时保持占位「—」，不留空白。
+    /// </summary>
+    public string QuoteText
+    {
+        get => _quoteText;
+        private set => SetProperty(ref _quoteText, value);
+    }
+
+    /// <summary>网络线程取到新句子：切回 UI 线程再改绑定（隐藏期间的结果按代数丢弃）。</summary>
+    private void OnHitokotoFetched(object? sender, string text)
+        => Dispatcher.UIThread.Post(() => QuoteText = text, DispatcherPriority.Background);
 
     public string CurrentDate
     {
@@ -445,8 +474,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(NoiseLevelTextBrush));
     }
 
-    private static bool IsCountNormal(IBrush b) => ReferenceEquals(b, CountNormalBrush) || ReferenceEquals(b, CountNormalLightBrush);
-    private static bool IsCountNoisy(IBrush b) => ReferenceEquals(b, CountNoisyBrush) || ReferenceEquals(b, CountNoisyLightBrush);
 
     /// <summary>
     /// 应用主题：生效主题变了就把 5 个颜色写成该主题的默认值（见 <see cref="ClockThemeApplier"/>），

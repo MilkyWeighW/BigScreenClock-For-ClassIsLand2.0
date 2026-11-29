@@ -63,6 +63,7 @@ public sealed class ComponentLayout : INotifyPropertyChanged
     private int _fontWeight;
     private int _textMaterial;
     private string _accentColor = "";
+    private string _materialTint = "";
 
     /// <summary>
     /// 横向拉伸（长宽比的一半）：1 = 原始宽度，0.1~3。与 <see cref="Scale"/> 相乘，
@@ -123,6 +124,22 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         get => _textMaterial;
         set => Set(ref _textMaterial, Math.Clamp(value, MinTextMaterial, MaxTextMaterial));
     }
+
+    /// <summary>
+    /// 文字材质（滤色）的 tint（"#RRGGBB" / "#AARRGGBB"，空 = 主题色）。
+    ///
+    /// 1.4.3.0 起材质不再是「垫一块玻璃」，而是把文字前景按 <see cref="TextMaterial"/> 的档位
+    /// （2 = Multiply，其余 = Screen）与 tint 做一次颜色混合，见 ComponentHost.ApplyTextTint。
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public string MaterialTint
+    {
+        get => _materialTint;
+        set => Set(ref _materialTint, value ?? "");
+    }
+
+    // 混合模式由 TextMaterial 的档位表达（2 = Multiply，其余 = Screen），
+    // 原来单独的 MaterialBlend 字段从没进过设置页，1.4.3 清掉。
 
     /// <summary>
     /// 组件内文字与图标的自定义前景色（"#RRGGBB" / "#AARRGGBB"，空 = 跟随主题色）。
@@ -210,6 +227,7 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         FontSize <= 0 &&
         FontWeight == 0 &&
         TextMaterial == 0 &&
+        string.IsNullOrEmpty(MaterialTint) &&
         string.IsNullOrEmpty(AccentColor);
 
     /// <summary>
@@ -228,6 +246,7 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         FontSize = 0;
         FontWeight = 0;
         TextMaterial = 0;
+        MaterialTint = "";
         AccentColor = "";
     }
 
@@ -287,6 +306,9 @@ public static class ComponentCatalog
         new("counter", "吵闹计数", "左下角的吵闹次数与「正在记录」提示。", "\uE3E0"),
         new("course", "课程信息", "底部居中的当前课程与打铃时间。", "\uE215"),
         new("progress", "课程进度条", "屏幕最底部的整宽进度带。", "\uE5DF"),
+        // 1.4.3.0：一言（v1.hitokoto.cn）。独立组件，默认开；位置由组件页的大小/位移调，
+        // 默认落在主体区底部居中，不和音量条抢那一条竖线。
+        new("quote", "一言", "底部居中的一句一言，打开大屏时取一次、每 10 分钟刷新。", "\uE8BD"),
         // 「自定义图片」不再作为静态组件存在：1.4.0.0 起统一由贴纸实例（image:<id>）承载，
         // 每个实例一张图、一份布局。旧配置的单图字段会在启动时迁移进第一个实例。
         new("earthquake", "地震警报", "地震预警插件报警时整屏正中的提示块。", "\uE7C5"),

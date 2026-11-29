@@ -79,6 +79,55 @@ public static class BackgroundImageStore
         RemoveExisting(exceptName: name);
     }
 
+
+    /// <summary>
+    /// 把外部图片复制进配置目录，返回新文件名（**不写进设置**）。
+    /// 背景层的滤镜图与纹理各自把返回值存到自己那一层，互不覆盖；
+    /// 只清理同前缀的旧副本，不会动「background-*」那张背景图。
+    /// </summary>
+    public static string Import(string sourcePath, string prefix)
+    {
+        var folder = Plugin.ConfigFolder;
+        if (string.IsNullOrWhiteSpace(folder)) throw new InvalidOperationException("插件配置目录不可用");
+
+        Directory.CreateDirectory(folder);
+
+        if (ImageHeader.ReadSize(sourcePath) is null)
+        {
+            throw new InvalidOperationException(
+                "不支持的图片格式：只支持 PNG / JPEG / BMP / GIF / WebP。请换一张这些格式的图片（改了扩展名也不行）。");
+        }
+
+        var name = prefix + "-" + DateTime.Now.ToString("yyyyMMddHHmmssfff")
+                   + Path.GetExtension(sourcePath).ToLowerInvariant();
+        var target = Path.Combine(folder, name);
+        var temp = target + ".tmp";
+
+        try
+        {
+            File.Copy(sourcePath, temp, overwrite: true);
+            if (File.Exists(target)) File.Delete(target);
+            File.Move(temp, target);
+        }
+        catch
+        {
+            try { if (File.Exists(temp)) File.Delete(temp); } catch { /* 留给下次清理 */ }
+            throw;
+        }
+
+        try
+        {
+            foreach (var old in Directory.EnumerateFiles(folder, prefix + "-*"))
+            {
+                if (string.Equals(Path.GetFileName(old), name, StringComparison.OrdinalIgnoreCase)) continue;
+                try { File.Delete(old); } catch { /* 删不掉就让它在 */ }
+            }
+        }
+        catch { /* 清理失败不影响这次导入 */ }
+
+        return name;
+    }
+
     /// <summary>清掉副本并清空设置（回到纯色底）。</summary>
     public static void Clear(PluginSettings settings)
     {
@@ -102,7 +151,15 @@ public static class BackgroundImageStore
     /// </summary>
     public static double? ReadLuminance(string? path)
     {
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+        if (string.IsNullOrWhiteSpace(path)) return null;
+
+        // 先按路径命中缓存：命中时连 File.Exists / GetLastWriteTimeUtc 都不做。
+        // 拖「背景明暗」滑块时每格都会走到这里，两次磁盘元数据访问在慢盘上足以让手感发涩。
+        // 换图总是换成新文件名（Replace 会复制成新路径），所以路径不变就认为内容不变。
+        lock (ToneGate)
+            if (path == _tonePath) return _toneValue;
+
+        if (!File.Exists(path)) return null;
 
         var stamp = File.GetLastWriteTimeUtc(path);
         lock (ToneGate)

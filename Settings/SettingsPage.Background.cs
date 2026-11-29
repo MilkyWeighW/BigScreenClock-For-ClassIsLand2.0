@@ -20,6 +20,126 @@ public partial class SettingsPage
     // ===== 背景类型 =====
 
     /// <summary>背景类型：0 提取当前壁纸 / 1 纯色背景 / 2 自定义图片 / 3 当前画面 / 4 网页背景。</summary>
+
+    // ===== 1.4.3.0：四层背景里的三层（设置页直接绑这三份模型，它们自己会发 PropertyChanged）=====
+
+    /// <summary>I base 层：最下面那层（来源仍由背景组决定，这里只调亮度/大小/颜色附加）。</summary>
+    public BackdropLayerSettings BaseLayer => _settings.BaseLayer;
+
+    /// <summary>II filter 层：滤镜处理层 + 纹理叠加。</summary>
+    public BackdropLayerSettings FilterLayer => _settings.FilterLayer;
+
+    /// <summary>III anime 层：由程序控制（开屏截屏），只调样式。</summary>
+    public BackdropLayerSettings AnimeLayer => _settings.AnimeLayer;
+
+
+    // ===== 1.4.3.0：三层背景的统一编辑 =====
+    // 设置页只有一个「图层」下拉 + 一组普通设置项，选哪层就改哪层；
+    // 不再把 I / II / III 摊成三个折叠组（那正是上一版看起来乱的原因）。
+
+    private int _selectedLayerIndex;
+
+    /// <summary>当前编辑的图层：0 = 基础层（I），1 = 滤镜层（II），2 = 动漫层（III）。</summary>
+    public int SelectedLayerIndex
+    {
+        get => _selectedLayerIndex;
+        set
+        {
+            var clamped = Math.Clamp(value, 0, 2);
+            if (_selectedLayerIndex == clamped) return;
+            _selectedLayerIndex = clamped;
+            // 换一层等于整组控件换数据源：通知 SelectedLayer，所有 SelectedLayer.* 绑定重新求值
+            OnPropertyChanged(nameof(SelectedLayerIndex));
+            OnPropertyChanged(nameof(SelectedLayer));
+            OnPropertyChanged(nameof(IsBaseLayerSelected));
+            OnPropertyChanged(nameof(IsFilterLayerSelected));
+        }
+    }
+
+    /// <summary>当前选中的那一层（通用控件都绑它）。</summary>
+    public BackdropLayerSettings SelectedLayer => _selectedLayerIndex switch
+    {
+        1 => _settings.FilterLayer,
+        2 => _settings.AnimeLayer,
+        _ => _settings.BaseLayer,
+    };
+
+    /// <summary>景深比例只对基础层有意义（它喂给开屏放大）。</summary>
+    public bool IsBaseLayerSelected => _selectedLayerIndex == 0;
+
+    /// <summary>滤镜层专属项（启用 / 来源 / 图片 / 纹理）只在选中它时出现。</summary>
+    public bool IsFilterLayerSelected => _selectedLayerIndex == 1;
+
+    /// <summary>滤镜图片的显示名（没选就写「未选择」）。</summary>
+    public string FilterImageSummary => string.IsNullOrWhiteSpace(_settings.FilterLayer.ImageFile)
+        ? "未选择"
+        : _settings.FilterLayer.ImageFile;
+
+    /// <summary>纹理的显示名。</summary>
+    public string FilterTextureSummary => string.IsNullOrWhiteSpace(_settings.FilterLayer.TextureFile)
+        ? "未选择"
+        : _settings.FilterLayer.TextureFile;
+
+    private async void PickFilterImage_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await PickFilterFileAsync(texture: false);
+
+    private async void PickFilterTexture_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await PickFilterFileAsync(texture: true);
+
+    private async System.Threading.Tasks.Task PickFilterFileAsync(bool texture)
+    {
+        try
+        {
+            if (TopLevel.GetTopLevel(this) is not { } top) return;
+
+            var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = texture ? "选择叠加纹理" : "选择滤镜图片",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("图片")
+                    {
+                        Patterns = ["*.jpg", "*.jpeg", "*.png", "*.bmp", "*.webp", "*.gif"],
+                    },
+                ],
+            });
+
+            if (files.Count == 0) return;
+            var source = files[0].TryGetLocalPath();
+            if (string.IsNullOrWhiteSpace(source) || !File.Exists(source)) return;
+
+            // 复制/校验是慢 IO：后台做，回来后在本线程（UI）写设置。
+            var prefix = texture ? "texture" : "filter";
+            var name = await Task.Run(() => BackgroundImageStore.Import(source, prefix));
+
+            if (texture) _settings.FilterLayer.TextureFile = name;
+            else _settings.FilterLayer.ImageFile = name;
+
+            OnPropertyChanged(nameof(FilterImageSummary));
+            OnPropertyChanged(nameof(FilterTextureSummary));
+        }
+        catch (Exception ex)
+        {
+            // 导入失败只改一下摘要文字，不弹窗打断设置流程
+            OnPropertyChanged(nameof(FilterImageSummary));
+            OnPropertyChanged(nameof(FilterTextureSummary));
+            System.Diagnostics.Debug.WriteLine("滤镜图片导入失败: " + ex.Message);
+        }
+    }
+
+    private void ClearFilterImage_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        _settings.FilterLayer.ImageFile = "";
+        OnPropertyChanged(nameof(FilterImageSummary));
+    }
+
+    private void ClearFilterTexture_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        _settings.FilterLayer.TextureFile = "";
+        OnPropertyChanged(nameof(FilterTextureSummary));
+    }
+
     public int BackgroundKindIndex
     {
         get => _settings.BackgroundKind;
@@ -201,7 +321,10 @@ public partial class SettingsPage
             var source = files[0].TryGetLocalPath();
             if (string.IsNullOrWhiteSpace(source) || !File.Exists(source)) return;
 
-            BackgroundImageStore.Replace(source, _settings);
+            // 复制/校验/清理旧图是慢 IO（一张图可能几十 MB）：丢给线程池。
+            // 属性写入必须回 UI 线程（绑定通知在非 UI 线程触发会踩到布局）。
+            var imported = await Task.Run(() => BackgroundImageStore.Import(source, "background"));
+            _settings.BackgroundImageFile = imported;
             BackgroundImageHint = $"已导入背景图：{Path.GetFileName(source)}";
             NotifyBackgroundChanged();
         }

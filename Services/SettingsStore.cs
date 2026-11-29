@@ -143,6 +143,7 @@ public static class SettingsStore
 
         try
         {
+            var failedRounds = 0;
             while (true)
             {
                 await Task.Delay(CoalesceDelayMs).ConfigureAwait(false);
@@ -160,8 +161,10 @@ public static class SettingsStore
                 if (targetPath is null || targetSettings is null) return;
 
                 // 序列化跑在线程池上，而设置对象是可变的：UI 线程正好增删集合时会抛
-                // "Collection was modified"。这类失败只是一次竞态，重试两次即可；
-                // 磁盘真满/文件被占时才放弃（下次变更还会再触发一次保存）。
+                // "Collection was modified"。这类失败只是一次竞态，不能把这一版改动直接丢掉
+                // （以前重试两次失败就 break，等于静默丢数据）。现在失败后重新取最新快照再写；
+                // 连续失败多轮（磁盘满/文件被长期占用）才放弃，避免无限重试。
+                var retryLater = false;
                 for (var attempt = 0; ; attempt++)
                 {
                     try
@@ -173,12 +176,25 @@ public static class SettingsStore
                     {
                         if (attempt >= 2)
                         {
-                            Debug.WriteLine($"[SettingsStore] 保存设置失败（已重试）：{ex.Message}");
+                            Debug.WriteLine($"[SettingsStore] 保存设置失败（本轮已重试）：{ex.Message}");
+                            retryLater = true;
                             break;
                         }
 
                         await Task.Delay(CoalesceDelayMs).ConfigureAwait(false);
                     }
+                }
+
+                if (retryLater)
+                {
+                    if (++failedRounds >= 5)
+                    {
+                        Debug.WriteLine("[SettingsStore] 连续多轮保存失败，放弃本次写盘（下次设置变更会再触发）");
+                        return;
+                    }
+
+                    await Task.Delay(200).ConfigureAwait(false);
+                    continue;
                 }
 
                 lock (StateGate)
@@ -200,8 +216,19 @@ public static class SettingsStore
     /// </summary>
     public static bool SaveNow(string path, PluginSettings settings)
     {
+        // 与异步保存共用同一把门：退出时 SaveNow 与在飞的 SaveAsync 撞在同一份 .tmp 上，
+        // 会互相 File.Replace / 抛 IOException，最后一次修改就丢了。
+        // 等不到锁（后台正在写）就等它写完再写，2 秒等不到才放弃——退出路径不能无限拖住。
+        var acquired = false;
         try
         {
+            acquired = SaveGate.Wait(TimeSpan.FromSeconds(2));
+            if (!acquired)
+            {
+                Debug.WriteLine("[SettingsStore] 同步保存等待写盘锁超时，跳过本次退出前刷盘");
+                return false;
+            }
+
             WriteNow(path, settings);
             return true;
         }
@@ -209,6 +236,10 @@ public static class SettingsStore
         {
             Debug.WriteLine($"[SettingsStore] 同步保存设置失败：{ex.Message}");
             return false;
+        }
+        finally
+        {
+            if (acquired) SaveGate.Release();
         }
     }
 
@@ -226,7 +257,9 @@ public static class SettingsStore
 
         var json = JsonSerializer.Serialize(settings, WriteOptions);
 
-        var tempPath = path + ".tmp";
+        // 每次写盘用独立的临时文件：SaveNow 与 SaveAsync 万一同时进来（或上一次进程留下的 .tmp
+        // 还没删），也不会互相覆盖/移走对方刚写好的内容。
+        var tempPath = path + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
         try
         {
             File.WriteAllText(tempPath, json, new UTF8Encoding(false));
