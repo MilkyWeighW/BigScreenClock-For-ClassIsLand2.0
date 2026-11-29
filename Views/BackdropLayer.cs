@@ -412,6 +412,649 @@ public sealed class BackdropLayer : Control
         InvalidateVisual();
     }
 
+    // ===== 字形玻璃（把玻璃烘成文字前景的一张纹理）=====
+    //
+    // 用法：调用方（ComponentHost）对每块 TextBlock 求出它在大屏层里的矩形，来这里要一张
+    // 与该矩形等大的玻璃纹理，再用
+    //     text.SetCurrentValue(TextBlock.ForegroundProperty, new ImageBrush(texture) { Stretch = Stretch.Fill })
+    // 把它当**字形填充**。于是背景那一块的磨砂 / 折射只从笔画里透出来，
+    // 文字后面不再有面板、描边、垫片 —— 这正是「玻璃作用在文字上」。
+    //
+    // 对齐：这里与面板那条路走同一条烘焙链 —— 同一份背景快照（_image）、同一个 DeviceScale、
+    // 同一个 BuildBackdrop / OffsetSampler。纹理被 ImageBrush 以 Stretch.Fill 精确铺满那个矩形，
+    // 因此玻璃里外是同一坐标系、同一 DPI；采样坐标按层坐标算，不会因为「只烘这一块」而错开。
+
+    /// <summary>
+    /// 单张字形玻璃纹理的像素上限（防止超长弹幕 / 4K 大字号烘出整屏级位图，
+    /// 也把单块同步烘焙的耗时压在几毫秒内；纹理变粗只影响玻璃细节，字形边缘不受影响）。
+    /// </summary>
+    private const int GlyphTexturePixelLimit = 512 * 512;
+
+    /// <summary>字形玻璃缓存最多保留多少张（没人持有的才会被淘汰）。</summary>
+    private const int GlyphCacheLimit = 96;
+
+    /// <summary>字形玻璃缓存占用的总字节上限（同样只淘汰没人持有的）。</summary>
+    private const long GlyphCacheByteLimit = 32L * 1024 * 1024;
+
+    /// <summary>一张字形玻璃纹理的缓存键：整数设备像素矩形 + 档位 + 背景/光学版本。</summary>
+    private readonly record struct GlyphGlassKey(int Px, int Py, int Pw, int Ph, int Mode, int Version, int ExternalVersion);
+
+    /// <summary>缓存里的一张字形玻璃纹理。</summary>
+    private sealed class GlyphGlassEntry
+    {
+        public required Bitmap Texture { get; init; }
+        public long Bytes { get; init; }
+        public int Owners;      // 有几个 TextBlock 正把它当 Foreground
+        public long LastUsed;
+    }
+
+    private readonly Dictionary<GlyphGlassKey, GlyphGlassEntry> _glyphCache = new();
+    private readonly Dictionary<Bitmap, GlyphGlassEntry> _glyphByTexture = new();
+    private long _glyphBytes;
+    private long _glyphClock;
+    private int _glyphBakeCount;
+
+    /// <summary>
+    /// 这一层现在能不能烘字形玻璃：挂在树上、背景快照已就绪、没有正在重烘。
+    /// 不可用时调用方应保持原 Foreground（可读优先），过一会儿再试。
+    /// </summary>
+    public bool CanBakeGlyphGlass => CanWork && _image is not null && !_needsRebuild && !_busy
+                                     && Bounds.Width >= 2 && Bounds.Height >= 2;
+
+    /// <summary>
+    /// 这一层手上有没有「真实背景画面」（壁纸 / 自定义图 / 截屏）。
+    /// 纯色 / 网页背景时上层不会喂快照，<see cref="_image"/> 是空底：此时玻璃采样只是一片平色，
+    /// 烘字形玻璃纯属白付成本，调用方据此跳过 <see cref="TryBakeGlyphGlass"/>。
+    /// </summary>
+    public bool HasRealBackground => _image is not null && !_image.IsEmpty;
+
+    /// <summary>累计烘过多少张字形玻璃（诊断 / 截图工具用）。</summary>
+    public int GlyphBakeCount => _glyphBakeCount;
+
+    /// <summary>
+    /// 这一层现在「在不在场」（挂树、窗口可见、没有挂起）。调用方据此决定背景没就绪时
+    /// 要不要继续重试：不在场就别空转定时器，等 <see cref="BackdropChanged"/> / 重新挂树再说。
+    /// </summary>
+    public bool IsGlyphGlassActive => CanWork;
+
+    /// <summary>缓存被整体作废（换背景 / 离开可视树）时触发：持有纹理的控件要先把 Foreground 还原。</summary>
+    public event EventHandler? GlyphGlassInvalidated;
+
+    /// <summary>
+    /// 烘一张「该矩形背后的玻璃」纹理。矩形是**这一层坐标系里的逻辑矩形**（通常就是一块
+    /// TextBlock 的实测矩形，已含缩放 / 位移），返回位图的宽度 ≈ 矩形宽 × 设备倍率。
+    ///
+    /// 缓存键是（整数设备像素矩形, 档位, 背景/光学版本）：矩形或档位没变、背景没换时直接命中，
+    /// 一个像素都不重算。失败（还没挂树、背景快照没就绪、烘焙内部异常）返回 false，
+    /// 调用方应保持原 Foreground、下一次再试；本方法不抛异常。
+    /// </summary>
+    public bool TryBakeGlyphGlass(Rect rectInLayer, GlassMode mode, out Bitmap? texture)
+    {
+        texture = null;
+
+        try
+        {
+            if (mode == GlassMode.Off) return false;
+            if (!CanBakeGlyphGlass) return false;
+
+            var effective = (GlassMode)Math.Min((int)mode, _glassMode);
+            if (effective == GlassMode.Off) return false;
+
+            var size = Bounds.Size;
+            var scale = DeviceScale(size);
+            if (_quality.Reduced) scale *= AdaptiveGlassQuality.ReducedScale;
+            if (scale <= 0.01) return false;
+
+            if (!TryGetGlyphDeviceRect(rectInLayer, ref scale, out var px, out var py, out var pw, out var ph))
+                return false;
+
+            var key = new GlyphGlassKey(px, py, pw, ph, (int)effective, _contentVersion, _externalVersion);
+            if (_glyphCache.TryGetValue(key, out var cached))
+            {
+                cached.LastUsed = ++_glyphClock;
+                texture = cached.Texture;
+                return true;
+            }
+
+            // 只烘这一块：画布就是这块自己的外接框，背景采样走整层坐标（OffsetSampler 负责补 Px/Py）
+            var canvas = new uint[checked(pw * ph)];
+            var radius = Math.Min(8.0, Math.Min(rectInLayer.Width, rectInLayer.Height) * 0.5) * scale;
+            var sampler = new OffsetSampler(BuildBackdrop(scale,
+                Math.Max(2, (int)Math.Round(size.Width * scale)),
+                Math.Max(2, (int)Math.Round(size.Height * scale))), px, py);
+
+            if (effective == GlassMode.Liquid)
+            {
+                LiquidGlassBaker.RenderPanel(canvas, pw, ph,
+                    rectInLayer.X * scale - px, rectInLayer.Y * scale - py,
+                    rectInLayer.Width * scale, rectInLayer.Height * scale,
+                    radius, BuildStyle(scale), sampler);
+            }
+            else
+            {
+                RenderFlatGlyphGlass(canvas, pw, ph, px, py, scale, rectInLayer, effective, sampler);
+            }
+
+            // 材料层：不管哪一档，都在「背景 / 折射」之上再压一道**自己的**玻璃材料。
+            // 这是「一眼看得出玻璃」的关键 —— 只采样背景的话，笔画里透出来的和周围背景
+            // 几乎一样，背景一纯色 / 一深色就等于什么都没做。
+            // 材料是现算的：原文字颜色完全不参与烘焙（也从不读 TextBlock.Foreground）。
+            ApplyGlyphGlassMaterial(canvas, pw, ph, scale, effective);
+
+            var bitmap = new WriteableBitmap(new PixelSize(pw, ph), new Vector(96, 96),
+                PixelFormat.Bgra8888, AlphaFormat.Premul);
+            try
+            {
+                using (var frame = bitmap.Lock())
+                    CopyInto(frame, canvas, pw, ph);
+
+                var entry = new GlyphGlassEntry
+                {
+                    Texture = bitmap,
+                    Bytes = (long)pw * ph * 4,
+                    LastUsed = ++_glyphClock,
+                };
+                _glyphBakeCount++;
+                _glyphCache[key] = entry;
+                _glyphByTexture[bitmap] = entry;
+                _glyphBytes += entry.Bytes;
+                TrimGlyphCache(key);
+                texture = bitmap;
+                return true;
+            }
+            catch
+            {
+                bitmap.Dispose();
+                throw;
+            }
+        }
+        catch (Exception ex)
+        {
+            // 字形玻璃是纯装饰：烘不出来就保持原色，绝不让大屏跟着崩
+            BackgroundDiagnostics.Write("glyph-glass-error", $"rect={rectInLayer}", ex);
+            return false;
+        }
+    }
+
+    /// <summary>把逻辑矩形换算成整数设备像素外接框，超长文本按面积压低倍率。</summary>
+    private bool TryGetGlyphDeviceRect(Rect rect, ref double scale, out int px, out int py, out int pw, out int ph)
+    {
+        px = 0;
+        py = 0;
+        pw = 0;
+        ph = 0;
+        if (rect.Width <= 0.5 || rect.Height <= 0.5) return false;
+
+        static (int Px, int Py, int Pw, int Ph) DeviceRect(Rect r, double s)
+        {
+            var x = (int)Math.Round(r.X * s);
+            var y = (int)Math.Round(r.Y * s);
+            var w = Math.Max(2, (int)Math.Round(r.Width * s));
+            var h = Math.Max(2, (int)Math.Round(r.Height * s));
+            return (x, y, w, h);
+        }
+
+        var d = DeviceRect(rect, scale);
+        var area = (long)d.Pw * d.Ph;
+        if (area > GlyphTexturePixelLimit)
+        {
+            // 超长弹幕别烘出整屏级位图：按面积把倍率压下来，坐标重新取整
+            scale *= Math.Sqrt(GlyphTexturePixelLimit / (double)area);
+            d = DeviceRect(rect, scale);
+        }
+
+        px = d.Px;
+        py = d.Py;
+        pw = d.Pw;
+        ph = d.Ph;
+        return true;
+    }
+
+    /// <summary>
+    /// 半透明 / 磨砂两档的**底色**：整块按层坐标采样背景（磨砂取模糊那一路）。
+    /// 材料色不在这里叠 —— 三档统一由 <see cref="ApplyGlyphGlassMaterial"/> 压上去，
+    /// 观感才是一套玻璃，而不是三种不同的东西。
+    /// </summary>
+    private void RenderFlatGlyphGlass(uint[] canvas, int w, int h, int px, int py, double scale,
+                                      Rect rect, GlassMode mode, IBackdropSampler sampler)
+    {
+        for (var y = 0; y < h; y++)
+        {
+            var row = y * w;
+            for (var x = 0; x < w; x++)
+            {
+                var lx = px + x + 0.5;
+                var ly = py + y + 0.5;
+                var sample = mode == GlassMode.Frosted ? sampler.SampleBlurred(lx, ly) : sampler.Sample(lx, ly);
+                var a = Math.Clamp(sample.A, 0, 1);
+                canvas[row + x] = PackGlyphGlass(sample.R * a, sample.G * a, sample.B * a, a);
+            }
+        }
+
+        // 磨砂档再糊重一点：上游那张模糊底图是按整屏烘的，落到一块字上还看得出纹理。
+        // 半径按这块矩形的高度取（6~14 逻辑像素，随屏幕倍率换算成物理像素）：
+        // 字越大糊得越重，小字也不会糊成一团。
+        if (mode == GlassMode.Frosted)
+            BlurGlyphCanvas(canvas, w, h, Math.Clamp(rect.Height * 0.06, 6.0, 14.0) * scale);
+    }
+
+    private static uint PackGlyphGlass(double r, double g, double b, double a)
+    {
+        var rb = (uint)Math.Clamp(Math.Round(r * 255), 0, 255);
+        var gb = (uint)Math.Clamp(Math.Round(g * 255), 0, 255);
+        var bb = (uint)Math.Clamp(Math.Round(b * 255), 0, 255);
+        var ab = (uint)Math.Clamp(Math.Round(a * 255), 0, 255);
+        return bb | (gb << 8) | (rb << 16) | (ab << 24);   // 小端：字节序是 B G R A
+    }
+
+    /// <summary>
+    /// 所有档位共用的「材料层」：在字形纹理上压一层高不透明度、有厚度、有高光、有边缘的
+    /// 玻璃材料。
+    ///
+    /// 为什么必须有它：纹理原来只装「采样到的背景（+ 折射）」，笔画里透出来的画面跟周围背景
+    /// 几乎一样 —— 背景一纯色 / 一深色，玻璃就等于没做。所以这里**不再让背景决定材料颜色**：
+    /// 材料用一组固定色（顶部近白 #F2F6FF → 中段 #C9D6E8 → 底部 #8A9AB4），背景只按
+    /// 1−alpha 很淡地透出来（磨砂档 ≤ 0.15），负责「磨砂质感」而不是主色。
+    ///
+    /// 可读性不靠「贴近背景」，而是反过来定硬指标：材料合成后的亮度与背景至少差 0.35
+    /// （暗背景）/ 0.30（亮背景）。亮背景下整块材料压深，绝不会被拉到背景亮度附近。
+    ///
+    /// 只改这张纹理的像素：不加控件、不垫底、不画外框、不加外阴影（Foreground 也做不到）。
+    /// 也**完全不读 TextBlock.Foreground**：原文字颜色只用于关掉材质时还原，绝不参与烘焙。
+    /// </summary>
+    private void ApplyGlyphGlassMaterial(uint[] canvas, int w, int h, double scale, GlassMode mode)
+    {
+        if (w < 1 || h < 1) return;
+
+        var opacity01 = Math.Clamp(_glassOpacity, 0, 100) / 100.0;
+
+        // 材料不透明度：磨砂几乎是实心玻璃（背景只剩 ≤15%），折射档居中，半透明最薄，
+        // 三档都远高于「跟背景混在一起」的临界值。
+        var alpha = mode switch
+        {
+            GlassMode.Frosted => 0.86 + 0.06 * opacity01,      // 0.86 ~ 0.92（默认 0.88）
+            GlassMode.Translucent => 0.56 + 0.08 * opacity01,  // 0.56 ~ 0.64（默认 0.59）
+            _ => 0.76 + 0.08 * opacity01,                      // 折射档：0.76 ~ 0.84（默认 0.79）
+        };
+        alpha = Math.Clamp(alpha, 0.55, 0.92);
+
+        var bgLum = GlyphBackgroundLuma(canvas, w, h);
+
+        // 固定材料色带（不再由背景决定颜色）：
+        // 顶部近白 #F2F6FF / 中段 #C9D6E8 / 底部 #8A9AB4。
+        var topR = 0xF2 / 255.0;
+        var topG = 0xF6 / 255.0;
+        var topB = 1.0;
+        var midR = 0xC9 / 255.0;
+        var midG = 0xD6 / 255.0;
+        var midB = 0xE8 / 255.0;
+        var botR = 0x8A / 255.0;
+        var botG = 0x9A / 255.0;
+        var botB = 0xB4 / 255.0;
+
+        // 与背景的亮度差目标（按合成后的结果算）：暗背景白玻璃压上去 ≥0.35，
+        // 亮背景深玻璃压下去 ≥0.30。亮背景只会「压深」，不会靠近背景亮度。
+        var lightGlass = bgLum <= 0.99 - 0.35 / alpha;
+
+        // 允许的底部内阴影强度：白玻璃在偏亮背景上要保住亮度下限，阴影会让位。
+        double allowedShadow;
+        double hiR, hiG, hiB;          // 顶部高光的目标色
+        double rimR, rimG, rimB;       // 顶部内描边的目标色
+        double sideR, sideG, sideB;    // 左右侧高光的目标色
+
+        if (lightGlass)
+        {
+            // 暗背景：保证最暗的底部也离背景 ≥0.35。
+            var floor = bgLum + 0.35 / alpha;
+            var topLum = Math.Max(1e-4, Luma(topR, topG, topB));
+            var botLum = Math.Max(1e-4, Luma(botR, botG, botB));
+
+            // 底部本来就比下限亮（典型暗背景）：保持题面给的色板原样。
+            // 底部会被下限顶到（背景偏亮）：把 [底, 顶] 的亮度等比映射到 [floor, 1]，
+            // 顶仍最亮、底刚好压线，中段按比例展开 —— 不会把上半块抬成一片纯白。
+            if (floor > botLum)
+            {
+                var midLum = Math.Max(1e-4, Luma(midR, midG, midB));
+                var span = Math.Max(1e-4, topLum - botLum);
+                var midTarget = floor + (midLum - botLum) / span * (1.0 - floor);
+
+                var kt = 1.0 / topLum;
+                topR = Math.Min(1.0, topR * kt);
+                topG = Math.Min(1.0, topG * kt);
+                topB = Math.Min(1.0, topB * kt);
+                var km = midTarget / midLum;
+                midR = Math.Min(1.0, midR * km);
+                midG = Math.Min(1.0, midG * km);
+                midB = Math.Min(1.0, midB * km);
+                var kb = floor / botLum;
+                botR = Math.Min(1.0, botR * kb);
+                botG = Math.Min(1.0, botG * kb);
+                botB = Math.Min(1.0, botB * kb);
+            }
+
+            allowedShadow = Math.Clamp(1.0 - floor / Math.Max(1e-4, Luma(botR, botG, botB)), 0.0, 0.62);
+
+            hiR = 1.0; hiG = 1.0; hiB = 1.0;
+            rimR = 1.0; rimG = 1.0; rimB = 1.0;
+            sideR = 0.97; sideG = 0.98; sideB = 1.0;
+        }
+        else
+        {
+            // 亮背景：整体压深（这就是「亮背景略微压深」），按顶部最亮那档等比缩，
+            // 色带的相对明暗完整保留，不会压成一块纯色。
+            var cap = Math.Max(0.02, bgLum - 0.30 / alpha);
+            var shrink = cap / Math.Max(1e-4, Luma(topR, topG, topB));
+            topR *= shrink; topG *= shrink; topB *= shrink;
+            midR *= shrink; midG *= shrink; midB *= shrink;
+            botR *= shrink; botG *= shrink; botB *= shrink;
+            allowedShadow = 0.62;
+
+            hiR = cap; hiG = cap; hiB = cap;
+            var rimLum = Math.Min(0.99, cap * 1.35);
+            rimR = rimLum; rimG = rimLum; rimB = rimLum;
+            var sideLum = Math.Min(0.99, cap * 1.20);
+            sideR = sideLum; sideG = sideLum; sideB = sideLum;
+        }
+
+        // 顶部高光带占字形高度的比例：折射档更强（45%），另两档 35%。
+        var topEnd = mode == GlassMode.Liquid ? 0.45 : 0.35;
+        var highlightStrength = mode switch
+        {
+            GlassMode.Frosted => 0.62,
+            GlassMode.Liquid => 0.80,
+            _ => 0.42,
+        };
+        var topRimPx = Math.Max(1.0, (mode == GlassMode.Translucent ? 1.4 : 2.0) * scale);
+        var bottomRimPx = Math.Max(1.0, 1.5 * scale);
+        var sideRimPx = Math.Max(1.0, 1.0 * scale);
+
+        for (var y = 0; y < h; y++)
+        {
+            var v = (y + 0.5) / h;
+
+            // —— 色带按字形高度分段（不是整块纯色）——
+            // 顶部高光段 → 中段 #C9D6E8 → 底部内阴影段；大字号自然成大色带。
+            double r, g, bb;
+            if (v < topEnd)
+            {
+                var t = SmoothStep(0.0, topEnd, v);
+                r = Lerp(topR, midR, t);
+                g = Lerp(topG, midG, t);
+                bb = Lerp(topB, midB, t);
+            }
+            else if (v < 0.72)
+            {
+                r = midR; g = midG; bb = midB;
+            }
+            else
+            {
+                var t = SmoothStep(0.72, 1.0, v);
+                r = Lerp(midR, botR, t);
+                g = Lerp(midG, botG, t);
+                bb = Lerp(midB, botB, t);
+            }
+
+            // 顶部高光：最上沿最白（折射档最强），到 35%/45% 收干净。
+            var highlight = 1.0 - SmoothStep(0.0, topEnd, v);
+            highlight *= highlight;
+            if (highlight > 0.001)
+            {
+                var k = highlight * highlightStrength;
+                r = Lerp(r, hiR, k);
+                g = Lerp(g, hiG, k);
+                bb = Lerp(bb, hiB, k);
+            }
+
+            // 底部内阴影：越靠下越暗，和顶部高光一起把玻璃的厚度撑出来。
+            var shadow = SmoothStep(0.72, 1.0, v) * allowedShadow;
+            if (shadow > 0.001)
+            {
+                r *= 1.0 - shadow;
+                g *= 1.0 - shadow;
+                bb *= 1.0 - shadow;
+            }
+
+            // 顶部 2px 白描边 / 底部 1.5px 深描边：玻璃被光打到的那道亮边 + 底部暗边。
+            var dTop = (y + 0.5) / topRimPx;
+            var dBottom = (h - y - 0.5) / bottomRimPx;
+            var rowRimTop = dTop < 1.0 ? (1.0 - dTop) * 0.95 : 0.0;
+            var rowRimBottom = dBottom < 1.0 ? (1.0 - dBottom) * 0.80 : 0.0;
+            var row = y * w;
+
+            for (var x = 0; x < w; x++)
+            {
+                // 左右 1px 侧高光：两侧各一道细亮线，越往下越弱（底部在阴影里）。
+                var dSide = Math.Min((x + 0.5) / sideRimPx, (w - x - 0.5) / sideRimPx);
+                var side = dSide < 1.0
+                    ? (1.0 - dSide) * (1.0 - 0.6 * SmoothStep(0.35, 0.95, v))
+                    : 0.0;
+
+                double mr = r, mg = g, mb = bb;
+                if (side > 0.001)
+                {
+                    var k = side * 0.55;
+                    mr = Lerp(mr, sideR, k);
+                    mg = Lerp(mg, sideG, k);
+                    mb = Lerp(mb, sideB, k);
+                }
+                if (rowRimTop > 0.001)
+                {
+                    mr = Lerp(mr, rimR, rowRimTop);
+                    mg = Lerp(mg, rimG, rowRimTop);
+                    mb = Lerp(mb, rimB, rowRimTop);
+                }
+                if (rowRimBottom > 0.001)
+                {
+                    // 底部深描边：不管亮暗背景都压到很深的颜色，给笔画兜一道轮廓。
+                    mr = Lerp(mr, 0.10, rowRimBottom);
+                    mg = Lerp(mg, 0.13, rowRimBottom);
+                    mb = Lerp(mb, 0.20, rowRimBottom);
+                }
+
+                var rimAlpha = Math.Max(rowRimTop, rowRimBottom) * 0.10 + side * 0.06;
+                var pixelAlpha = Math.Min(0.94, alpha + (1.0 - alpha) * rimAlpha);
+
+                var p = canvas[row + x];
+                var a0 = (p >> 24) / 255.0;
+                double sr = 0, sg = 0, sb = 0;
+                if (a0 > 0.0001)
+                {
+                    sr = ((p >> 16) & 0xFF) / 255.0 / a0;
+                    sg = ((p >> 8) & 0xFF) / 255.0 / a0;
+                    sb = (p & 0xFF) / 255.0 / a0;
+                }
+
+                var outA = a0 + pixelAlpha * (1.0 - a0);
+                if (outA < 0.003)
+                {
+                    canvas[row + x] = 0;
+                    continue;
+                }
+
+                var outR = (mr * pixelAlpha + sr * a0 * (1.0 - pixelAlpha)) / outA;
+                var outG = (mg * pixelAlpha + sg * a0 * (1.0 - pixelAlpha)) / outA;
+                var outB = (mb * pixelAlpha + sb * a0 * (1.0 - pixelAlpha)) / outA;
+
+                canvas[row + x] = PackGlyphGlass(outR * outA, outG * outA, outB * outA, outA);
+            }
+        }
+    }
+
+    /// <summary>这块纹理背后的平均亮度（抽样）。逐像素自适应会被笔画里的噪点弄成花斑。</summary>
+    private static double GlyphBackgroundLuma(uint[] canvas, int w, int h)
+    {
+        var stepX = Math.Max(1, w / 24);
+        var stepY = Math.Max(1, h / 24);
+        double sum = 0;
+        var count = 0;
+
+        for (var y = stepY / 2; y < h; y += stepY)
+        {
+            for (var x = stepX / 2; x < w; x += stepX)
+            {
+                var p = canvas[y * w + x];
+                var a = (p >> 24) / 255.0;
+                if (a < 0.003) continue;
+                var r = ((p >> 16) & 0xFF) / 255.0 / a;
+                var g = ((p >> 8) & 0xFF) / 255.0 / a;
+                var b = (p & 0xFF) / 255.0 / a;
+                sum += Luma(r, g, b);
+                count++;
+            }
+        }
+
+        return count > 0 ? sum / count : 0.5;
+    }
+
+    private static double Luma(double r, double g, double b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+    private static double Lerp(double a, double b, double t) => a + (b - a) * Math.Clamp(t, 0, 1);
+
+    private static double SmoothStep(double edge0, double edge1, double x)
+    {
+        if (Math.Abs(edge1 - edge0) < 1e-9) return x < edge0 ? 0 : 1;
+        var t = Math.Clamp((x - edge0) / (edge1 - edge0), 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+
+    /// <summary>
+    /// 把一块预乘 BGRA 画布糊一遍（横竖各一趟盒式滤波；两趟已经足够糊）。只用于磨砂档，
+    /// 块最大 512²，典型字号下不到 1 ms；纹理更大时半径按高度增长，细节不会丢。
+    /// </summary>
+    private static void BlurGlyphCanvas(uint[] canvas, int w, int h, double radius)
+    {
+        var r = (int)Math.Round(radius);
+        if (r < 1 || w < 3 || h < 3) return;
+        // 半径别超过短边的 1/4：整块糊成一个色，笔画里就只剩一片灰了
+        r = Math.Min(r, Math.Max(1, Math.Min(w, h) / 4));
+
+        BlurGlyphAxis(canvas, w, h, r, horizontal: true);
+        BlurGlyphAxis(canvas, w, h, r, horizontal: false);
+    }
+
+    /// <summary>沿一个方向做盒式模糊；四个 BGRA 通道分别跑滑动和，边缘按可见像素数取平均。</summary>
+    private static void BlurGlyphAxis(uint[] canvas, int w, int h, int radius, bool horizontal)
+    {
+        var count = horizontal ? w : h;
+        var lines = horizontal ? h : w;
+        var stride = horizontal ? 1 : w;
+        var prefix = new double[count + 1];
+
+        for (var line = 0; line < lines; line++)
+        {
+            var baseIndex = horizontal ? line * w : line;
+            for (var shift = 0; shift <= 24; shift += 8)
+            {
+                prefix[0] = 0;
+                for (var i = 0; i < count; i++)
+                    prefix[i + 1] = prefix[i] + ((canvas[baseIndex + i * stride] >> shift) & 0xFF);
+
+                var mask = 0xFFu << shift;
+                for (var i = 0; i < count; i++)
+                {
+                    var lo = Math.Max(0, i - radius);
+                    var hi = Math.Min(count - 1, i + radius);
+                    var average = (uint)Math.Clamp(
+                        (int)Math.Round((prefix[hi + 1] - prefix[lo]) / (hi - lo + 1)), 0, 255);
+                    var index = baseIndex + i * stride;
+                    canvas[index] = (canvas[index] & ~mask) | (average << shift);
+                }
+            }
+        }
+    }
+
+    private void TrimGlyphCache(GlyphGlassKey keep)
+    {
+        if (_glyphCache.Count <= GlyphCacheLimit && _glyphBytes <= GlyphCacheByteLimit) return;
+
+        var evictable = new List<GlyphGlassKey>();
+        foreach (var pair in _glyphCache)
+        {
+            if (pair.Key.Equals(keep)) continue;
+            if (pair.Value.Owners <= 0) evictable.Add(pair.Key);
+        }
+        evictable.Sort((a, b) => _glyphCache[a].LastUsed.CompareTo(_glyphCache[b].LastUsed));
+
+        foreach (var key in evictable)
+        {
+            if (_glyphCache.Count <= GlyphCacheLimit && _glyphBytes <= GlyphCacheByteLimit) break;
+            DisposeGlyphEntry(key);
+        }
+    }
+
+    private void DisposeGlyphEntry(GlyphGlassKey key)
+    {
+        if (!_glyphCache.Remove(key, out var entry)) return;
+        _glyphByTexture.Remove(entry.Texture);
+        _glyphBytes -= entry.Bytes;
+        DisposeGlyphBitmap(entry.Texture);
+    }
+
+    /// <summary>
+    /// 把一张字形玻璃位图排到「空闲时」释放。**不能立刻 Dispose**：上一帧的绘制指令
+    /// 可能还挂在渲染线程上读这张位图（贴纸那条路也是这么延后一手的）。
+    /// </summary>
+    private static void DisposeGlyphBitmap(Bitmap bitmap)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            try { bitmap.Dispose(); } catch { /* 已被释放：忽略 */ }
+        }, DispatcherPriority.Background);
+    }
+
+    /// <summary>调用方开始把这张纹理当 Foreground 用；同一张被多块文字共用时按引用计数释放。</summary>
+    public void RetainGlyphGlass(Bitmap? texture)
+    {
+        if (texture is null) return;
+        if (!_glyphByTexture.TryGetValue(texture, out var entry)) return;
+        entry.Owners++;
+        entry.LastUsed = ++_glyphClock;
+    }
+
+    /// <summary>
+    /// 调用方不再用这张纹理（换了新纹理 / 文字块离树 / 材质关闭）。
+    /// 必须**先把 Foreground 还原成原画刷**再调这里：最后一个持有者放开时这张位图会被释放。
+    /// </summary>
+    public void ReleaseGlyphGlass(Bitmap? texture)
+    {
+        if (texture is null) return;
+        if (!_glyphByTexture.TryGetValue(texture, out var entry)) return;
+
+        if (entry.Owners > 0) entry.Owners--;
+        if (entry.Owners > 0)
+        {
+            entry.LastUsed = ++_glyphClock;
+            return;
+        }
+
+        // 没人用了：缓存里也不留（文字块是数据模板现生现灭的，留着就是白占内存）
+        foreach (var pair in _glyphCache)
+        {
+            if (!ReferenceEquals(pair.Value, entry)) continue;
+            DisposeGlyphEntry(pair.Key);
+            break;
+        }
+    }
+
+    /// <summary>
+    /// 把字形玻璃缓存整个作废（换背景底图 / 离树 / 挂起）。先通知持有者还原 Foreground，
+    /// 再释放位图 —— 顺序反了会释放还挂在文字 Foreground 上的画刷。
+    /// </summary>
+    private void InvalidateGlyphGlassCache()
+    {
+        if (_glyphCache.Count == 0) return;
+
+        var bitmaps = new List<Bitmap>(_glyphCache.Count);
+        foreach (var entry in _glyphCache.Values) bitmaps.Add(entry.Texture);
+        _glyphCache.Clear();
+        _glyphByTexture.Clear();
+        _glyphBytes = 0;
+
+        GlyphGlassInvalidated?.Invoke(this, EventArgs.Empty);
+
+        foreach (var bitmap in bitmaps) DisposeGlyphBitmap(bitmap);
+    }
+
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
@@ -465,6 +1108,9 @@ public sealed class BackdropLayer : Control
         _needsRebuild = true;
         _glassDirty = true;
         _suppressed = false;
+
+        // 字形玻璃纹理也一起作废（先通知持有者还原 Foreground，再释放位图）
+        InvalidateGlyphGlassCache();
     }
 
     public void Suspend()

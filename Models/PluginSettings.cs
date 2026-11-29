@@ -44,7 +44,7 @@ public class PluginSettings : INotifyPropertyChanged
     private int _appliedPaletteVariant = ClockTheme.VariantUnknown;
     private bool _backgroundEnabled = false;
     private bool _backgroundSectionExpanded;
-    private int _backgroundKind = (int)LargeScreenClockRevived.Models.BackgroundKind.Wallpaper;
+    private int _backgroundKind = (int)LargeScreenClockRevived.Models.BackgroundKind.SolidColor;
     private double _currentScreenZoom = 1.15;
     private double _currentScreenDim = -30;
     private int _backgroundThemeMode;

@@ -30,10 +30,10 @@
              ApplyBodyPositions 那套定位与写回不受影响）。 -->
         <views:BackgroundLayer x:Name="BackLayer" Grid.RowSpan="2"/>
 
-        <!-- 组件玻璃底（上游 BackdropLayer / LiquidGlass）：垫在背景层之上、内容层之下。
-             背景仍由 BackgroundLayer 画，这一层只负责在各组件的内容区域下面画玻璃（玻璃底 + 折射）；
-             要垫玻璃的组件由 ComponentHost 自己登记，档位取各自的「文字材质」设置，
-             采样源是 ClockSurface 把 BackgroundLayer 当前画面拍成的像素快照。 -->
+        <!-- 字形玻璃的烘焙服务（上游 BackdropLayer / LiquidGlass）。
+             这一层**不画任何面板**：它只按 ComponentHost 里每块 TextBlock 的矩形，把「该矩形背后的玻璃」
+             烘成一张小位图，由 ComponentHost 当文字前景画刷（字形填充）套上去 —— 玻璃作用在字上，
+             文字后面没有面板。采样源是 ClockSurface 把 BackgroundLayer 当前画面拍成的像素快照。 -->
         <views:BackdropLayer x:Name="Backdrop" Grid.RowSpan="2"/>
 
         <!-- 内容层：开屏时整层淡入（背景先出来、文字随后浮上来）。
@@ -198,11 +198,12 @@
                     </views:ComponentHost>
                 </StackPanel>
 
-                <!-- 教室音量：无背景「横向轨道 + 分段刻度」仪表盘式条（宽度按时间字号的比例算，
-                     见 ClockSurface.ApplyBodyPositions 的 VolumeBarWidthRatio；比时间短一截更像仪表） -->
+                <!-- 教室音量：标题行 + 一条无底色的五档细线（高 7），两者间距 20px，让细线明显离标题行远一点。
+                     宽度 = 时钟条宽 × VolumeBarWidthRatio（见 ClockSurface.ApplyBodyPositions；比时间短一截，不横贯半屏）。
+                     面板本身不定高，由标题行 + 间距 + 7px 细线自适应，细线下面不留空白。 -->
                 <views:ComponentHost x:Name="VolumeHost" ComponentId="volume"
                                      HorizontalAlignment="Center" VerticalAlignment="Top">
-                <StackPanel x:Name="VolumePanel" Spacing="8" Width="600"
+                <StackPanel x:Name="VolumePanel" Spacing="20" Width="600"
                             HorizontalAlignment="Center" VerticalAlignment="Top">
                     <!-- 标题行：左「教室音量」，右当前档位文字（档位色；不配强度图标——
                          安静时只有一格反而像颗像素点），中间留给「正在记录」。
@@ -232,41 +233,14 @@
                                    Foreground="{Binding NoiseLevelTextBrush}"
                                    HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
-                    <!-- 轨道 + 分段刻度块（竖向实心矩形，略高于轨道、从轨道中突出） -->
-                    <Grid ColumnDefinitions="1*,3,1*,3,1*,3,1*,3,1*" Height="16">
-                        <ProgressBar Grid.ColumnSpan="9" Minimum="0" Maximum="100" Value="{Binding AnimatedProgress}"
-                                     VerticalAlignment="Center" Height="5"
-                                     Foreground="{Binding NoiseLevelFillBrush}"
-                                     Background="{Binding NoiseLevelTrackBrush}">
-                            <ProgressBar.Template>
-                                <ControlTemplate TargetType="ProgressBar">
-                                    <Grid>
-                                        <Border x:Name="PART_Track" Background="{TemplateBinding Background}"/>
-                                        <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}"/>
-                                    </Grid>
-                                </ControlTemplate>
-                            </ProgressBar.Template>
-                        </ProgressBar>
-                        <Rectangle Grid.Column="1" Width="3" Height="13" Fill="{Binding Chrome.Divider}" VerticalAlignment="Center" RadiusX="1.5"/>
-                        <Rectangle Grid.Column="3" Width="3" Height="13" Fill="{Binding Chrome.Divider}" VerticalAlignment="Center" RadiusX="1.5"/>
-                        <Rectangle Grid.Column="5" Width="3" Height="13" Fill="{Binding Chrome.Divider}" VerticalAlignment="Center" RadiusX="1.5"/>
-                        <Rectangle Grid.Column="7" Width="3" Height="13" Fill="{Binding Chrome.Divider}" VerticalAlignment="Center" RadiusX="1.5"/>
+                    <!-- 五档音量细线：一条高 7、圆角 3.5（= 高/2）的胶囊细线，5 段依次对应「安静/良好/一般/吵闹/嘈杂」。
+                         整条没有底色/轨道底色：未到的段只画 20% 透明度的灰（#333b3b5c，像一根极淡的延长线），
+                         已到（含当前）档位的段才填该档位色；段内不放任何文字。
+                         段与段直接相接（不留缝），宽度权重 / 圆角由 VM 的 VolumeSegments 给出，
+                         宽度与颜色的变化交给 VolumeSegmentBorder 上的 Transitions（350ms + SplineEasing）。 -->
+                    <Grid Height="7">
+                        <views:VolumeSegmentPanel x:Name="VolumeSegmentBar"/>
                     </Grid>
-                    <!-- 五档文字：当前档位高亮+放大+档位色，其余淡化 -->
-                    <ItemsControl ItemsSource="{Binding NoiseLevelSlots}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <UniformGrid Columns="5"/>
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding Text}" Foreground="{Binding TextBrush}" FontWeight="Bold"
-                                           HorizontalAlignment="Center"
-                                           Opacity="{Binding TextOpacity}" FontSize="{Binding TextFontSize}"/>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
                 </StackPanel>
                 </views:ComponentHost>
 

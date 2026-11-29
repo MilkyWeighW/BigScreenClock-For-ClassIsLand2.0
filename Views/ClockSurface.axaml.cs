@@ -2,8 +2,10 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Media.Transformation;
@@ -101,6 +103,7 @@ public partial class ClockSurface : UserControl
             UpdateSizeDependentLayout();
             SetupBackdrop();
             UpdatePreviewPlaceholders();
+            SyncVolumeSegments();
             SyncStickerHosts();
             ApplyComponentVisibility();
             ApplyComponentOrder();
@@ -125,6 +128,7 @@ public partial class ClockSurface : UserControl
         {
             // 重新进可视树时把贴纸位图补回来（离开时全放掉了，见 UnhookSignals）
             SyncStickerHosts();
+            SyncVolumeSegments();
             ApplyComponentVisibility();
             ApplyComponentOrder();
         };
@@ -185,6 +189,12 @@ public partial class ClockSurface : UserControl
         // 不放的话每开一次设置页就多留一份原图大小的位图，还挂着长命的设置对象。
         UnhookStickerInstances();
         ReleaseAllStickerBitmaps();
+
+        // 音量分段条上挂的绑定随这一份面一起摘掉：段对象活在长命的 VM 里，
+        // 不摘的话每开一次设置页预览就多留一份控件树。
+        DisposeVolumeSegmentBindings();
+        CancelContentIntro();
+        StopContentIntroFade();
     }
 
     private void OnNoisySegmentsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
@@ -240,8 +250,13 @@ public partial class ClockSurface : UserControl
     /// <summary>背景层只初始化一次（DataContext 可能来不止一次）。</summary>
     private bool _backdropBound;
 
-    /// <summary>开屏过渡正在演：避免重复调用叠在一起。</summary>
-    private bool _introRunning;
+    /// <summary>
+    /// 当前这一轮内容层开屏的令牌。快速 Hide→Show 时旧轮可能还挂在背景层时间线上：
+    /// 新一轮开始 / PrepareIntro / 离开视觉树都会 Cancel 旧令牌，旧轮醒过来一检查就直接退出，
+    /// 不会再把 ContentLayer 置 1，也不会再起第二条淡入定时器（以前那个 _introRunning 布尔门会直接
+    /// 吞掉第二次开屏，导致内容层一直停在 0）。
+    /// </summary>
+    private CancellationTokenSource? _contentIntroCts;
 
     /// <summary>
     /// 接上背景层：套一次静态值，并挂好「设置页改了背景相关项 → 立刻生效」这条线。
@@ -261,6 +276,10 @@ public partial class ClockSurface : UserControl
             HookSignals();
         }
 
+        // 文字材质不再是「垫在文字后面的面板」：这一层只提供字形纹理烘焙服务，
+        // 一块面板目标都不登记、也不画任何面板（面板登记已在 ComponentHost 里整体拆除）。
+        Backdrop.GlassTargets = Array.Empty<GlassTarget>();
+
         ApplyButtonHalo();
         ApplyBackdrop();
     }
@@ -272,10 +291,11 @@ public partial class ClockSurface : UserControl
     public void PrepareIntro()
     {
         if (IsPreview) return;
-        // 关键：上一次开屏结束时给 ContentLayer 挂过淡入用的 Transitions，
-        // 如果不清掉，这次把 Opacity 设 0 会变成「从 1 慢慢淡出到 0」——
-        // 于是第二次开屏时界面会先整块露一下再消失，正是「只有第一次不闪」的原因。
-        ContentLayer.Transitions = null;
+        // 作废还在等背景层的那一轮：它的 await 醒来后不能再动 ContentLayer。
+        CancelContentIntro();
+        StopContentIntroFade();
+        // 只负责瞬时收起：淡入改由 PlayIntroAsync 用 DispatcherTimer 显式驱动，
+        // 不再给 ContentLayer 挂 Transitions —— 那份过渡很容易被别处（合理地）清掉，表现就是硬切。
         ContentLayer.Opacity = 0;
         // 背景层同样瞬时收掉：否则第二次开屏的第一帧会先露出上一轮的壁纸，再开始过渡。
         BackLayer.PrepareForIntro();
@@ -297,52 +317,143 @@ public partial class ClockSurface : UserControl
     /// </summary>
     private async Task PlayIntroAsync(Bitmap? priorScreenshot)
     {
-        if (IsPreview || _introRunning) return;
+        if (IsPreview) return;
+
+        // 新一次开屏直接覆盖旧流程（快速 Hide→Show 时上一轮可能还等在背景层时间线上）。
+        // 旧轮的回调与 await 之后都会检查自己那枚令牌，被取消就什么都不做；
+        // 这样既不会吞掉第二次开屏，也不会出现两套淡入定时器同时改 ContentLayer。
+        CancelContentIntro();
+        var cts = new CancellationTokenSource();
+        _contentIntroCts = cts;
+
         if (Plugin.Settings is not { } settings)
         {
             // 没有设置就演不了：别把内容层留在隐藏状态，直接显示
-            ContentLayer.Transitions = null;
-            ContentLayer.Opacity = 1;
+            try
+            {
+                StopContentIntroFade();
+                ContentLayer.Opacity = 1;
+            }
+            finally
+            {
+                FinishContentIntro(cts);
+            }
             return;
         }
 
-        _introRunning = true;
+        var fadeMs = Math.Max(16, (int)Math.Round(520 / Math.Clamp(settings.AnimationSpeed, 0.5, 2.0)));
         try
         {
-            var fadeMs = Math.Max(16, (int)Math.Round(520 / Math.Clamp(settings.AnimationSpeed, 0.5, 2.0)));
-
-            // 清掉上一轮的淡入过渡，确保这里的 0 是瞬时的（否则会看到界面淡出而不是直接藏起来）
-            ContentLayer.Transitions = null;
+            StopContentIntroFade();
             ContentLayer.Opacity = 0;
             await BackLayer.PlayIntroAsync(settings, () =>
             {
-                ContentLayer.Transitions = new Transitions
-                {
-                    new DoubleTransition
-                    {
-                        Property = Visual.OpacityProperty,
-                        Duration = TimeSpan.FromMilliseconds(fadeMs),
-                        Easing = new CubicEaseOut(),
-                    },
-                };
-                ContentLayer.Opacity = 1;
+                // 被新一轮开屏 / PrepareIntro 取代：旧轮的回调不许再动内容层。
+                if (cts.IsCancellationRequested) return;
+                StartContentIntroFade(fadeMs);
             }, priorScreenshot);
 
+            // 这一轮已经被取代：后面的兜底不能再动内容层，否则会把新轮的淡入打回去/再起一条定时器。
+            if (cts.IsCancellationRequested) return;
+
             // 兜底：背景过渡被中途取消（窗口又 Hide 了等）时回调可能没跑到，
-            // 别让内容层一直停在隐藏状态。
-            if (ContentLayer.Opacity < 0.01)
-            {
-                ContentLayer.Transitions = null;
-                ContentLayer.Opacity = 1;
-            }
+            // 别让内容层一直停在隐藏状态。只在「淡入根本没开始」时补一次 ——
+            // 定时器已经在跑就别重开（重开会把 opacity 从当前值拉回 0 再淡一遍，看着像闪一下）。
+            if (_contentIntroTimer is null && ContentLayer.Opacity < 0.99) StartContentIntroFade(fadeMs);
 
             // 开屏时背景可能还在淡入：等它演完再拍一张真实背景给玻璃采样
             ScheduleGlassCapture();
         }
+        catch (Exception ex)
+        {
+            // 任何异常都不能把内容层留在 0（大屏看起来会像没画东西）：记录后直接显示。
+            BackgroundDiagnostics.Write("intro-error", "content-intro", ex);
+            if (!cts.IsCancellationRequested)
+            {
+                StopContentIntroFade();
+                ContentLayer.Opacity = 1;
+            }
+        }
         finally
         {
-            _introRunning = false;
+            // 只有「仍是当前这一轮」才收尾：被取代的旧轮不能清掉新一轮的令牌。
+            if (ReferenceEquals(_contentIntroCts, cts))
+            {
+                _contentIntroCts = null;
+
+                // 这一轮已到终点，内容层必须可见：淡入定时器还在跑就让它自己走到 1（别在这里硬置 1
+                // 打断一次正常淡入）；只有根本没在跑、又还藏着时才直接显示，保证任何路径都不会停在 0。
+                if (_contentIntroTimer is null && ContentLayer.Opacity < 0.99)
+                {
+                    StopContentIntroFade();
+                    ContentLayer.Opacity = 1;
+                }
+            }
+            cts.Dispose();
         }
+    }
+
+    /// <summary>内容层淡入的驱动定时器（16ms 一帧，把 Opacity 从 0 推到 1）。</summary>
+    private DispatcherTimer? _contentIntroTimer;
+
+    /// <summary>
+    /// 显式驱动内容层淡入：每 16ms 按 <see cref="CubicEaseOut"/> 把 ContentLayer.Opacity 从 0 推到 1，
+    /// 到点后停在 1 并停表。
+    ///
+    /// 为什么不用 Transitions：ContentLayer 上那份过渡会被 PrepareIntro / 重新开屏 / 别处的
+    /// Transitions 赋值清掉，一被清掉就「啪」地硬切，也就是用户反馈的「开屏动画又丢了」。
+    /// 现在只有这个定时器在改透明度，谁清谁都不影响。时间基准用 Stopwatch（不数 Tick），掉帧不会拉长总时长。
+    /// </summary>
+    private void StartContentIntroFade(int durationMs)
+    {
+        StopContentIntroFade();
+
+        if (durationMs <= 0)
+        {
+            ContentLayer.Opacity = 1;
+            return;
+        }
+
+        var easing = new CubicEaseOut();
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        timer.Tick += (_, _) =>
+        {
+            var t = Math.Clamp(elapsed.Elapsed.TotalMilliseconds / durationMs, 0.0, 1.0);
+            ContentLayer.Opacity = t >= 1.0 ? 1.0 : easing.Ease(t);
+            if (t >= 1.0) StopContentIntroFade();
+        };
+        _contentIntroTimer = timer;
+        timer.Start();
+    }
+
+    /// <summary>停掉内容层淡入定时器（重开屏 / 这份面离树时调用，避免留下悬挂回调）。</summary>
+    private void StopContentIntroFade()
+    {
+        _contentIntroTimer?.Stop();
+        _contentIntroTimer = null;
+    }
+
+    /// <summary>
+    /// 作废「当前这一轮内容层开屏」：取消它的令牌并清掉「在跑」的标记。
+    /// 被取消的那一轮醒过来后既不会改 ContentLayer，也不会再起淡入定时器；
+    /// 它自己持有的令牌实例仍由它的 finally 负责 Dispose。
+    /// </summary>
+    private void CancelContentIntro()
+    {
+        var cts = _contentIntroCts;
+        _contentIntroCts = null;
+        if (cts is null) return;
+        try { cts.Cancel(); }
+        catch { /* 已经 Dispose 过：忽略 */ }
+    }
+
+    /// <summary>收尾一轮开屏：只清自己那枚令牌（被取代的旧轮不碰新轮的），并释放令牌。</summary>
+    private void FinishContentIntro(CancellationTokenSource cts)
+    {
+        if (ReferenceEquals(_contentIntroCts, cts))
+            _contentIntroCts = null;
+        cts.Dispose();
     }
 
     // ===== 组件的显隐与分区内顺序 =====
@@ -391,6 +502,64 @@ public partial class ClockSurface : UserControl
 
         // 贴纸：每个实例各自看「自己的启用开关 + 有没有图」，没图/坏图不留空壳
         SetStickerVisibility();
+    }
+
+    // ===== 音量胶囊分段条 =====
+
+    /// <summary>音量分段条上每个控件对应的数据段（固定 5 段：安静/良好/一般/吵闹/嘈杂）。</summary>
+    private readonly List<VolumeSegmentItem> _volumeSegmentItems = new();
+
+    /// <summary>每段上挂的绑定；重建 / 这份面离树时统一摘掉，避免长命的段对象攥住控件。</summary>
+    private readonly List<IDisposable> _volumeSegmentBindings = new();
+
+    /// <summary>
+    /// 把 VM 的五档分段同步成控件。段数固定为 5，只有换 DataContext 时才重建；平时什么都不做：
+    /// 各段的 Weight / Fill 由绑定自己更新，<see cref="VolumeSegmentBorder"/> 上的
+    /// Transitions 负责宽度与颜色的平滑过渡。段里不放任何子控件（没有文字），只画底色。
+    /// </summary>
+    private void SyncVolumeSegments()
+    {
+        if (DataContext is not FullScreenClockViewModel vm) return;
+
+        var segments = vm.VolumeSegments;
+        if (_volumeSegmentItems.Count == segments.Count)
+        {
+            var same = true;
+            for (var i = 0; i < segments.Count; i++)
+            {
+                if (ReferenceEquals(_volumeSegmentItems[i], segments[i])) continue;
+                same = false;
+                break;
+            }
+            if (same) return;
+        }
+
+        DisposeVolumeSegmentBindings();
+        VolumeSegmentBar.Children.Clear();
+
+        foreach (var segment in segments)
+        {
+            // 一根细线：段里不放文字/子控件，只有底色（已到段=档位色、未到段=20% 透明度的灰）。
+            var border = new VolumeSegmentBorder();
+            _volumeSegmentBindings.Add(border.Bind(VolumeSegmentBorder.WeightProperty,
+                new Binding(nameof(VolumeSegmentItem.Weight)) { Source = segment }));
+            _volumeSegmentBindings.Add(border.Bind(Border.BackgroundProperty,
+                new Binding(nameof(VolumeSegmentItem.Fill)) { Source = segment }));
+            _volumeSegmentBindings.Add(border.Bind(Border.CornerRadiusProperty,
+                new Binding(nameof(VolumeSegmentItem.CornerRadius)) { Source = segment }));
+
+            _volumeSegmentItems.Add(segment);
+            VolumeSegmentBar.Children.Add(border);
+        }
+    }
+
+    /// <summary>摘掉音量分段条上的全部绑定并清空控件（换 DataContext / 这份面离树时调用）。</summary>
+    private void DisposeVolumeSegmentBindings()
+    {
+        foreach (var binding in _volumeSegmentBindings) binding.Dispose();
+        _volumeSegmentBindings.Clear();
+        _volumeSegmentItems.Clear();
+        VolumeSegmentBar.Children.Clear();
     }
 
     // ===== 贴纸（自定义图片组件，1.4.0.0 起支持多个实例）=====
@@ -830,9 +999,9 @@ public partial class ClockSurface : UserControl
     private bool _glassCaptureScheduled;
 
     /// <summary>
-    /// 把玻璃档位与采样参数推给玻璃层。档位上限恒为 Liquid：每块玻璃的实际档位在
-    /// <see cref="ComponentHost"/> 登记时按 <see cref="ComponentLayout.TextMaterial"/> 给，
-    /// 没有登记的组件一块都不会画。
+    /// 把玻璃档位与采样参数推给玻璃层。档位上限恒为 Liquid：这一层现在**不画任何面板**，
+    /// 只负责按 <see cref="ComponentHost"/> 每个 TextBlock 的矩形烘「字形玻璃」纹理，
+    /// 档位取各自的 <see cref="ComponentLayout.TextMaterial"/>（见 BackdropLayer.TryBakeGlyphGlass）。
     /// </summary>
     private void RefreshGlassBackdrop(PluginSettings settings)
     {
@@ -1044,8 +1213,8 @@ public partial class ClockSurface : UserControl
     /// <summary>时钟与音量条之间至少留出的距离（音量条顶上来时的联动依据）。</summary>
     private const double ClockVolumeGap = 24;
 
-    /// <summary>音量条宽度 / 时钟文字宽度。比时钟短一截，读起来像一条仪表而不是和时钟同宽的横幅。</summary>
-    private const double VolumeBarWidthRatio = 0.72;
+    /// <summary>音量条宽度 / 时钟文字宽度。只作一根细线，比时钟短很多，不横贯半个屏幕。</summary>
+    private const double VolumeBarWidthRatio = 0.42;
 
     /// <summary>正在套用布局（也是往设置里写回实际位置的时候），用来挡住写回引发的重入。</summary>
     private bool _applyingLayout;
@@ -1442,4 +1611,101 @@ public partial class ClockSurface : UserControl
     {
         if (DataContext is FullScreenClockViewModel vm) vm.SetNoiseHintPointer(false);
     }
+}
+
+/// <summary>
+/// 音量胶囊分段条里的一段：Border + 一个可动画的权重（等价 CSS 的 flex-grow）。
+///
+/// 为什么不用 Grid 的星列或直接绑 Width：GridLength / Width 都不是可动画属性，Transitions 动不起来；
+/// 而「已到档位段放大」必须真的参与布局（不能靠缩放盖住相邻段），所以把权重做成 StyledProperty，
+/// 由 <see cref="VolumeSegmentPanel"/> 按权重分配宽度，Transitions 在 350ms 内逐帧改权重即可。
+/// </summary>
+public sealed class VolumeSegmentBorder : Border
+{
+    public static readonly StyledProperty<double> WeightProperty =
+        AvaloniaProperty.Register<VolumeSegmentBorder, double>(nameof(Weight), 1.0);
+
+    /// <summary>CSS 的 cubic-bezier(.2,.9,.3,1)（Avalonia 没有同名曲线，用样条近似）。</summary>
+    private static readonly Easing WidthEasing = new SplineEasing(0.2, 0.9, 0.3, 1);
+
+    public VolumeSegmentBorder()
+    {
+        Transitions = new Transitions
+        {
+            // 参考样式的 background .35s / flex-grow .35s cubic-bezier(.2,.9,.3,1)
+            new BrushTransition
+            {
+                Property = BackgroundProperty,
+                Duration = TimeSpan.FromMilliseconds(350),
+            },
+            new DoubleTransition
+            {
+                Property = WeightProperty,
+                Duration = TimeSpan.FromMilliseconds(350),
+                Easing = WidthEasing,
+            },
+        };
+    }
+
+    /// <summary>段宽权重（等价 CSS flex-grow）：数值越大，占整条的比例越大。</summary>
+    public double Weight
+    {
+        get => GetValue(WeightProperty);
+        set => SetValue(WeightProperty, value);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+
+        // 权重是布局输入：一变就让所在面板重排。过渡期间每帧改一次 → 宽度逐帧平滑变化，无需定时器。
+        if (change.Property == WeightProperty && Parent is Layoutable panel)
+            panel.InvalidateMeasure();
+    }
+}
+
+/// <summary>
+/// 音量分段条的自定义面板：按每段的 <see cref="VolumeSegmentBorder.Weight"/> 分配宽度（等价 CSS flex-grow），
+/// 段与段紧密相接、总宽正好铺满。权重之和为 0（理论上不会发生）时退化成等宽。
+/// </summary>
+public sealed class VolumeSegmentPanel : Panel
+{
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var width = double.IsInfinity(availableSize.Width) ? 0 : availableSize.Width;
+        var height = double.IsInfinity(availableSize.Height) ? 0 : availableSize.Height;
+        if (Children.Count == 0) return new Size(width, height);
+
+        var total = TotalWeight();
+        foreach (var child in Children)
+            child.Measure(new Size(Math.Max(0, width * WeightOf(child) / total), height));
+
+        return new Size(width, height);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        var total = TotalWeight();
+        var x = 0.0;
+        for (var i = 0; i < Children.Count; i++)
+        {
+            var child = Children[i];
+            var childWidth = finalSize.Width * WeightOf(child) / total;
+            // 末段吃掉累计舍入误差，右边缘正好压在胶囊末端
+            if (i == Children.Count - 1) childWidth = Math.Max(0, finalSize.Width - x);
+            child.Arrange(new Rect(x, 0, Math.Max(0, childWidth), finalSize.Height));
+            x += childWidth;
+        }
+        return finalSize;
+    }
+
+    private double TotalWeight()
+    {
+        var total = 0.0;
+        foreach (var child in Children) total += WeightOf(child);
+        return total > 0 ? total : Math.Max(1, Children.Count);
+    }
+
+    private static double WeightOf(Control child)
+        => child is VolumeSegmentBorder segment ? Math.Max(0.01, segment.Weight) : 1.0;
 }

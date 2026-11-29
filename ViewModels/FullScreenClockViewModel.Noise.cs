@@ -61,6 +61,8 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(NoiseLevelText));
                 OnPropertyChanged(nameof(NoiseLevelFillBrush));
                 OnPropertyChanged(nameof(NoiseLevelTextBrush));
+                // 没在监测时五档分段条整条等宽全灰（「未开始」形态），开关一拨就要重算
+                UpdateVolumeSegments();
                 break;
             case nameof(DecibelMeterService.CurrentSegmentLevel):
                 UpdateRecording();
@@ -137,6 +139,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(NoiseLevelText));
         OnPropertyChanged(nameof(NoiseLevelFillBrush));
         OnPropertyChanged(nameof(NoiseLevelTextBrush));
+        UpdateVolumeSegments();
     }
 
     /// <summary>收到新的采样目标进度：启动（或保持）动画，让条平滑逼近目标。</summary>
@@ -389,6 +392,135 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             NoisyDisplaySegments.Add(segments[NoisyDisplaySegments.Count]);
         while (NoisyDisplaySegments.Count > segments.Count)
             NoisyDisplaySegments.RemoveAt(NoisyDisplaySegments.Count - 1);
+    }
+
+    // ===== 音量细线（安静/良好/一般/吵闹/嘈杂 五段） =====
+
+    /// <summary>分段数 = 五档，与 <see cref="NoiseLevelDisplay.SlotNames"/> 一一对应。</summary>
+    private const int VolumeSegmentCount = 5;
+
+    /// <summary>
+    /// 未到档位的段只画极淡的灰（#3b3b5c 的 20% 透明度，即 #333b3b5c）：
+    /// 整条看起来像一根细线，而不是有底色的轨道；真正有颜色的只有已到/当前档位。
+    /// </summary>
+    private static readonly IBrush VolumeSegmentPendingBrush = new SolidColorBrush(Color.Parse("#333b3b5c"));
+
+    private ObservableCollection<VolumeSegmentItem>? _volumeSegments;
+
+    /// <summary>
+    /// 音量细线的 5 个数据段（安静/良好/一般/吵闹/嘈杂）。
+    /// 视图按这份集合生成 Border（段内无文字）；宽度权重 / 底色由 <see cref="UpdateVolumeSegments"/> 原地更新，
+    /// 绑定 + Transitions 负责平滑过渡。懒初始化：静态字段的初始化顺序跨 partial 文件不保证，
+    /// 放到第一次取用时创建，确保 <see cref="SlotNames"/> 已就绪。
+    /// </summary>
+    public ObservableCollection<VolumeSegmentItem> VolumeSegments
+    {
+        get
+        {
+            if (_volumeSegments is null)
+            {
+                _volumeSegments = BuildVolumeSegments();
+                UpdateVolumeSegments();
+            }
+            return _volumeSegments;
+        }
+    }
+
+    private static ObservableCollection<VolumeSegmentItem> BuildVolumeSegments()
+    {
+        var segments = new ObservableCollection<VolumeSegmentItem>();
+        for (var i = 0; i < VolumeSegmentCount; i++)
+        {
+            segments.Add(new VolumeSegmentItem
+            {
+                CornerRadius = VolumeSegmentCornerRadius(i, VolumeSegmentCount),
+            });
+        }
+        return segments;
+    }
+
+    /// <summary>
+    /// 把当前档位同步到 5 段（与右侧状态文字同一个档位源 CurrentSlot）：
+    /// 已到（含当前）档位的段上该档位色并略微加宽（见 <see cref="VolumeSegmentWeight"/>），
+    /// 没到的段只画极淡灰；没在监测时 stage = 0，整条等宽极淡（对应「未开始」形态）；
+    /// 五档全部达到（stage = 5）时也等宽。
+    /// </summary>
+    private void UpdateVolumeSegments()
+    {
+        var segments = VolumeSegments;
+        var stage = _decibelService.IsMonitoring ? CurrentSlot + 1 : 0;
+        for (var i = 0; i < segments.Count; i++)
+        {
+            segments[i].Weight = VolumeSegmentWeight(i, stage, segments.Count);
+            segments[i].Fill = i < stage ? SlotBrushes[i] : VolumeSegmentPendingBrush;
+        }
+    }
+
+    /// <summary>
+    /// 段宽权重（等价 CSS flex-grow）。细线只有 7px 高，若照搬参考样式里「已到段 3/s」那套，
+    /// 最静一档就会占掉 3/4 线长，看着不像「一根线」；这里收敛成：
+    /// 未到段统一 1 份，已到段每段 1 + 1/s 份 → 彩色线长占比 = (s+1)/(T+1)，
+    /// 随档位单调增长（T=5 时约 33% / 50% / 67% / 83% / 100%）。
+    /// stage = 0（未监测）或 stage = T（全部达到）时全部等宽。
+    /// </summary>
+    private static double VolumeSegmentWeight(int index, int stage, int total)
+    {
+        if (stage <= 0 || stage >= total) return 1.0;
+        return index < stage ? 1.0 + 1.0 / stage : 1.0;
+    }
+
+    /// <summary>
+    /// 细线只在最外两段上圆角：首段圆左边、末段圆右边，中间段平接（等价 overflow:hidden 的胶囊）。
+    /// 半径 3.5 = 线高 7 的一半，见 ClockSurface.axaml 里那条 7px 的 Grid。
+    /// </summary>
+    private static CornerRadius VolumeSegmentCornerRadius(int index, int count)
+    {
+        const double radius = 3.5;
+        if (count <= 1) return new CornerRadius(radius);
+        if (index == 0) return new CornerRadius(radius, 0, 0, radius);
+        if (index == count - 1) return new CornerRadius(0, radius, radius, 0);
+        return default;
+    }
+}
+
+/// <summary>
+/// 音量细线的一段：宽度权重、底色、圆角（段内没有文字）。
+/// 视图侧绑定到 <see cref="Views.VolumeSegmentBorder"/>，属性变化由 Transitions 平滑过渡。
+/// </summary>
+public sealed class VolumeSegmentItem : INotifyPropertyChanged
+{
+    private double _weight = 1.0;
+    private IBrush _fill = Brushes.Transparent;
+    private CornerRadius _cornerRadius;
+
+    /// <summary>段宽权重（等价 CSS flex-grow）：面板按各段权重分配总宽。</summary>
+    public double Weight
+    {
+        get => _weight;
+        set => Set(ref _weight, value);
+    }
+
+    /// <summary>段底色：已到档位用该档位色，未到只画极淡灰。</summary>
+    public IBrush Fill
+    {
+        get => _fill;
+        set => Set(ref _fill, value);
+    }
+
+    /// <summary>段的圆角（首段圆左、末段圆右，中间平接）。</summary>
+    public CornerRadius CornerRadius
+    {
+        get => _cornerRadius;
+        set => Set(ref _cornerRadius, value);
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return;
+        field = value;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }
 
