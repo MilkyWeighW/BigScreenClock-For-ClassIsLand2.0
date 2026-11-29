@@ -101,6 +101,8 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                 {
                     // 先拍一张「大屏还没出现」的干净桌面，供开屏过渡垫底用（不预压暗，压暗由背景层做动画）
                     var restoreShot = ScreenCaptureService.CapturePrimaryScreen(0.0);
+                    // 「当前画面」背景：窗口出现前顺手截一张（这一档不受三种获取时机的约束）
+                    WallpaperService.CaptureCurrentScreenForShow();
                     // 窗口出现前先把内容层收起来，避免第一帧把整个界面「闪」出来
                     _window.PrepareForIntro();
                     _window.WindowState = WindowState.Normal;
@@ -146,6 +148,8 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             // 不能在窗口出现之后再截（那样会把大屏自己截进去）。
             // 压暗不在这里乘：交给 BackgroundLayer 的 IntroVeil 淡入，压暗才有动画。
             var introShot = ScreenCaptureService.CapturePrimaryScreen(0.0);
+            // 「当前画面」背景：同样在这一刻（窗口还没 Show）截一张，避免拍到大屏自己
+            WallpaperService.CaptureCurrentScreenForShow();
             // 窗口出现前先把内容层收起来：否则第一帧会把完整界面先渲染出来（用户反馈的「闪一下」）
             _window.PrepareForIntro();
             _window.WindowState = WindowState.FullScreen;

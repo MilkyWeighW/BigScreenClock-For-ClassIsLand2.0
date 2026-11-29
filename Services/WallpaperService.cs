@@ -154,6 +154,49 @@ public static class WallpaperService
         _ = RetryThemeWatchAsync();
     }
 
+    /// <summary>
+    /// 点开大屏时截一张屏，作为「当前画面」这一档的固定底图。
+    ///
+    /// 用户明确要求：这一档**不受**「只有三种取图时机」的约束——「点开时钟时直接截屏处理即可」。
+    /// 因此它既不在启动时取、也不跟着 CI 换主题色取，每次 Show 都重新拍一张。
+    ///
+    /// 必须在窗口 <c>Show()</c> **之前**调用，否则拍到的就是大屏自己。
+    /// 截屏在调用线程上同步完成（和开屏过渡那张垫底截图同一时机），降采样与烘焙丢线程池。
+    /// </summary>
+    public static void CaptureCurrentScreenForShow()
+    {
+        var settings = Plugin.Settings;
+        if (settings is null) return;
+        if ((BackgroundKind)settings.BackgroundKind != BackgroundKind.CurrentScreen) return;
+
+        var screen = ScreenCaptureService.GetPrimaryScreenPixelSize();
+        // 与获取流程里同一套 a1 规则：短边 ≥ 1440 且模糊半径 > 14 才降到 1.5K。
+        var shouldDownscale = Math.Min(screen.Width, screen.Height) >= TwoKShortSide
+                              && settings.WallpaperBlurRadius > LargeBlurRadius;
+        var captureWidth = shouldDownscale
+            ? ComputeShortSideWidth(screen.Width, screen.Height, OneAndHalfKShortSide)
+            : screen.Width;
+
+        var capture = ScreenCaptureService.CapturePrimaryScreen(0.0, captureWidth);
+        if (capture is null) return;
+
+        _ = Task.Run(() =>
+        {
+            Bitmap? preview = null;
+            try { preview = DownscaleToPreview(capture); } catch { /* 预览图失败不影响大屏 */ }
+
+            try
+            {
+                WallpaperCacheService.ReplaceCurrentScreenSnapshot(capture, preview);
+                RaiseSnapshotChanged();
+            }
+            catch
+            {
+                try { capture.Dispose(); } catch { }
+            }
+        });
+    }
+
     private static async Task RetryThemeWatchAsync()
     {
         for (var attempt = 0; attempt < 30; attempt++)
@@ -399,6 +442,11 @@ public static class WallpaperService
         var screen = ScreenCaptureService.GetPrimaryScreenPixelSize();
         var screenWidth = Math.Max(1, screen.Width);
         var wantsCurrentScreen = kind == BackgroundKind.CurrentScreen;
+
+        // 「当前画面」不受「只有三种取图时机」约束：它是在点开大屏时截的（见 CaptureCurrentScreenForShow）。
+        // 启动 / CI 换主题色这两条触发先直接收工，免得把登录界面之类的东西拍下来当背景。
+        if (wantsCurrentScreen && reason != WallpaperRefreshReason.Manual)
+            return (false, "当前画面会在下次打开大屏时自动截取");
 
         // 「当前画面」每次获取都要截一张干净的桌面：大屏正显示时截屏会拍到自己，直接保留上一次的图，
         // 别为了刷新把唯一一张能用的当前画面换成分屏自拍。用户关掉大屏后再点一次即可。

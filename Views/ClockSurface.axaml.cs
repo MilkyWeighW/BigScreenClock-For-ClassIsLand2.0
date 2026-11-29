@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Media.Transformation;
+using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using LargeScreenClockRevived.Helpers;
@@ -90,7 +91,11 @@ public partial class ClockSurface : UserControl
     {
         InitializeComponent();
 
-        SizeChanged += (_, _) => UpdateSizeDependentLayout();
+        SizeChanged += (_, _) =>
+        {
+            UpdateSizeDependentLayout();
+            ScheduleGlassCapture();   // 玻璃采样的背景快照按大屏尺寸拍，尺寸变了要重拍
+        };
         DataContextChanged += (_, _) =>
         {
             UpdateSizeDependentLayout();
@@ -114,6 +119,7 @@ public partial class ClockSurface : UserControl
         VolumePanel.SizeChanged += (_, _) => ApplyBodyPositions();
         VolumeHost.SizeChanged += (_, _) => ApplyBodyPositions();
         Loaded += (_, _) => ApplyBodyPositions();
+        Loaded += (_, _) => ScheduleGlassCapture();
         Loaded += (_, _) => UpdatePreviewPlaceholders();
         Loaded += (_, _) =>
         {
@@ -329,6 +335,9 @@ public partial class ClockSurface : UserControl
                 ContentLayer.Transitions = null;
                 ContentLayer.Opacity = 1;
             }
+
+            // 开屏时背景可能还在淡入：等它演完再拍一张真实背景给玻璃采样
+            ScheduleGlassCapture();
         }
         finally
         {
@@ -808,6 +817,143 @@ public partial class ClockSurface : UserControl
 
         BackLayer.Apply(settings, IsPreview);
         ApplyQuakeFrost(vm);
+        RefreshGlassBackdrop(settings);
+        ScheduleGlassCapture();
+    }
+
+    // ===== 组件玻璃底（上游 BackdropLayer / LiquidGlass）=====
+
+    /// <summary>玻璃层手里有没有「按真实背景拍的像素快照」；有的话整层不再压暗（拍的时候已经压过）。</summary>
+    private bool _glassUsesSnapshot;
+
+    /// <summary>背景快照排队标记：同一轮里多次请求只拍一张。</summary>
+    private bool _glassCaptureScheduled;
+
+    /// <summary>
+    /// 把玻璃档位与采样参数推给玻璃层。档位上限恒为 Liquid：每块玻璃的实际档位在
+    /// <see cref="ComponentHost"/> 登记时按 <see cref="ComponentLayout.TextMaterial"/> 给，
+    /// 没有登记的组件一块都不会画。
+    /// </summary>
+    private void RefreshGlassBackdrop(PluginSettings settings)
+    {
+        if (DataContext is not FullScreenClockViewModel vm) return;
+
+        Backdrop.SetPalette(vm.Chrome, Color.TryParse(settings.BackgroundColor, out var bg) ? bg : Colors.Black);
+        Backdrop.DrawBackground = false;   // 背景由 BackgroundLayer 画（壁纸 / 网页 / 截图），这层只画玻璃
+        Backdrop.Apply(
+            // 快照拍不到时才退回按自定义图片文件采样；壁纸/截屏/网页没有稳定文件路径
+            settings.BackgroundEnabled && (BackgroundKind)settings.BackgroundKind == BackgroundKind.CustomImage
+                ? BackgroundImageStore.ResolvePath(settings.BackgroundImageFile)
+                : null,
+            settings.BackgroundImageStretch,
+            _glassUsesSnapshot ? 0 : settings.BackgroundDim,
+            (int)GlassMode.Liquid,
+            35, 24, 55, 45,          // glassOpacity / blurRadius / refraction / frost（上游默认值）
+            adjusting: settings.AdjustingLayout,
+            autoGlassFallback: false, // 按用户要求：自动降档先关死
+            resetAdaptiveQuality: false);
+    }
+
+    /// <summary>背景改了 / 尺寸变了 / 开屏结束时排一次「拍真实背景」。Dispatcher 后台优先级，同一轮只拍一张。</summary>
+    private void ScheduleGlassCapture()
+    {
+        if (_glassCaptureScheduled) return;
+        _glassCaptureScheduled = true;
+        Dispatcher.UIThread.Post(CaptureGlassBackground, DispatcherPriority.Background);
+    }
+
+    /// <summary>
+    /// 把 <see cref="BackgroundLayer"/> 当前显示的画面拍成像素，交给玻璃层当采样源。
+    /// 这样玻璃里透出来的就是真实背景（壁纸 / 自定义图片 / 当前画面截屏），而不是按文件猜。
+    /// 采样分辨率折到约 1920 宽：玻璃本来就糊，没必要按 4K 拷一份。
+    /// </summary>
+    private unsafe void CaptureGlassBackground()
+    {
+        _glassCaptureScheduled = false;
+        if (Plugin.Settings is not { } settings) return;
+        if (DataContext is not FullScreenClockViewModel) return;
+
+        // 网页背景在独立 WebView2 窗口里，这块 BackgroundLayer 是透明的，拍不到；
+        // 纯色也没有「图」可采。这两种档不喂快照，退回底色采样（颜色会不准，见回报）。
+        if (!settings.BackgroundEnabled
+            || (BackgroundKind)settings.BackgroundKind is BackgroundKind.WebPage or BackgroundKind.SolidColor)
+        {
+            ClearGlassSnapshot(settings);
+            return;
+        }
+
+        var size = BackLayer.Bounds.Size;
+        if (size.Width < 8 || size.Height < 8) return;
+
+        // 按逻辑像素 1:1 拍：RenderTargetBitmap 是在 visual 自己的坐标里画的，
+        // 这里给的像素尺寸就等于布局尺寸，采样坐标与玻璃层的层内坐标天然对齐（不受 DPI 影响）。
+        var pxW = Math.Max(64, (int)Math.Round(size.Width));
+        var pxH = Math.Max(64, (int)Math.Round(size.Height));
+
+        try
+        {
+            using var snapshot = new RenderTargetBitmap(new PixelSize(pxW, pxH), new Vector(96, 96));
+            snapshot.Render(BackLayer);
+
+            // RenderTargetBitmap 本身没有 Lock：借一张 WriteableBitmap 转一手，再拷成裸像素。
+            var pixels = new uint[pxW * pxH];
+            using (var staging = new WriteableBitmap(new PixelSize(pxW, pxH), new Vector(96, 96),
+                       PixelFormat.Bgra8888, AlphaFormat.Premul))
+            {
+                using var frame = staging.Lock();
+                snapshot.CopyPixels(frame, AlphaFormat.Premul);
+                fixed (uint* dst = pixels)
+                {
+                    var rowBytes = pxW * 4;
+                    for (var y = 0; y < pxH; y++)
+                        Buffer.MemoryCopy((byte*)frame.Address + (long)y * frame.RowBytes,
+                            (byte*)dst + (long)y * rowBytes, rowBytes, rowBytes);
+                }
+            }
+
+            // 玻璃本来就糊，采样没必要按 4K 存：抽稀到 ≤1920 宽，省内存也省 StackBlur 时间
+            var step = Math.Max(1, pxW / 1920);
+            if (step > 1)
+            {
+                var ow = Math.Max(1, pxW / step);
+                var oh = Math.Max(1, pxH / step);
+                var small = new uint[ow * oh];
+                for (var y = 0; y < oh; y++)
+                for (var x = 0; x < ow; x++)
+                    small[y * ow + x] = pixels[(long)y * step * pxW + (long)x * step];
+                pixels = small;
+                pxW = ow;
+                pxH = oh;
+            }
+
+            // 几乎全透明（网页档 / 背景还没出来）就别喂，否则玻璃里会是黑的
+            var opaque = 0;
+            for (var i = 0; i < pixels.Length; i += 97)
+                if ((pixels[i] >> 24) > 0) opaque++;
+            var sampled = Math.Max(1, pixels.Length / 97);
+            if (opaque * 10 < sampled)
+            {
+                ClearGlassSnapshot(settings);
+                return;
+            }
+
+            _glassUsesSnapshot = true;
+            Backdrop.SetExternalBackground(pixels, new PixelSize(pxW, pxH));
+            RefreshGlassBackdrop(settings);
+        }
+        catch
+        {
+            // 拍不到就退回按文件/底色采样：颜色会不准，但不崩
+            ClearGlassSnapshot(settings);
+        }
+    }
+
+    private void ClearGlassSnapshot(PluginSettings settings)
+    {
+        if (!_glassUsesSnapshot) return;
+        _glassUsesSnapshot = false;
+        Backdrop.SetExternalBackground(null, default);
+        RefreshGlassBackdrop(settings);
     }
 
     /// <summary>

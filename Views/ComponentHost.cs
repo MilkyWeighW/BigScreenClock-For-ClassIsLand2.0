@@ -21,7 +21,8 @@ namespace LargeScreenClockRevived.Views;
 /// - 缩放（RenderTransform，不参与布局，所以拉大拉小不会把别的组件挤走）；
 /// - 水平/垂直位移（同样是 RenderTransform，单位是大屏宽/高的百分比）；
 /// - 非等比拉伸（<see cref="ComponentLayout.StretchX"/>/<see cref="ComponentLayout.StretchY"/>，即「长宽比」）；
-/// - 字体（族/字号/字重）、逐组件前景色、文字材质（磨砂 / 液态玻璃）。
+/// - 字体（族/字号/字重）、逐组件前景色、文字材质（由背景层画在内容下面的玻璃底：
+///   半透明 / 磨砂 / 真•高光折射，见 <see cref="BackdropLayer"/>）。
 ///
 /// 显不显示、排在分区里的第几位由 <see cref="ClockSurface"/> 统一处理（那两件事要读 VM 的
 /// 显示条件、还要动兄弟控件的顺序，放在外壳里够不着），这里只管「画在哪、多大、字长什么样」。
@@ -45,11 +46,17 @@ public class ComponentHost : ContentControl
     /// <summary>挂着的设置对象（用来听「一键重置把整张布局字典换掉」这种结构性变更）。</summary>
     private PluginSettings? _settings;
 
-    /// <summary>内容呈现器：遍历里面的文字块、套字体与文字材质都以它为根。</summary>
+    /// <summary>内容呈现器：遍历里面的文字块、套字体与前景色都以它为根。</summary>
     private ContentPresenter? _presenter;
 
-    /// <summary>当前挂着的文字材质层；没有材质时为 null（无材质零开销）。</summary>
-    private TextMaterialLayer? _materialLayer;
+    /// <summary>登记给背景层的玻璃目标（没有材质 / 贴纸 / 还没找到背景层时为 null）。</summary>
+    private GlassTarget? _glassTarget;
+
+    /// <summary>负责画玻璃的背景层（ClockSurface 里的那一层，按类型在所在 ClockSurface 里找）。</summary>
+    private BackdropLayer? _backdrop;
+
+    /// <summary>「背景层还没挂上」时挂的补挂回调（只在材质开启时挂）。</summary>
+    private bool _glassRetryHooked;
 
     /// <summary>
     /// 已经改过的文字块 → 它自己的原始字体值（以及最后一次写进去的值，见 <see cref="FontState"/>）。
@@ -87,16 +94,16 @@ public class ComponentHost : ContentControl
         set => SetValue(ComponentIdProperty, value);
     }
 
-    /// <summary>当前挂着的文字材质层（null = 没有材质；调试/截图时可据此判断走了哪条路径）。</summary>
-    public TextMaterialLayer? MaterialLayer => _materialLayer;
+    /// <summary>当前登记的玻璃目标（null = 没有材质 / 贴纸；调试/截图时可据此判断走了哪条路径）。</summary>
+    public GlassTarget? MaterialTarget => _glassTarget;
 
     /// <summary>这个外壳是不是贴纸（<c>image:实例id</c>）。贴纸只是图片，字体/文字材质/自定义颜色一律不碰。</summary>
     private bool IsSticker => ComponentIds.TryGetImageInstanceId(ComponentId, out _);
 
     /// <summary>
     /// 模板只有一层内容呈现器。
-    /// 文字材质不在这里加任何控件：它是直接改文字字形填充（Foreground/Effect）的，不需要视觉节点，
-    /// 更不会在文字背后垫一块外框薄片。
+    /// 文字材质不在这里加任何控件：玻璃底由背景层（<see cref="BackdropLayer"/>）统一画在内容下面，
+    /// 这里只负责把这块外壳登记成它的一块玻璃目标。
     /// </summary>
     private static Control CreateTemplate(ComponentHost host, INameScope scope)
     {
@@ -189,7 +196,7 @@ public class ComponentHost : ContentControl
 
         UnhookForegroundUpdates();
         RestoreTextFonts();
-        RemoveMaterialLayer();
+        DetachGlass();
         RestoreTextAccents();
         RestoreIconAccents();
     }
@@ -220,13 +227,17 @@ public class ComponentHost : ContentControl
         if (_layout is not { } layout) return;
 
         // 模板可能还没应用（OnAttachedToVisualTree 早于模板套用），此时 _presenter 都是 null，
-        // 文字材质会被误判成「没地方挂」。先逼一次模板，保证第一次 Apply 就能把材质层建出来。
+        // 上色/字体会被误判成「没地方挂」。先逼一次模板，保证第一次 Apply 就能接上文字树。
         ApplyTemplate();
 
         // 不透明度不是变换，单独作用在整块壳上；默认 1 = 等于没有这一层。
         Opacity = layout.Opacity;
 
         ApplyTransform(layout);
+
+        // 缩放/拉伸/位移只改 RenderTransform，不触发布局；玻璃层是照着布局回调重算矩形的，
+        // 所以这里主动让它按新变换重算一次（没开材质时 _glassTarget 为 null，零开销）。
+        if (_glassTarget is not null) _backdrop?.InvalidateGlass();
 
         // 贴纸只是图片：不套字体、不套文字材质、不改前景色。
         // 这几项在贴纸布局里本来就不该有（老配置的残留由 PluginSettings.MigrateStickerFontDefaults 清掉），
@@ -235,7 +246,7 @@ public class ComponentHost : ContentControl
         {
             UnhookForegroundUpdates();
             RestoreTextFonts();
-            RemoveMaterialLayer();
+            DetachGlass();
             RestoreTextAccents();
             RestoreIconAccents();
             return;
@@ -243,6 +254,7 @@ public class ComponentHost : ContentControl
 
         ApplyTextFonts(layout);
         ApplyForeground(layout);
+        ApplyGlass(layout);
     }
 
     /// <summary>
@@ -452,40 +464,21 @@ public class ComponentHost : ContentControl
         _textFonts.Clear();
     }
 
-    // ===== 逐组件前景色 + 文字材质 =====
+    // ===== 逐组件前景色 =====
 
     /// <summary>
-    /// 逐组件前景色（<see cref="ComponentLayout.AccentColor"/>）与文字材质都改「文字/图标的前景色」，
-    /// 两者会互相覆盖，所以必须由这里统一决定谁写：
-    /// - 套了文字材质：文字前景交给 <see cref="TextMaterialLayer"/>（它按自定义颜色当基准色重建画刷）；
-    /// - 没套材质：文字前景用普通 SetCurrentValue 覆盖成自定义颜色；
-    /// - 图标永远只上色、不套材质（模糊/投影会让图标边缘发虚，读不清）。
-    /// 两条路都保留「原始值快照」，改回「跟随主题色」时把绑定值还原回去（不断绑定）。
+    /// 逐组件前景色（<see cref="ComponentLayout.AccentColor"/>）：文字与图标都用 SetCurrentValue
+    /// 覆盖成自定义颜色，并留原始值快照，改回「跟随主题色」时还原（不断绑定）。
+    ///
+    /// 文字材质不再改文字前景：玻璃底由 <see cref="BackdropLayer"/> 画在内容下面，
+    /// 文字照常按主题色/自定义色画在玻璃上面。
     /// </summary>
     private void ApplyForeground(ComponentLayout layout)
     {
         var accentColor = TryParseColor(layout.AccentColor);
         IBrush? accentBrush = accentColor is { } color ? new SolidColorBrush(color) : null;
-        var mode = (TextMaterialMode)layout.TextMaterial;
-        var useMaterial = mode != TextMaterialMode.None && _presenter is not null;
 
-        if (useMaterial)
-        {
-            // 先把上一轮的普通颜色覆盖还原：材质要以文字「没被覆盖时」的绑定值为原始快照，
-            // 否则以后还原材质会把自定义颜色当成原始色，跟随主题色就回不去了。
-            RestoreTextAccents();
-
-            _materialLayer ??= new TextMaterialLayer();
-            _materialLayer.Mode = mode;
-            _materialLayer.AttachSource(_presenter!);
-            _materialLayer.SetAccentColor(accentColor);
-        }
-        else
-        {
-            RemoveMaterialLayer();
-            ApplyTextAccents(accentBrush);
-        }
-
+        ApplyTextAccents(accentBrush);
         ApplyIconAccents(accentBrush);
 
         // 自定义颜色生效时，组件里会现生现灭的文字/图标（计数片段、预警条目……）也要跟上：
@@ -524,7 +517,7 @@ public class ComponentHost : ContentControl
         }
 
         var brush = new SolidColorBrush(color);
-        if (_materialLayer is null) ApplyTextAccents(brush);
+        ApplyTextAccents(brush);
         ApplyIconAccents(brush);
     }
 
@@ -705,18 +698,86 @@ public class ComponentHost : ContentControl
         return property;
     }
 
-    // ===== 文字材质 =====
+    // ===== 文字材质（背景层画的玻璃底）=====
 
     /// <summary>
-    /// 摘掉文字材质层并还原被改过的文字（材质改回「无」/组件离树时）。
-    /// 材质层不是控件、不加任何视觉节点：它直接改每块文字的 Foreground 与 Effect，
-    /// 所以文字本身像磨砂/液态玻璃，而不是在背后垫一块玻璃。
+    /// 把这块组件登记给 <see cref="BackdropLayer"/> 当玻璃目标。材质档位取
+    /// <see cref="ComponentLayout.TextMaterial"/>（0 关闭 / 1 半透明 / 2 磨砂 / 3 真•高光折射）。
+    ///
+    /// 材质不碰文字本身：它是由背景层在**内容下面**画的一块真玻璃（玻璃底 + 折射）。
+    /// 玻璃矩形每次布局都由 BackdropLayer 从这块外壳的实测矩形和渲染变换重新算，
+    /// 所以缩放 / 拉伸 / 位移之后玻璃会跟着走，不会和组件错位。
     /// </summary>
-    private void RemoveMaterialLayer()
+    private void ApplyGlass(ComponentLayout layout)
     {
-        if (_materialLayer is null) return;
-        _materialLayer.DetachSource();
-        _materialLayer = null;
+        if (IsSticker) { DetachGlass(); return; }
+        if (layout.TextMaterial <= 0) { DetachGlass(); return; }
+
+        if (_backdrop is null) _backdrop = FindBackdropLayer();
+        if (_backdrop is null)
+        {
+            // 背景层可能比内容晚挂上：等下一次布局再找。
+            HookGlassRetry();
+            return;
+        }
+
+        if (_glassTarget is null)
+        {
+            _glassTarget = new GlassTarget { Visual = this };
+            _backdrop.RegisterGlassTarget(_glassTarget);
+        }
+
+        var mode = (GlassMode)layout.TextMaterial;
+        if (_glassTarget.Mode != mode)
+        {
+            _glassTarget.Mode = mode;
+            _backdrop.InvalidateGlass();
+        }
+
+        UnhookGlassRetry();
+    }
+
+    /// <summary>在所在的 ClockSurface 里按类型找背景层（预览那份也会找到它自己那一层）。</summary>
+    private BackdropLayer? FindBackdropLayer()
+    {
+        _surface ??= this.FindAncestorOfType<ClockSurface>();
+        return _surface?.GetVisualDescendants().OfType<BackdropLayer>().FirstOrDefault();
+    }
+
+    private void HookGlassRetry()
+    {
+        if (_glassRetryHooked) return;
+        _glassRetryHooked = true;
+        LayoutUpdated += OnLayoutUpdatedForGlass;
+    }
+
+    private void UnhookGlassRetry()
+    {
+        if (!_glassRetryHooked) return;
+        _glassRetryHooked = false;
+        LayoutUpdated -= OnLayoutUpdatedForGlass;
+    }
+
+    private void OnLayoutUpdatedForGlass(object? sender, EventArgs e)
+    {
+        if (_layout is not { } layout || IsSticker || layout.TextMaterial <= 0)
+        {
+            UnhookGlassRetry();
+            return;
+        }
+        ApplyGlass(layout);
+    }
+
+    /// <summary>摘掉玻璃目标（材质改回「关闭」/ 贴纸 / 组件离树时）。</summary>
+    private void DetachGlass()
+    {
+        UnhookGlassRetry();
+        if (_glassTarget is { } target)
+        {
+            _backdrop?.UnregisterGlassTarget(target);
+            _glassTarget = null;
+        }
+        _backdrop = null;
     }
 
     /// <summary>一块文字的字体原始值 + 最后一次写进去的值（区分「我们的覆盖」与「外部改过」）。</summary>

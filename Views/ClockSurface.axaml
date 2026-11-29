@@ -30,6 +30,12 @@
              ApplyBodyPositions 那套定位与写回不受影响）。 -->
         <views:BackgroundLayer x:Name="BackLayer" Grid.RowSpan="2"/>
 
+        <!-- 组件玻璃底（上游 BackdropLayer / LiquidGlass）：垫在背景层之上、内容层之下。
+             背景仍由 BackgroundLayer 画，这一层只负责在各组件的内容区域下面画玻璃（玻璃底 + 折射）；
+             要垫玻璃的组件由 ComponentHost 自己登记，档位取各自的「文字材质」设置，
+             采样源是 ClockSurface 把 BackgroundLayer 当前画面拍成的像素快照。 -->
+        <views:BackdropLayer x:Name="Backdrop" Grid.RowSpan="2"/>
+
         <!-- 内容层：开屏时整层淡入（背景先出来、文字随后浮上来）。
              包在外面的这一层只做透明度动画，里面的布局与绑定与原来完全一致。 -->
         <Grid x:Name="ContentLayer" Grid.RowSpan="2">

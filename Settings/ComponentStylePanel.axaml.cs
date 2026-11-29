@@ -289,7 +289,19 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
         return Color.TryParse(hex, out var color) ? color : null;
     }
 
-    /// <summary>文字材质下标（0 无 / 1 磨砂 / 2 液态玻璃）。</summary>
+    /// <summary>
+    /// 「文字材质」下拉的档位名，与上游 <see cref="GlassMode"/> 的中文名一致：
+    /// 关闭 / 半透明 / 磨砂 / 真•◯◯玻璃。
+    /// </summary>
+    public IReadOnlyList<string> TextMaterialOptions { get; } = new[]
+    {
+        GlassModeNames.Name(GlassMode.Off),
+        GlassModeNames.Name(GlassMode.Translucent),
+        GlassModeNames.Name(GlassMode.Frosted),
+        GlassModeNames.Name(GlassMode.Liquid),
+    };
+
+    /// <summary>文字材质下标（0 关闭 / 1 半透明 / 2 磨砂 / 3 真•◯◯玻璃）。</summary>
     public int TextMaterialIndex
     {
         get => _layout?.TextMaterial ?? 0;

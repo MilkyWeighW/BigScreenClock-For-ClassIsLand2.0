@@ -118,18 +118,15 @@
                 </controls2:SettingsExpanderItem.Footer>
             </controls2:SettingsExpanderItem>
 
-            <!-- 文字材质：只改文字字形本身的填充（渐变 + 轻微模糊/投影），
-                 不加外框、不垫底色，也不套图标（图标套模糊会边缘发虚、读不清）。 -->
+            <!-- 文字材质：在组件内容下面垫一块真的玻璃底（源自上游 BackdropLayer / LiquidGlass），
+                 档位名与上游 GlassMode 一致；不套图标、只盖这块组件的内容区域。 -->
             <controls2:SettingsExpanderItem Content="文字材质"
-                                            Description="只改文字字形本身（无外框、无底色）；磨砂/液态玻璃在透明窗口（原生模糊）下效果最好。"
+                                            Description="在组件下面垫一块玻璃（玻璃底 + 折射），不是改文字本身；半透明最省性能，磨砂/折射在背景图下最明显。"
                                             IsVisible="{Binding !IsSticker}">
                 <controls2:SettingsExpanderItem.Footer>
-                    <ComboBox Width="150" SelectedIndex="{Binding TextMaterialIndex, Mode=TwoWay}"
-                              VerticalAlignment="Center">
-                        <ComboBoxItem Content="无"/>
-                        <ComboBoxItem Content="磨砂"/>
-                        <ComboBoxItem Content="液态玻璃"/>
-                    </ComboBox>
+                    <ComboBox Width="150" ItemsSource="{Binding TextMaterialOptions}"
+                              SelectedIndex="{Binding TextMaterialIndex, Mode=TwoWay}"
+                              VerticalAlignment="Center"/>
                 </controls2:SettingsExpanderItem.Footer>
             </controls2:SettingsExpanderItem>
 

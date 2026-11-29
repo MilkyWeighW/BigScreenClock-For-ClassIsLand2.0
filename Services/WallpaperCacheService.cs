@@ -119,6 +119,33 @@ public static class WallpaperCacheService
         }
     }
 
+    /// <summary>
+    /// 只替换「当前画面」这一路的槽位（其它槽位原样保留）。
+    ///
+    /// 为什么需要单独一个入口：这一档的图是「点开大屏时截一张」，与壁纸的三种获取时机无关；
+    /// 走 <see cref="ReplaceSnapshot"/> 会把壁纸槽位一起清掉，切回壁纸档就得等下一次获取。
+    /// </summary>
+    public static void ReplaceCurrentScreenSnapshot(Bitmap image, Bitmap? preview)
+    {
+        lock (CacheGate)
+        {
+            foreach (var slot in new[] { WallpaperPixelSlot.CurrentScreen2, WallpaperPixelSlot.CurrentScreen3 })
+            {
+                if (!Snapshot.TryGetValue(slot, out var old)) continue;
+                Snapshot.Remove(slot);
+                try { old.Dispose(); } catch { }
+            }
+
+            Snapshot[WallpaperPixelSlot.CurrentScreen2] = image;
+            if (preview is not null) Snapshot[WallpaperPixelSlot.CurrentScreen3] = preview;
+
+            // 代数 +1：模糊成品按 (代数, 槽位, 半径) 缓存，换图后旧成品自然失效
+            _generation++;
+            ClearProcessedLocked();
+            DeleteDiskCacheLocked();
+        }
+    }
+
     /// <summary>清空壁纸这一路的全部缓存：槽位主副本、内存/弱引用成品、磁盘 PNG。失败不抛。</summary>
     public static void PurgeAll()
     {

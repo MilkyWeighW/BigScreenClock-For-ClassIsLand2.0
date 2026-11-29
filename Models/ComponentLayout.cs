@@ -44,11 +44,11 @@ public sealed class ComponentLayout : INotifyPropertyChanged
     /// <summary>非等比拉伸上限（3 = 横向拉到三倍）。</summary>
     public const double MaxStretch = 3.0;
 
-    /// <summary>文字材质（0 无 / 1 磨砂 / 2 液态玻璃，见 <see cref="TextMaterialMode"/>）。</summary>
+    /// <summary>文字材质（0 关闭 / 1 半透明 / 2 磨砂 / 3 真•高光折射，见 <see cref="GlassMode"/>）。</summary>
     public const int MinTextMaterial = 0;
 
-    /// <summary>文字材质最大档位。</summary>
-    public const int MaxTextMaterial = 2;
+    /// <summary>文字材质最大档位（= <see cref="GlassMode.Liquid"/>，与上游玻璃档位一一对应）。</summary>
+    public const int MaxTextMaterial = (int)GlassMode.Liquid;
 
     private double _scale = 1.0;
     private double _offsetX;
@@ -113,8 +113,9 @@ public sealed class ComponentLayout : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// 组件文字材质（0 无 / 1 磨砂 / 2 液态玻璃，见 <see cref="TextMaterialMode"/>）。
-    /// 只覆盖文字外框，不铺满组件整块范围。
+    /// 组件文字材质（0 关闭 / 1 半透明 / 2 磨砂 / 3 真•高光折射，见 <see cref="GlassMode"/>）。
+    /// 语义沿用上游的组件玻璃底：在组件内容下面垫一块玻璃（玻璃底 + 折射），
+    /// 不是改文字字形填充；取值与上游 <c>PluginSettings.GlassMode</c> 的整数完全一致。
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int TextMaterial
