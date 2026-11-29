@@ -293,9 +293,9 @@ public static class ComponentCatalog
         new("clockMinute", "分", "大屏中央时钟的分钟数字。", "\uF361"),
         new("clockSecond", "秒", "大屏中央时钟的秒数字。", "\uF361"),
         new("clockMs", "毫秒", "大屏中央时钟的百分秒（两位，如 07）。", "\uF361", DefaultEnabled: false),
-        // 下面三项与 ClassIsland 主界面（顶部课表栏）上的信息重合：1.4.0.0 起默认隐藏，
-        // 老配置里已经显式开着的仍按用户的设置显示（迁移不覆盖 Enabled，只影响新补出来的布局）。
-        new("date", "日期", "右上角的日期与副标题。", "\uE304", DefaultEnabled: false),
+        // 出厂预设里日期是显示的（右上角那行）；老配置里已经显式关掉的仍按用户的设置来
+        // （迁移不覆盖 Enabled，只影响新补出来的布局）。
+        new("date", "日期", "右上角的日期与副标题。", "\uE304"),
         new("weather", "天气", "顶部左侧的天气图标、气温与字幕。", "\uF467", DefaultEnabled: false),
         new("rainMerge", "降雨提醒（顶部）", "顶部那行里合并显示的「多久下雨」。", "\uF453", DefaultEnabled: false),
         new("countdownMerge", "倒计时（顶部）", "顶部那行里合并显示的倒计时。", "\uE161", DefaultEnabled: false),

@@ -749,25 +749,36 @@
                                                 Description="{Binding ThemeAccentHint}"
                                                 IconSource="{controls1:FluentIconSource &#xE790;}">
                         <controls2:SettingsExpander.Footer>
-                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <cp:ColorPicker Width="90" Height="28" IsAccentColorsVisible="False"
-                                                IsEnabled="{Binding IsAccentEditable}"
-                                                Color="{Binding ThemeAccentColorValue, Mode=TwoWay}">
-                                    <cp:ColorPicker.Content>
-                                        <Border Background="{Binding ThemeAccentBrush}" CornerRadius="4"
-                                                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                                                BorderThickness="1"/>
-                                    </cp:ColorPicker.Content>
-                                </cp:ColorPicker>
-                                <TextBlock Text="{Binding ThemeAccentText}" FontSize="12"
-                                           VerticalAlignment="Center"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                            </StackPanel>
+                            <Border Width="56" Height="24" CornerRadius="4" VerticalAlignment="Center"
+                                    Background="{Binding ThemeAccentBrush}"
+                                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                    BorderThickness="1"/>
                         </controls2:SettingsExpander.Footer>
                         <controls2:SettingsExpanderItem Content="跟随 ClassIsland 主题色"
                                                         Description="从 ClassIsland 当前主题读取强调色；读取失败或没有主题服务时回退到插件默认色。">
                             <controls2:SettingsExpanderItem.Footer>
                                 <ToggleSwitch IsChecked="{Binding FollowClassIslandAccent, Mode=TwoWay}"/>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                        <!-- 1.5.1：颜色选择器独立成一行，并给足宽度。以前它和一段长说明一起挤在
+                             Expander 的 Footer 里，右侧被容器裁掉一截，看起来就是「点不动」。 -->
+                        <controls2:SettingsExpanderItem Content="自定义颜色"
+                                                        Description="关掉上面的「跟随」后可自由设定，改完立即生效。"
+                                                        IsEnabled="{Binding IsAccentEditable}">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding ThemeAccentText}" FontSize="12"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                    <cp:ColorPicker Width="200" Height="32" IsAccentColorsVisible="False"
+                                                    Color="{Binding ThemeAccentColorValue, Mode=TwoWay}">
+                                        <cp:ColorPicker.Content>
+                                            <Border Background="{Binding ThemeAccentBrush}" CornerRadius="4"
+                                                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                                    BorderThickness="1"/>
+                                        </cp:ColorPicker.Content>
+                                    </cp:ColorPicker>
+                                </StackPanel>
                             </controls2:SettingsExpanderItem.Footer>
                         </controls2:SettingsExpanderItem>
                     </controls2:SettingsExpander>
@@ -890,17 +901,16 @@
                             </controls2:SettingsExpanderItem.Footer>
                         </controls2:SettingsExpanderItem>
 
-                        <!-- ===== 图层（1.4.3.0）=====
-                             三层（I 基础 / II 滤镜 / III 动漫）共用这一组普通设置：
-                             先用「图层」下拉选一层，下面这些控件就改那一层，不再摊成三个折叠组。 -->
+                        <!-- ===== 图层 =====
+                             I 基础 / II 滤镜共用这一组普通设置：先用「图层」下拉选一层，下面这些控件就改那一层。
+                             III（动漫层）由程序控制（开屏截图那一层），不在设置页暴露 —— 方案要求只有 I / II / IV 可改。 -->
                         <controls2:SettingsExpanderItem Content="图层"
-                                                        Description="基础层（I）/ 滤镜层（II）/ 动漫层（III）">
+                                                        Description="基础层（I）/ 滤镜层（II）；动漫层（III）由程序控制">
                             <controls2:SettingsExpanderItem.Footer>
                                 <ComboBox SelectedIndex="{Binding SelectedLayerIndex, Mode=TwoWay}"
                                           FontSize="13" MinWidth="180">
                                     <ComboBoxItem Content="基础层（I）"/>
                                     <ComboBoxItem Content="滤镜层（II）"/>
-                                    <ComboBoxItem Content="动漫层（III）"/>
                                 </ComboBox>
                             </controls2:SettingsExpanderItem.Footer>
                         </controls2:SettingsExpanderItem>

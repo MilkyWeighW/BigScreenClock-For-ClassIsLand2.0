@@ -97,6 +97,10 @@ public partial class ClockSurface : UserControl
     {
         InitializeComponent();
 
+        // IV（组件层）跟着 I/II 一起放大：开屏时 ContentLayer 从「最终 × 景深比例」收到 1。
+        ContentLayer.RenderTransform = _contentScale;
+        ContentLayer.RenderTransformOrigin = RelativePoint.Center;
+
         SizeChanged += (_, _) =>
         {
             UpdateSizeDependentLayout();
@@ -240,7 +244,7 @@ public partial class ClockSurface : UserControl
         // 不摘的话每开一次设置页预览就多留一份控件树。
         DisposeVolumeSegmentBindings();
         CancelContentIntro();
-        StopContentIntroFade();
+        ResetContentIntroScale();
     }
 
     private void OnNoisySegmentsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
@@ -342,7 +346,7 @@ public partial class ClockSurface : UserControl
         if (IsPreview) return;
         // 作废还在等背景层的那一轮：它的 await 醒来后不能再动 ContentLayer。
         CancelContentIntro();
-        StopContentIntroFade();
+        ResetContentIntroScale();
         // 上一次退出淡出若被打断/刚结束，整面可能停在半透明：下次开屏必须从全不透明开始。
         Opacity = 1;
         // 只负责瞬时收起：淡入改由 PlayIntroAsync 用 DispatcherTimer 显式驱动，
@@ -372,8 +376,6 @@ public partial class ClockSurface : UserControl
         if (IsPreview) return;
 
         // 新一次开屏直接覆盖旧流程（快速 Hide→Show 时上一轮可能还等在背景层时间线上）。
-        // 旧轮的回调与 await 之后都会检查自己那枚令牌，被取消就什么都不做；
-        // 这样既不会吞掉第二次开屏，也不会出现两套淡入定时器同时改 ContentLayer。
         CancelContentIntro();
         var cts = new CancellationTokenSource();
         _contentIntroCts = cts;
@@ -383,8 +385,8 @@ public partial class ClockSurface : UserControl
             // 没有设置就演不了：别把内容层留在隐藏状态，直接显示
             try
             {
-                StopContentIntroFade();
                 ContentLayer.Opacity = 1;
+                ResetContentIntroScale();
             }
             finally
             {
@@ -393,37 +395,38 @@ public partial class ClockSurface : UserControl
             return;
         }
 
-        var fadeMs = Math.Max(16, (int)Math.Round(520 / Math.Clamp(settings.AnimationSpeed, 0.5, 2.0)));
+        // IV 的淡入与放大完全由背景层时间线驱动（onIntroFrame）：同一条缓动、同一段时长，
+        // 不会出现「背景在淡入、组件层却各演各的」。只有 base = C（截屏）才有放大部分。
+        var zoomIntro = (BackgroundKind)settings.BackgroundKind == BackgroundKind.CurrentScreen;
+        var depth = zoomIntro
+            ? Math.Clamp((settings.BaseLayer?.DepthZoom ?? 100) / 100.0, 1.0, 1.8)
+            : 1.0;
+
+        // 等背景层起跑期间必须一直不可见：期间露出来一帧就是「组件层先闪一下」。
+        ContentLayer.Opacity = 0;
+        _contentScale.ScaleX = depth;
+        _contentScale.ScaleY = depth;
+
         try
         {
-            StopContentIntroFade();
-            ContentLayer.Opacity = 0;
-            await BackLayer.PlayIntroAsync(settings, () =>
+            await BackLayer.PlayIntroAsync(settings, null, priorScreenshot, progress =>
             {
-                // 被新一轮开屏 / PrepareIntro 取代：旧轮的回调不许再动内容层。
+                // 被新一轮开屏 / PrepareIntro 取代：旧轮不许再动内容层。
                 if (cts.IsCancellationRequested) return;
-                StartContentIntroFade(fadeMs);
-            }, priorScreenshot);
 
-            // 这一轮已经被取代：后面的兜底不能再动内容层，否则会把新轮的淡入打回去/再起一条定时器。
+                ContentLayer.Opacity = progress;
+                var scale = depth + (1 - depth) * progress;
+                _contentScale.ScaleX = scale;
+                _contentScale.ScaleY = scale;
+            });
+
+            // 这一轮已经被取代：后面的兜底不能再动内容层，否则会把新轮的淡入打回去。
             if (cts.IsCancellationRequested) return;
-
-            // 兜底：背景过渡被中途取消（窗口又 Hide 了等）时回调可能没跑到，
-            // 别让内容层一直停在隐藏状态。只在「淡入根本没开始」时补一次 ——
-            // 定时器已经在跑就别重开（重开会把 opacity 从当前值拉回 0 再淡一遍，看着像闪一下）。
-            if (_contentIntroTimer is null && ContentLayer.Opacity < 0.99) StartContentIntroFade(fadeMs);
-
-            // 1.4.3.0：玻璃采样已经整套停用，这里不再排「等背景演完拍一张」的后台任务。
         }
         catch (Exception ex)
         {
             // 任何异常都不能把内容层留在 0（大屏看起来会像没画东西）：记录后直接显示。
             BackgroundDiagnostics.Write("intro-error", "content-intro", ex);
-            if (!cts.IsCancellationRequested)
-            {
-                StopContentIntroFade();
-                ContentLayer.Opacity = 1;
-            }
         }
         finally
         {
@@ -432,60 +435,25 @@ public partial class ClockSurface : UserControl
             {
                 _contentIntroCts = null;
 
-                // 这一轮已到终点，内容层必须可见：淡入定时器还在跑就让它自己走到 1（别在这里硬置 1
-                // 打断一次正常淡入）；只有根本没在跑、又还藏着时才直接显示，保证任何路径都不会停在 0。
-                if (_contentIntroTimer is null && ContentLayer.Opacity < 0.99)
+                // 没被取代：无论回调有没有跑到终点，收尾时内容层都必须可见、大小归位。
+                if (!cts.IsCancellationRequested)
                 {
-                    StopContentIntroFade();
                     ContentLayer.Opacity = 1;
+                    ResetContentIntroScale();
                 }
             }
             cts.Dispose();
         }
     }
+    /// <summary>IV（组件层）开屏放大：挂在整个 ContentLayer 上，随背景层同一缓动收到 1。</summary>
+    private readonly ScaleTransform _contentScale = new(1, 1);
 
-    /// <summary>内容层淡入的驱动定时器（16ms 一帧，把 Opacity 从 0 推到 1）。</summary>
-    private DispatcherTimer? _contentIntroTimer;
-
-    /// <summary>
-    /// 显式驱动内容层淡入：每 16ms 按 <see cref="CubicEaseOut"/> 把 ContentLayer.Opacity 从 0 推到 1，
-    /// 到点后停在 1 并停表。
-    ///
-    /// 为什么不用 Transitions：ContentLayer 上那份过渡会被 PrepareIntro / 重新开屏 / 别处的
-    /// Transitions 赋值清掉，一被清掉就「啪」地硬切，也就是用户反馈的「开屏动画又丢了」。
-    /// 现在只有这个定时器在改透明度，谁清谁都不影响。时间基准用 Stopwatch（不数 Tick），掉帧不会拉长总时长。
-    /// </summary>
-    private void StartContentIntroFade(int durationMs)
+    /// <summary>IV 的放大归位（收尾 / 被打断时调用，避免停在半放大）。</summary>
+    private void ResetContentIntroScale()
     {
-        StopContentIntroFade();
-
-        if (durationMs <= 0)
-        {
-            ContentLayer.Opacity = 1;
-            return;
-        }
-
-        var easing = new CubicEaseOut();
-        var elapsed = System.Diagnostics.Stopwatch.StartNew();
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        timer.Tick += (_, _) =>
-        {
-            var t = Math.Clamp(elapsed.Elapsed.TotalMilliseconds / durationMs, 0.0, 1.0);
-            ContentLayer.Opacity = t >= 1.0 ? 1.0 : easing.Ease(t);
-            if (t >= 1.0) StopContentIntroFade();
-        };
-        _contentIntroTimer = timer;
-        timer.Start();
+        _contentScale.ScaleX = 1;
+        _contentScale.ScaleY = 1;
     }
-
-    /// <summary>停掉内容层淡入定时器（重开屏 / 这份面离树时调用，避免留下悬挂回调）。</summary>
-    private void StopContentIntroFade()
-    {
-        _contentIntroTimer?.Stop();
-        _contentIntroTimer = null;
-    }
-
-    /// <summary>
     /// 作废「当前这一轮内容层开屏」：取消它的令牌并清掉「在跑」的标记。
     /// 被取消的那一轮醒过来后既不会改 ContentLayer，也不会再起淡入定时器；
     /// 它自己持有的令牌实例仍由它的 finally 负责 Dispose。

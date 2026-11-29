@@ -42,11 +42,12 @@ public class PluginSettings : INotifyPropertyChanged
     private int _courseInfoFontSize = 20;
     private int _countFontSize = 20;
     private int _themeMode;
-    private int _appliedPaletteVariant = ClockTheme.VariantUnknown;
+    // 默认外观走深色那套（与出厂预设一致）；-1 是「还没进过主题系统」的迁移标记。
+    private int _appliedPaletteVariant = ClockTheme.VariantDark;
     private bool _backgroundEnabled = false;
-    private bool _backgroundSectionExpanded;
-    private int _backgroundKind = (int)LargeScreenClockRevived.Models.BackgroundKind.SolidColor;
-    private double _currentScreenZoom = 1.15;
+    private bool _backgroundSectionExpanded = true;
+    private int _backgroundKind = (int)LargeScreenClockRevived.Models.BackgroundKind.CurrentScreen;
+    private double _currentScreenZoom = 1.24;
     private double _currentScreenDim = -30;
     private int _backgroundThemeMode;
     private string _backgroundImageFile = "";
@@ -68,7 +69,7 @@ public class PluginSettings : INotifyPropertyChanged
     private bool _pauseWhenMinimized = true;
     private int _minimizePauseMinutes = 5;
     private bool _showCameraReminder = true;
-    private double _cameraAlertFontSize = MinCameraAlertFontSize;
+    private double _cameraAlertFontSize = 16;
     private bool _showEarthquakeReminder = true;
     private bool _cameraListFilled;
     private ObservableCollection<string> _monitoredCameras = new();
@@ -342,7 +343,7 @@ public class PluginSettings : INotifyPropertyChanged
         set { _stickerMigrationVersion = value; OnPropertyChanged(); }
     }
 
-    private int _stickerMigrationVersion;
+    private int _stickerMigrationVersion = 1;
 
     /// <summary>
     /// 补齐贴纸列表：老的单图配置包装成第一个实例；顺手补上每个实例的组件布局。
@@ -438,7 +439,7 @@ public class PluginSettings : INotifyPropertyChanged
         set { _followClassIslandAccent = value; OnPropertyChanged(); }
     }
 
-    private string _themeAccentColor = "";
+    private string _themeAccentColor = "#005A9E";
 
     /// <summary>
     /// 大屏全局字体族（空 = 内置默认：微软雅黑 / 黑体 / sans-serif 回退）。
@@ -484,7 +485,8 @@ public class PluginSettings : INotifyPropertyChanged
 
     // ===== 1.4.3.0：四层背景（base / filter / anime / components）=====
 
-    private BackdropLayerSettings _baseLayer = new();
+    // 出厂预设：基础层压暗 46.8%、景深比例 132.4%（开屏放大倍率）。
+    private BackdropLayerSettings _baseLayer = new() { Brightness = -46.83544303797469, DepthZoom = 132.40506329113924 };
     private BackdropLayerSettings _filterLayer = new() { Enabled = false };
     private BackdropLayerSettings _animeLayer = new() { Enabled = false };
 
@@ -539,7 +541,7 @@ public class PluginSettings : INotifyPropertyChanged
         }
     }
 
-    private int _backdropLayerMigrationVersion;
+    private int _backdropLayerMigrationVersion = 1;
 
     /// <summary>
     /// 三层背景的迁移版本：0 = 还没把老的单层背景搬进 base 层。迁移完置 1。
@@ -873,7 +875,7 @@ public class PluginSettings : INotifyPropertyChanged
 
     // ===== 1.4.3.0：时钟冒号与日期样式（农历 / 文言）=====
 
-    private bool _showClockColon = true;
+    private bool _showClockColon = false;
 
     /// <summary>
     /// 时钟冒号（「时:分」与「分:秒」之间那两个「:」）是否显示，默认显示。
@@ -1121,9 +1123,44 @@ public class PluginSettings : INotifyPropertyChanged
         // 其余组件默认显示。老配置里已有的布局不会被这里覆盖。
         var descriptor = ComponentCatalog.Find(id);
         layout = new ComponentLayout { Enabled = descriptor?.DefaultEnabled ?? true };
+        ApplyFactoryLayoutDefaults(layout, id);
         _componentLayouts[id] = layout;
         SubscribeComponentLayout(layout);
         return layout;
+    }
+
+    /// <summary>
+    /// 出厂外观里各组件的大小 / 位移（只在新补出来的布局上应用，已有配置一个像素都不动）。
+    /// 对应「默认外观预设」：时钟四段各自错位、秒数缩小、日期靠右下、音量条收窄、一言微移。
+    /// </summary>
+    private static void ApplyFactoryLayoutDefaults(ComponentLayout layout, string id)
+    {
+        switch (id)
+        {
+            case "clockHour":
+                layout.OffsetX = 13;
+                layout.OffsetY = -5;
+                break;
+            case "clockMinute":
+                layout.OffsetY = 15;
+                break;
+            case "clockSecond":
+                layout.Scale = 0.2;
+                layout.OffsetX = -13;
+                layout.OffsetY = 30;
+                break;
+            case "date":
+                layout.OffsetX = -41;
+                layout.OffsetY = 65;
+                break;
+            case "volume":
+                layout.Scale = 0.71;
+                break;
+            case "quote":
+                layout.OffsetX = 1;
+                layout.OffsetY = -10;
+                break;
+        }
     }
 
     /// <summary>把清单里所有组件的布局设置都补出来（插件启动时调一次，旧配置升级后字典也是全的）。</summary>
@@ -1264,7 +1301,7 @@ public class PluginSettings : INotifyPropertyChanged
         set { _componentVisibilityMigrationVersion = value; OnPropertyChanged(); }
     }
 
-    private int _componentVisibilityMigrationVersion;
+    private int _componentVisibilityMigrationVersion = 1;
 
     /// <summary>
     /// 「默认压暗 30%」迁移版本：0 = 还没套过。老配置里 <see cref="BackgroundDim"/> 一直是 0
@@ -1277,7 +1314,7 @@ public class PluginSettings : INotifyPropertyChanged
         set { _backgroundDimMigrationVersion = value; OnPropertyChanged(); }
     }
 
-    private int _backgroundDimMigrationVersion;
+    private int _backgroundDimMigrationVersion = 1;
 
     /// <summary>
     /// 「与 ClassIsland 重合的组件默认隐藏」迁移版本：0 = 还没套过。
@@ -1293,7 +1330,7 @@ public class PluginSettings : INotifyPropertyChanged
         set { _componentDefaultsMigrationVersion = value; OnPropertyChanged(); }
     }
 
-    private int _componentDefaultsMigrationVersion;
+    private int _componentDefaultsMigrationVersion = 1;
 
     /// <summary>要默认隐藏的组件（与 CI 主界面/课表栏信息重合，或属于 CI 自带提醒能力）。</summary>
     private static readonly string[] OverlappingComponentIds =
@@ -1371,7 +1408,7 @@ public class PluginSettings : INotifyPropertyChanged
         set { _clockSplitMigrationVersion = value; OnPropertyChanged(); }
     }
 
-    private int _clockSplitMigrationVersion;
+    private int _clockSplitMigrationVersion = 1;
 
     /// <summary>时钟拆出来的四个子组件 id（顺序 = 大屏上从左到右）。</summary>
     public static readonly string[] ClockComponentIds =
@@ -1422,7 +1459,7 @@ public class PluginSettings : INotifyPropertyChanged
         set { _stickerFontMigrationVersion = value; OnPropertyChanged(); }
     }
 
-    private int _stickerFontMigrationVersion;
+    private int _stickerFontMigrationVersion = 1;
 
     /// <summary>一次性清掉贴纸布局里的字体相关字段（见 <see cref="StickerFontMigrationVersion"/>）。</summary>
     public void MigrateStickerFontDefaults()

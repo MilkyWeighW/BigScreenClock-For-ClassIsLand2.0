@@ -73,6 +73,8 @@ public partial class BackgroundLayer : UserControl
 
     private Bitmap? _filterBitmap;
     private string? _filterFile;
+    /// <summary>filter 图片是按哪个模糊半径烘的（e）：改半径要重烘，单纯改透明度不用。</summary>
+    private double _filterBlurRadius = double.NaN;
     private Bitmap? _textureBitmap;
     private string? _textureFile;
 
@@ -271,12 +273,23 @@ public partial class BackgroundLayer : UserControl
         IntroVeil.Opacity = 0;
         FilterGroup.Opacity = 0;
 
-        // 首帧垫底：这张截图本来就是「压暗截图」那一层的起点，直接铺上正好无缝接上时间线。
+        // 首帧垫底：这张截图就是开屏的起点，直接铺上正好无缝接上时间线。
         if (priorScreenshot is not null)
         {
             _priorBitmap = priorScreenshot;
             PriorImage.Source = priorScreenshot;
             PriorImage.Opacity = 1;
+
+            // 截图不「盖」上来，而是从稍小一圈逐渐放大铺满：窗口第一帧就摆好起始缩放，
+            // 时间线接手后一路放到 1，观感是镜头推近而不是突然盖一层。
+            if (Plugin.Settings is { } introSettings
+                && (BackgroundKind)introSettings.BackgroundKind == BackgroundKind.CurrentScreen)
+            {
+                var introZoom = Math.Clamp(introSettings.CurrentScreenZoom, 1.0, 1.8) * BaseScaleFactor(introSettings);
+                var shotStart = Math.Clamp(1.0 / Math.Max(1.0, introZoom), 0.7, 1.0);
+                _animeScale.ScaleX = shotStart;
+                _animeScale.ScaleY = shotStart;
+            }
         }
         else
         {
@@ -319,7 +332,8 @@ public partial class BackgroundLayer : UserControl
     /// <paramref name="priorScreenshot"/> 是「大屏还没出现时」的屏幕截图（调用方在 Show 窗口之前拍好）。
     /// **这里不再补拍**：Show 期间任何截图都会把大屏自己拍进去，而且第 10 条不允许窗口 Show 重新截屏。
     /// </summary>
-    public async Task PlayIntroAsync(PluginSettings settings, Action? onTargetReveal, Bitmap? priorScreenshot = null)
+    public async Task PlayIntroAsync(PluginSettings settings, Action? onTargetReveal,
+        Bitmap? priorScreenshot = null, Action<double>? onIntroFrame = null)
     {
         if (_disposed) return;
 
@@ -333,7 +347,7 @@ public partial class BackgroundLayer : UserControl
 
         try
         {
-            await PlayIntroCoreAsync(settings, generation, onTargetReveal, priorScreenshot);
+            await PlayIntroCoreAsync(settings, generation, onTargetReveal, priorScreenshot, onIntroFrame);
         }
         catch (Exception ex)
         {
@@ -354,7 +368,7 @@ public partial class BackgroundLayer : UserControl
 
     /// <summary><see cref="PlayIntroAsync"/> 的主体：等挂接 → 同步静态值 → 起时间线。</summary>
     private async Task PlayIntroCoreAsync(PluginSettings settings, int generation, Action? onTargetReveal,
-        Bitmap? priorScreenshot)
+        Bitmap? priorScreenshot, Action<double>? onIntroFrame)
     {
         // 第一拍的保险：窗口可能已经渲染过一帧了，先把背景收干净，绝不让「完整界面」先闪一下。
         HideLayersForIntro();
@@ -404,6 +418,8 @@ public partial class BackgroundLayer : UserControl
             IntroVeil.Opacity = 0;
             CompleteIntro(kind, zoom);
             onTargetReveal?.Invoke();
+            // 背景已就位，内容层（IV）单独淡入；进度由这里驱动，组件层不再自己起定时器。
+            await DriveContentFadeAsync(fadeMs, onIntroFrame);
             return;
         }
 
@@ -453,7 +469,7 @@ public partial class BackgroundLayer : UserControl
         var revealAt = Math.Max(1, (int)Math.Round(dimMs * IntroOverlapRatio));
         var total = revealAt + fadeMs;
 
-        RunIntroTimeline(kind, dimMs, revealAt, fadeMs, zoom, onTargetReveal, screenshotIntro);
+        RunIntroTimeline(kind, dimMs, revealAt, fadeMs, zoom, onTargetReveal, screenshotIntro, onIntroFrame);
 
         await Task.Delay(total);
     }
@@ -475,6 +491,26 @@ public partial class BackgroundLayer : UserControl
         => Task.FromResult<Bitmap?>(shot);
 
     /// <summary>
+    /// 非截屏来源：背景已经就位，只把内容层（IV）从 0 淡到 1。
+    /// 进度仍由背景层驱动 —— 组件层不再自己起定时器，两边不会错拍。
+    /// </summary>
+    private static async Task DriveContentFadeAsync(int fadeMs, Action<double>? onIntroFrame)
+    {
+        if (onIntroFrame is null) return;
+
+        var total = Math.Max(16, fadeMs);
+        var ease = new CubicEaseOut();
+        var sw = Stopwatch.StartNew();
+        while (true)
+        {
+            var progress = Math.Clamp(sw.Elapsed.TotalMilliseconds / total, 0, 1);
+            onIntroFrame(progress >= 1 ? 1 : ease.Ease(progress));
+            if (progress >= 1) return;
+            await Task.Delay(16);
+        }
+    }
+
+    /// <summary>
     /// 开屏动画时间线：手写 16ms 定时器插值，不用 Transitions——
     /// 之前用 Transitions 时「压暗」在部分环境下根本不演（只看得到硬切），
     /// 改成手写后节奏完全可控，而且能把「压暗 → 换背景」这两段重叠起来。
@@ -484,7 +520,7 @@ public partial class BackgroundLayer : UserControl
     /// 缓动两端收敛，第一拍才是从全黑/全透明里慢慢出来。
     /// </summary>
     private void RunIntroTimeline(BackgroundKind kind, int dimMs, int revealAt, int fadeMs, double zoom,
-        Action? onTargetReveal, bool screenshotIntro)
+        Action? onTargetReveal, bool screenshotIntro, Action<double>? onIntroFrame)
     {
         StopIntroTimeline();
         // StopIntroTimeline 会把 _introActive 清掉（它是「开屏被打断/放弃」的统一入口）；
@@ -505,6 +541,11 @@ public partial class BackgroundLayer : UserControl
         var fromZoom = zoomBackground ? Math.Max(1.0, zoom * depth) : 1.0;
         _targetScale.ScaleX = fromZoom;
         _targetScale.ScaleY = fromZoom;
+
+        // 开屏截图（III）的「逐渐放大」：从稍小一圈收到铺满，和压暗淡出同步进行。
+        var shotStart = Math.Clamp(1.0 / Math.Max(1.0, zoom), 0.7, 1.0);
+        _animeScale.ScaleX = shotStart;
+        _animeScale.ScaleY = shotStart;
 
         var dimEase = new QuadraticEaseOut();
         var fadeEase = new CubicEaseOut();
@@ -536,6 +577,8 @@ public partial class BackgroundLayer : UserControl
                 {
                     // 非截屏来源没有截图可压暗：这一段什么都不做，等价于直接开始淡入
                     IntroVeil.Opacity = screenshotIntro ? dimOpacity : 0;
+                    // 还没到换背景那一刻：内容层保持全透明，等 revealAt 之后跟着同一条曲线淡入。
+                    onIntroFrame?.Invoke(0);
                     return;
                 }
 
@@ -550,8 +593,19 @@ public partial class BackgroundLayer : UserControl
                 var fadeProgress = Math.Clamp((elapsed - revealAt) / Math.Max(1.0, fadeMs), 0, 1);
                 var eased = fadeEase.Ease(fadeProgress);
 
+                // 内容层（IV）：和 I/II 同一条缓动、同一段时长 —— 放大与透明度都跟着走，不会各演各的。
+                onIntroFrame?.Invoke(eased);
+
                 IntroVeil.Opacity = screenshotIntro ? dimOpacity * (1 - eased) : 0;
                 PriorImage.Opacity = screenshotIntro ? 1 - eased : 0;
+
+                // III：从小一圈放大到铺满（与淡出叠加）。
+                if (screenshotIntro)
+                {
+                    var shotZoom = shotStart + (1 - shotStart) * eased;
+                    _animeScale.ScaleX = shotZoom;
+                    _animeScale.ScaleY = shotZoom;
+                }
 
                 if (imageBackground)
                 {
@@ -945,9 +999,14 @@ public partial class BackgroundLayer : UserControl
             AnimeGroup.Opacity = anime.Opacity / 100.0;
             ApplyBrightnessOverlay(AnimeBrightness, anime.Brightness);
             ApplyTintOverlay(AnimeTint, anime.TintColor, anime.TintStrength);
-            var animeScale = Math.Clamp(anime.Scale / 100.0, 0.5, 2.0);
-            _animeScale.ScaleX = animeScale;
-            _animeScale.ScaleY = animeScale;
+            // 开屏期间 III 的大小由时间线控制（截图从小逐渐放大），这里不能覆盖 ——
+            // 否则 Apply 会把截图先拉回 1 倍再被时间线缩小，观感就是「闪一下再放大」。
+            if (!introPass)
+            {
+                var animeScale = Math.Clamp(anime.Scale / 100.0, 0.5, 2.0);
+                _animeScale.ScaleX = animeScale;
+                _animeScale.ScaleY = animeScale;
+            }
         }
 
         ApplyFilterLayer(settings, introPass);
@@ -990,22 +1049,40 @@ public partial class BackgroundLayer : UserControl
         else
         {
             FilterColor.Opacity = 0;
-            EnsureFilterBitmap(layer.ImageFile);
+            EnsureFilterBitmap(layer);
         }
 
         EnsureTextureBitmap(layer.TextureFile, layer.TextureOpacity);
     }
 
-    /// <summary>滤镜底图：文件没变就复用位图；换了文件才重新解码（按屏宽降采样，省内存）。</summary>
-    private void EnsureFilterBitmap(string? file)
+    /// <summary>
+    /// 滤镜底图：文件 = <see cref="BackdropLayerSettings.ImageFile"/>，模糊半径 = e。
+    /// 文件没变就复用位图；换了文件或半径才重新解码 / 重烘（模糊与壁纸同一套 CPU StackBlur）。
+    /// </summary>
+    private void EnsureFilterBitmap(BackdropLayerSettings layer)
     {
+        var file = layer.ImageFile;
+        var radius = Math.Clamp(layer.BlurRadius, 0, 64);
         if (string.Equals(file, _filterFile, StringComparison.OrdinalIgnoreCase)
+            && Math.Abs(radius - _filterBlurRadius) < 0.5
             && (string.IsNullOrWhiteSpace(file) || _filterBitmap is not null))
             return;
 
         _filterFile = file;
+        _filterBlurRadius = radius;
         ClearImageSource(FilterImage);
-        _filterBitmap = DecodeBackdropFile(file);
+        var decoded = DecodeBackdropFile(file);
+        _filterBitmap = decoded;
+        if (decoded is not null && radius >= 0.5)
+        {
+            // 模糊出来的是新位图：原图只在这里用一次，烘完立刻释放，避免切层时累积。
+            var blurred = ImageBlur.Blur(decoded, radius);
+            if (blurred is not null)
+            {
+                _filterBitmap = blurred;
+                decoded.Dispose();
+            }
+        }
         FilterImage.Source = _filterBitmap;
         FilterImage.Opacity = _filterBitmap is null ? 0 : 1;
     }

@@ -425,7 +425,8 @@ public partial class SettingsPage
         {
             if (!string.IsNullOrWhiteSpace(_settings.ThemeAccentColor))
                 return ToHexRgb(AccentColorValue);
-            return _settings.FollowClassIslandAccent ? "自动（未取到值时为默认蓝）" : "插件默认主题色";
+            // 摘要文本要短：它和颜色选择器同一行，太长会把控件挤出容器（这就是 1.5.1 的「点不动」）。
+            return _settings.FollowClassIslandAccent ? "自动" : "默认色";
         }
     }
 

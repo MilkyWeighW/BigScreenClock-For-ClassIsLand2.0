@@ -29,7 +29,10 @@ public partial class SettingsPage
     /// <summary>II filter 层：滤镜处理层 + 纹理叠加。</summary>
     public BackdropLayerSettings FilterLayer => _settings.FilterLayer;
 
-    /// <summary>III anime 层：由程序控制（开屏截屏），只调样式。</summary>
+    /// <summary>
+    /// III anime 层：完全由程序控制（开屏截图 / 运行中换背景的旧画面）。
+    /// 方案要求只有 I / II / IV 能被用户修改，所以设置页不再暴露这一层。
+    /// </summary>
     public BackdropLayerSettings AnimeLayer => _settings.AnimeLayer;
 
 
@@ -39,13 +42,13 @@ public partial class SettingsPage
 
     private int _selectedLayerIndex;
 
-    /// <summary>当前编辑的图层：0 = 基础层（I），1 = 滤镜层（II），2 = 动漫层（III）。</summary>
+    /// <summary>当前编辑的图层：0 = 基础层（I），1 = 滤镜层（II）。III 由程序控制，不给用户编辑。</summary>
     public int SelectedLayerIndex
     {
         get => _selectedLayerIndex;
         set
         {
-            var clamped = Math.Clamp(value, 0, 2);
+            var clamped = Math.Clamp(value, 0, 1);
             if (_selectedLayerIndex == clamped) return;
             _selectedLayerIndex = clamped;
             // 换一层等于整组控件换数据源：通知 SelectedLayer，所有 SelectedLayer.* 绑定重新求值
@@ -60,11 +63,10 @@ public partial class SettingsPage
     public BackdropLayerSettings SelectedLayer => _selectedLayerIndex switch
     {
         1 => _settings.FilterLayer,
-        2 => _settings.AnimeLayer,
         _ => _settings.BaseLayer,
     };
 
-    /// <summary>景深比例只对基础层有意义（它喂给开屏放大）。</summary>
+    /// <summary>景深比例只对基础层有意义（它喂给开屏放大，不做常规缩放）。</summary>
     public bool IsBaseLayerSelected => _selectedLayerIndex == 0;
 
     /// <summary>滤镜层专属项（启用 / 来源 / 图片 / 纹理）只在选中它时出现。</summary>
