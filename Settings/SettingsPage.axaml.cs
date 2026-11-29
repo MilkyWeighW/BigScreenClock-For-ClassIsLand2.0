@@ -103,8 +103,6 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         nameof(PluginSettings.BackgroundImageFile),
         nameof(PluginSettings.BackgroundImageStretch),
         nameof(PluginSettings.BackgroundThemeMode),
-        nameof(PluginSettings.BackgroundWebUrl),
-        nameof(PluginSettings.BackgroundWebFile),
         // 1.4.10 修订：原来的「高斯模糊取图方式」已删，第 3 档改为「当前画面」静态图，
         // 它的景深放大 / 压暗都会重建预览底图，所以跟着走同一条 1 秒防抖 + 进度条。
         nameof(PluginSettings.CurrentScreenZoom),

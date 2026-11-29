@@ -17,7 +17,7 @@ using LargeScreenClockRevived.Services;
 namespace LargeScreenClockRevived.Views;
 
 /// <summary>
-/// 大屏背景层：壁纸 / 纯色 / 自定义图片 / 当前画面 / 网页五档都在这一层里画。
+/// 大屏背景层：壁纸 / 纯色 / 自定义图片 / 当前画面四档都在这一层里画。
 ///
 /// 为什么单独成层：这套背景要在「开屏」和「运行中换背景」两个时机演过渡——
 /// 旧画面淡出、新画面淡入；壁纸与当前画面还多一步：先给用户看一眼压暗的当前屏幕，
@@ -50,13 +50,6 @@ public partial class BackgroundLayer : UserControl
         get => ClipBorder.CornerRadius;
         set => ClipBorder.CornerRadius = value;
     }
-
-    /// <summary>
-    /// 当前背景是否需要「窗口本身透明」。1.4.10 修订后只有网页背景需要：
-    /// WebView2 在更下面一层窗口画，背景层自己不铺底，组件直接叠在透明层上。
-    /// 壁纸/纯色/自定义图片/当前画面都是本层自己铺的本地内容，窗口透明与否不影响观感。
-    /// </summary>
-    public bool NeedsTransparentWindow { get; private set; }
 
     /// <summary>壁纸的景深放大用：挂在 TargetImage.RenderTransform 上（XAML 里不建，见 axaml 注释）。</summary>
     private readonly ScaleTransform _targetScale = new(1, 1);
@@ -180,11 +173,6 @@ public partial class BackgroundLayer : UserControl
 
         _appliedIsPreview = isPreview;
 
-        // 先算好窗口要不要透明：后面的 ApplyXxx 只管画自己的东西。
-        // 1.4.10 修订后只有网页背景需要窗口透明（背景由下层 WebView2 提供）；
-        // 「当前画面」是本地模糊位图，和其它本地绘制的档一样不需要。
-        NeedsTransparentWindow = kind == BackgroundKind.WebPage;
-
         switch (kind)
         {
             case BackgroundKind.Wallpaper:
@@ -196,9 +184,6 @@ public partial class BackgroundLayer : UserControl
                 break;
             case BackgroundKind.CurrentScreen:
                 ApplyImageBackground(settings, isPreview, Math.Clamp(settings.CurrentScreenZoom, 1.0, 1.8) * BaseScaleFactor(settings), kind, introPass);
-                break;
-            case BackgroundKind.WebPage:
-                ApplyPassThrough(introPass);
                 break;
             default:
                 ApplySolidColor(settings, introPass);
@@ -368,8 +353,7 @@ public partial class BackgroundLayer : UserControl
         SolidFill.Opacity = 0;
 
         // 壁纸 / 自定义图 / 当前画面 / 纯色：底色从第一帧就垫着，目标图随后淡入。
-        if (kind != BackgroundKind.WebPage)
-            SolidFill.Opacity = 1;
+        SolidFill.Opacity = 1;
 
         RunIntroTimeline(kind, fadeMs, zoom, onTargetReveal, onIntroFrame);
         await Task.Delay(fadeMs + 40);
@@ -390,7 +374,6 @@ public partial class BackgroundLayer : UserControl
         _introCts = cts;
 
         var fadeEase = new CubicEaseOut();
-        var passThrough = kind == BackgroundKind.WebPage;
         var bitmapBackground = kind is BackgroundKind.Wallpaper or BackgroundKind.CurrentScreen
             or BackgroundKind.CustomImage;
 
@@ -433,7 +416,7 @@ public partial class BackgroundLayer : UserControl
                     _targetScale.ScaleY = currentZoom;
                     TargetImage.Opacity = eased;
                 }
-                else if (!passThrough)
+                else
                 {
                     SolidFill.Opacity = eased;
                 }
@@ -487,11 +470,10 @@ public partial class BackgroundLayer : UserControl
         ClearImageSource(IntroCover);
         _introBitmap = null;
 
-        var passThrough = kind == BackgroundKind.WebPage;
-        TargetImage.Opacity = kind == BackgroundKind.SolidColor || passThrough ? 0 : 1;
-        SolidFill.Opacity = passThrough ? 0 : 1;
+        TargetImage.Opacity = kind == BackgroundKind.SolidColor ? 0 : 1;
+        SolidFill.Opacity = 1;
         // I 的最终大小就是 zoom（壁纸 / 当前画面 / 自定义图都含各自的倍率与 c）。
-        var finalZoom = kind == BackgroundKind.SolidColor || passThrough ? 1 : zoom;
+        var finalZoom = kind == BackgroundKind.SolidColor ? 1 : zoom;
         _targetScale.ScaleX = finalZoom;
         _targetScale.ScaleY = finalZoom;
 
@@ -542,11 +524,10 @@ public partial class BackgroundLayer : UserControl
             var kind = Plugin.Settings is { } settings
                 ? (BackgroundKind)settings.BackgroundKind
                 : BackgroundKind.SolidColor;
-            var passThrough = kind == BackgroundKind.WebPage;
-            TargetImage.Opacity = kind == BackgroundKind.SolidColor || passThrough
+            TargetImage.Opacity = kind == BackgroundKind.SolidColor
                 ? 0
                 : (_targetBitmap is not null ? 1 : 0);
-            SolidFill.Opacity = passThrough ? 0 : 1;
+            SolidFill.Opacity = 1;
         }
         catch
         {
@@ -751,33 +732,6 @@ public partial class BackgroundLayer : UserControl
         _targetScale.ScaleX = 1;
         _targetScale.ScaleY = 1;
         _appliedImageFile = null;
-    }
-
-    /// <summary>
-    /// 网页背景：背景层自己什么都不画。窗口保持透明，画面由下层 WebView2 窗口提供。
-    ///
-    /// 这里必须把之前烘好的整屏位图放掉并让在途的壁纸取图作废：
-    /// 否则切到网页背景后，一次迟到的取图结果会突然把网页盖掉。
-    /// </summary>
-    private void ApplyPassThrough(bool introPass)
-    {
-        _wallpaperRequestId++;
-        _pendingImageToken = null;
-        _appliedImageSourceToken = null;
-        _appliedImageModeKey = null;
-        _appliedBlurRadius = double.NaN;
-        _appliedImageFile = null;
-
-        ReplaceTarget(null);
-        DisposeFadingFrame();
-        if (!introPass)
-        {
-            SolidFill.Opacity = 0;
-            TargetImage.Opacity = 0;
-        }
-
-        _targetScale.ScaleX = 1;
-        _targetScale.ScaleY = 1;
     }
 
     // ===== 1.4.3.0：三层背景的装饰（亮度 / 透明度 / 大小 / 颜色附加）与 filter 层渲染 =====

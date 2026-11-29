@@ -5,7 +5,7 @@ namespace LargeScreenClockRevived.Models;
 ///
 /// 五种类型背后是同一层 <c>Views.BackgroundLayer</c>，只是它往上铺的东西不同：
 /// 壁纸 = 当前桌面壁纸（景深放大 + 模糊），纯色 = 一条底色，自定义图片 = 用户导入的那张图，
-/// 当前画面 = 获取时截屏做成的固定模糊底图，网页 = 下层 WebView2 窗口。
+/// 当前画面 = 获取时截屏做成的固定模糊底图。
 /// </summary>
 public enum BackgroundKind
 {
@@ -27,10 +27,4 @@ public enum BackgroundKind
     /// 与压暗（<see cref="PluginSettings.CurrentScreenDim"/>）；要更新就点「重新获取」。
     /// </summary>
     CurrentScreen = 3,
-
-    /// <summary>
-    /// 网页背景：用 Edge WebView2 在独立的下层窗口里显示 <see cref="PluginSettings.BackgroundWebUrl"/>，
-    /// 大屏窗口保持透明，组件叠在网页之上。WebView2 运行时不在了就自动退回纯色。
-    /// </summary>
-    WebPage = 4,
 }

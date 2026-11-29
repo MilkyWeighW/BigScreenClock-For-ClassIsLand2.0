@@ -400,32 +400,7 @@ public class PluginSettings : INotifyPropertyChanged
         ComponentLayouts.Remove(instance.ComponentId);
     }
 
-    // ===== 1.4.0.0：网页背景 / 原生模糊 / 主题色跟随 =====
-
-    private string _backgroundWebUrl = "https://";
-
-    /// <summary>
-    /// 网页背景地址（只在 <see cref="BackgroundKind"/> = <see cref="Models.BackgroundKind.WebPage"/> 时用）。
-    /// 默认留一个 https:// 前缀，方便用户直接粘贴域名。
-    /// </summary>
-    public string BackgroundWebUrl
-    {
-        get => _backgroundWebUrl;
-        set { _backgroundWebUrl = value ?? ""; OnPropertyChanged(); }
-    }
-
-    private string _backgroundWebFile = "";
-
-    /// <summary>
-    /// 本地网页背景（.html/.htm 的绝对路径，空 = 不用本地文件）。
-    /// 存绝对路径而不是复制进配置目录：网页通常要带同目录的 css/js/图片，只搬 html 会丢资源。
-    /// 有值时优先于 <see cref="BackgroundWebUrl"/>。
-    /// </summary>
-    public string BackgroundWebFile
-    {
-        get => _backgroundWebFile;
-        set { _backgroundWebFile = value ?? ""; OnPropertyChanged(); }
-    }
+    // ===== 1.4.0.0：主题色跟随（1.5.1 起网页背景 / WebView2 整套删除） =====
 
     private bool _followClassIslandAccent = true;
 
@@ -594,13 +569,20 @@ public class PluginSettings : INotifyPropertyChanged
 
 
     /// <summary>
-    /// 背景类型：0 = 提取当前壁纸，1 = 纯色背景，2 = 自定义图片，3 = 当前画面，4 = 网页（见 <see cref="BackgroundKind"/>）。
+    /// 背景类型：0 = 提取当前壁纸，1 = 纯色背景，2 = 自定义图片，3 = 当前画面（见 <see cref="BackgroundKind"/>）。
     /// 默认「提取当前壁纸」——开箱就是桌面壁纸做底，不用先去设置里挑一张。
     /// </summary>
     public int BackgroundKind
     {
         get => _backgroundKind;
-        set { _backgroundKind = Math.Clamp(value, 0, 4); OnPropertyChanged(); }
+        set
+        {
+            // 只剩 0..3（壁纸 / 纯色 / 自定义图 / 当前画面）。旧配置里的网页档（4）退回壁纸。
+            _backgroundKind = value >= 4
+                ? (int)LargeScreenClockRevived.Models.BackgroundKind.Wallpaper
+                : Math.Clamp(value, 0, 3);
+            OnPropertyChanged();
+        }
     }
 
     /// <summary>

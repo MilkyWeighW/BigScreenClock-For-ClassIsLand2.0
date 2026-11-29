@@ -34,10 +34,6 @@
              故直接引 NAudio.WinMM（传递依赖 NAudio.Core），不再引入元包 NAudio 及其 Wasapi 后端；
              Asio/Midi/WinForms 自然也不会被拷进输出目录。 -->
         <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
-        <!-- 网页背景：Edge WebView2 运行时由系统安装（Win10/11 一般自带），这里只引托管封装 + Loader。
-             版本锁在 1.0.4314.35（latest stable）；不引 Avalonia.WebView 之类的第三方封装。 -->
-        <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
-
         <!-- 摄像头占用检测的 Windows API 声明（PrivateAssets：只在编译期生成代码，不进 cipx） -->
         <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.106" PrivateAssets="all" />
         <!-- 与 ClassIsland 主程序同版本(11.3.17)；运行时主程序已加载该 DLL，故排除 runtime 避免重复打包 -->
@@ -45,22 +41,6 @@
             <ExcludeAssets>runtime; native</ExcludeAssets>
         </PackageReference>
     </ItemGroup>
-
-    <!-- WebView2 包里的 WPF/WinForms 封装我们不用（只用到 Core + 原生 Loader）：
-         它们引用 WindowsBase 5.0，与 net8 的 4.0 冲突（MSB3277），还会让 cipx 白多两套桌面封装。
-         在解析引用与拷贝本地程序集两个阶段各摘一次，只保留 Core 与 runtimes 下的 WebView2Loader。 -->
-    <Target Name="DropWebView2DesktopWrappers" BeforeTargets="ResolveAssemblyReferences">
-        <ItemGroup>
-            <Reference Remove="@(Reference)"
-                       Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' Or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
-        </ItemGroup>
-    </Target>
-    <Target Name="DropWebView2DesktopWrappersFromOutput" BeforeTargets="_CopyFilesMarkedCopyLocal">
-        <ItemGroup>
-            <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)"
-                                     Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' Or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
-        </ItemGroup>
-    </Target>
 
     <!--
       内部开发版号：manifest.yml 里永远只写四位对外版本号（如 1.1.1.8），
@@ -148,17 +128,8 @@
         <ItemGroup>
             <_CipxUnused Include="$(OutputPath)$(AssemblyName).pdb"
                          Condition="'$(Configuration)' == 'Release'" />
-            <!-- NuGet 的 XML 文档运行时不读：WebView2.Core.xml 一项就有 600 KB，压进包里纯属陪跑。 -->
+            <!-- NuGet 的 XML 文档运行时不读，压进包里纯属陪跑。 -->
             <_CipxUnused Include="$(OutputPath)*.xml" />
-            <!-- WebView2 原生 Loader 按 RID 带了三份（x64/x86/arm64）。ClassIsland 的 Windows 发行版
-                 是 x64/x86，win-arm64 那份在包内用不上；需要原生 ARM64 宿主时用
-                 -p:KeepArm64WebView2Loader=true 重新打包。 -->
-            <_CipxUnused Include="$(OutputPath)runtimes\win-arm64\native\WebView2Loader.dll"
-                         Condition="'$(KeepArm64WebView2Loader)' != 'true'" />
-            <!-- 本项目只支持 64 位宿主：x86 的 Loader 默认也剔掉（约 155 KB）。
-                 真的要在 32 位 ClassIsland 上用网页背景时，加 -p:KeepX86WebView2Loader=true 打回来。 -->
-            <_CipxUnused Include="$(OutputPath)runtimes\win-x86\native\WebView2Loader.dll"
-                         Condition="'$(KeepX86WebView2Loader)' != 'true'" />
         </ItemGroup>
         <Delete Files="@(_CipxUnused)" ContinueOnError="true" />
     </Target>

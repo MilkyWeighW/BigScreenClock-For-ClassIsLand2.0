@@ -8,8 +8,7 @@ namespace LargeScreenClockRevived.Models;
 /// 背景图层的来源（1.4.3.0 的四层堆叠里，base / filter / anime 各自选一种）。
 ///
 /// 取值与 <see cref="BackgroundKind"/> 的整数一致，方便老配置迁移：
-/// 0 = A 颜色填充、1 = B 自定义图片、2 = C 截屏（当前画面）、3 = D 壁纸、4 = E 网页。
-/// 网页只对 base 有意义：它由下层 WebView2 窗口提供，另外两层不参与。
+/// 0 = A 颜色填充、1 = B 自定义图片、2 = C 截屏（当前画面）、3 = D 壁纸。
 /// </summary>
 public enum BackdropSourceKind
 {
@@ -25,8 +24,6 @@ public enum BackdropSourceKind
     /// <summary>D：当前桌面壁纸（只按静态图处理）。</summary>
     Wallpaper = 3,
 
-    /// <summary>E：网页（仅 base 层有效）。</summary>
-    WebPage = 4,
 }
 
 /// <summary>
@@ -69,7 +66,7 @@ public sealed class BackdropLayerSettings : INotifyPropertyChanged
     public int SourceKind
     {
         get => _sourceKind;
-        set => Set(ref _sourceKind, Math.Clamp(value, 0, 4));
+        set => Set(ref _sourceKind, Math.Clamp(value, 0, 3));
     }
 
     /// <summary>A 档的颜色（HEX）。空 = 用主题底色。</summary>

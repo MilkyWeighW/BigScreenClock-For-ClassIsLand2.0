@@ -77,8 +77,7 @@ public partial class ClockSurface : UserControl
     public Control ContentLayerRoot => ContentLayer;
 
     /// <summary>
-    /// 背景层本身：全屏窗口按背景类型（原生模糊 / 网页背景）切换窗口透明与 DWM 模糊时，
-    /// 需要拿它问「这一种背景要不要窗口透明」（BackgroundLayer.NeedsTransparentWindow）。
+    /// 背景层本身（全屏窗口用它释放背景位图，设置页预览用它同步圆角）。
     /// 只读暴露：外面只能读取/调用它的方法，换不了这一层。
     /// </summary>
     public new BackgroundLayer Background => BackLayer;

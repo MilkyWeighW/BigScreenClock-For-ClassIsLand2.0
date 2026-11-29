@@ -37,14 +37,12 @@ pwsh -File ./build.ps1
 
 ## 包体
 
-Release 包约 **600 KB**。打包前会剔掉运行时不用的文件（见 csproj 的 `TrimCipxPayload`）：
+Release 包约 **360 KB**（1.5.1 去掉 WebView2 依赖后从 600 KB 降下来）。打包前会剔掉运行时不用的文件（见 csproj 的 `TrimCipxPayload`）：
 
 | 文件 | 未压缩大小 | 说明 |
 | --- | --- | --- |
-| `Microsoft.Web.WebView2.Core.xml` | 615 KB | NuGet 的 XML 文档，运行时不读 |
-| `runtimes/win-arm64/native/WebView2Loader.dll` | 180 KB | 原生 ARM64 宿主才用；需要时 `-p:KeepArm64WebView2Loader=true` |
 | `LargeScreenClockRevived.pdb` | 383 KB | 仅 Release 剔 |
-| `runtimes/win-x86/native/WebView2Loader.dll` | 155 KB | 32 位宿主才用；需要时 `-p:KeepX86WebView2Loader=true` |
+| `*.xml`（NuGet 文档） | — | 运行时不读 |
 
 `NativeMethods.txt` 里只列实际调用的 Windows API：CsWin32 生成的是编译期代码，
 清单越短，主程序集越小（本轮已清掉未使用的 5 项，主程序集 684 → 654 KB）。

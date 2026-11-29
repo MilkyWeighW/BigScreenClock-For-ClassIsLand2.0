@@ -1,5 +1,5 @@
 // ===== SettingsPage 拆分之一：背景（壁纸 / 纯色 / 自定义图片 / 当前画面） =====
-// 职责：背景类型档位（提取当前壁纸 / 纯色 / 自定义图片 / 当前画面 / 网页）与各档的行可见性、
+// 职责：背景类型档位（提取当前壁纸 / 纯色 / 自定义图片 / 当前画面）与各档的行可见性、
 //       壁纸的景深放大与模糊半径、自定义图片的选择/清除/提示文案与填充方式、背景明暗遮罩。
 //       「当前画面」的景深放大/压暗/模糊半径控件在 BackgroundExtrasPanel 里，本文件只负责提出显隐标记。
 //       成员与逻辑从原 SettingsPage.axaml.cs 原样搬移。
@@ -19,7 +19,7 @@ public partial class SettingsPage
 
     // ===== 背景类型 =====
 
-    /// <summary>背景类型：0 提取当前壁纸 / 1 纯色背景 / 2 自定义图片 / 3 当前画面 / 4 网页背景。</summary>
+    /// <summary>背景类型：0 提取当前壁纸 / 1 纯色背景 / 2 自定义图片 / 3 当前画面。</summary>
 
     // ===== 1.4.3.0：四层背景里的三层（设置页直接绑这三份模型，它们自己会发 PropertyChanged）=====
 
@@ -147,27 +147,8 @@ public partial class SettingsPage
         get => _settings.BackgroundKind;
         set
         {
-            var clamped = Math.Clamp(value, 0, (int)BackgroundKind.WebPage);
+            var clamped = Math.Clamp(value, 0, (int)BackgroundKind.CurrentScreen);
             if (_settings.BackgroundKind == clamped) return;
-
-            // 网页背景依赖系统里的 WebView2 运行时：没装时直接拦下这一档，
-            // 否则用户选完看到的是「透明 + 纯色兜底」，会以为插件坏了。
-            // 只拦这一档，其它档位照常切换。
-            if ((BackgroundKind)clamped == BackgroundKind.WebPage && !WebView2Availability.IsAvailable)
-            {
-                BackgroundKindHint = WebView2Availability.UnavailableReason;
-                OnPropertyChanged(nameof(BackgroundKindHint));
-                OnPropertyChanged(nameof(HasBackgroundKindHint));
-
-                // 设置没变，但 ComboBox 已经把自己挪到新档了：必须让绑定重新读一次旧值。
-                // 不能在 setter 里同步通知——此刻 TwoWay 绑定正处在「写回源」的流程里，
-                // 同步再通知会被当成同一次更新而忽略，ComboBox 就停在那一档、设置却没变
-                // （用户看到的就是「选了网页背景，但下面还是壁纸的行、也没有网页设置」）。
-                Avalonia.Threading.Dispatcher.UIThread.Post(
-                    () => OnPropertyChanged(nameof(BackgroundKindIndex)),
-                    Avalonia.Threading.DispatcherPriority.Background);
-                return;
-            }
 
             _settings.BackgroundKind = clamped;
             OnPropertyChanged(nameof(BackgroundKindIndex));
@@ -184,8 +165,6 @@ public partial class SettingsPage
         OnPropertyChanged(nameof(IsSolidColorBackground));
         OnPropertyChanged(nameof(IsCustomImageBackground));
         OnPropertyChanged(nameof(IsCurrentScreenBackground));
-        OnPropertyChanged(nameof(IsWebBackground));
-        OnPropertyChanged(nameof(IsTransparentBackground));
     }
 
     /// <summary>当前背景是不是「提取当前桌面壁纸」——景深放大、模糊半径两行只在此时露出。</summary>
@@ -201,32 +180,6 @@ public partial class SettingsPage
     /// 当前画面：把获取那一刻的屏幕截屏做成固定模糊底图，是本地绘制的位图，不需要窗口透明。
     /// </summary>
     public bool IsCurrentScreenBackground => _settings.BackgroundKind == (int)BackgroundKind.CurrentScreen;
-
-    /// <summary>网页背景：WebView2 在独立的下层窗口里画网页，组件叠在网页上。</summary>
-    public bool IsWebBackground => _settings.BackgroundKind == (int)BackgroundKind.WebPage;
-
-    /// <summary>网页：大屏窗口需要透明（背景由下层 WebView2 窗口提供）；当前画面已回到本地绘制，不再需要。</summary>
-    public bool IsTransparentBackground => IsWebBackground;
-
-    /// <summary>
-    /// 背景档位的提示文案：只在「切换被拦下」时给出原因（例如 WebView2 不可用）。
-    /// 正常切换时保持空串，设置页不必显示任何提示。
-    /// </summary>
-    public string BackgroundKindHint { get; private set; } = "";
-
-    /// <summary>有没有「切换被拦下」的提示要显示（有才在背景类型下面露那一行）。</summary>
-    public bool HasBackgroundKindHint => !string.IsNullOrEmpty(BackgroundKindHint);
-
-    /// <summary>
-    /// 「重新检测」：运行时可能是在 CI 开着的时候装上的，探测结果有缓存，需要手动丢一次。
-    /// </summary>
-    private void RefreshWebView2_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        WebView2Availability.Refresh();
-        BackgroundKindHint = WebView2Availability.IsAvailable ? "" : WebView2Availability.UnavailableReason;
-        OnPropertyChanged(nameof(BackgroundKindHint));
-        OnPropertyChanged(nameof(HasBackgroundKindHint));
-    }
 
     // ===== 壁纸：景深放大 + 模糊半径 =====
 
@@ -349,26 +302,6 @@ public partial class SettingsPage
         OnPropertyChanged(nameof(BackgroundImageSummary));
         OnPropertyChanged(nameof(BackgroundImageHint));
         RefreshThemeFromBackground();   // 「自动」主题档要按新图重判一次
-    }
-
-    // ===== 网页背景地址（1.4.0.0） =====
-
-    /// <summary>
-    /// 网页背景地址。写入前统一清洗：没写协议补 https://，非 http/https/file/about 的协议
-    /// （javascript: 之类）不接受——设置页和 BackgroundExtrasPanel 都走同一个入口，
-    /// 免得两处各写一套校验、行为不一致。
-    /// </summary>
-    public string BackgroundWebUrl
-    {
-        get => _settings.BackgroundWebUrl;
-        set
-        {
-            var normalized = WebViewHost.NormalizeUrl(value);
-            if (normalized.Length == 0) return;
-            if (string.Equals(_settings.BackgroundWebUrl, normalized, StringComparison.Ordinal)) return;
-            _settings.BackgroundWebUrl = normalized;
-            OnPropertyChanged(nameof(BackgroundWebUrl));
-        }
     }
 
     // ===== 背景明暗 =====
