@@ -42,9 +42,7 @@ public partial class BackgroundLayer : UserControl
     // 过渡时长（毫秒）
     private const int FadeMs = 520;             // 旧画面 → 新画面
     private const int VeilFadeMs = 360;         // 明暗遮罩变化
-    private const int IntroDimFadeMs = 280;     // 开屏：「压暗」淡入的时长
-    private const double IntroDimOpacity = 0.45; // 开屏时压暗截图的程度（与原截图压暗系数一致）
-    private const double IntroOverlapRatio = 0.75; // 压暗演到 75% 就开始换背景，两段动画重叠
+    // 1.5.1：III（开屏截图）删除，压暗与「截图放大」相关常量一并移除。
 
     /// <summary>背景层圆角：全屏时 0，设置页预览时是预览卡片的圆角。</summary>
     public new CornerRadius CornerRadius
@@ -64,9 +62,6 @@ public partial class BackgroundLayer : UserControl
     private readonly ScaleTransform _targetScale = new(1, 1);
 
     // ===== 1.4.3.0：II filter / III anime 两层的运行时状态 =====
-
-    /// <summary>anime 层的「大小」（c）：挂在 PriorImage 的 RenderTransform 上。</summary>
-    private readonly ScaleTransform _animeScale = new(1, 1);
 
     /// <summary>filter 层的「大小」（c）。</summary>
     private readonly ScaleTransform _filterScale = new(1, 1);
@@ -110,7 +105,6 @@ public partial class BackgroundLayer : UserControl
     private int _introGeneration;
 
     private Bitmap? _targetBitmap;
-    private Bitmap? _priorBitmap;
     private Bitmap? _fadingBitmap;
 
     // 「当前目标图是怎么来的」这几个值用来避免拖动滑块时重复解码/模糊整张壁纸
@@ -144,7 +138,6 @@ public partial class BackgroundLayer : UserControl
         IsHitTestVisible = false;
         TargetImage.RenderTransform = _targetScale;
         TargetImage.RenderTransformOrigin = RelativePoint.Center;
-        PriorImage.RenderTransform = _animeScale;
         PriorImage.RenderTransformOrigin = RelativePoint.Center;
         FilterImage.RenderTransform = _filterScale;
         FilterImage.RenderTransformOrigin = RelativePoint.Center;
@@ -238,15 +231,16 @@ public partial class BackgroundLayer : UserControl
     }
 
     /// <summary>
-    /// 窗口显示之前调用：把三层背景瞬时收掉（包括上一轮留下的过渡），
-    /// 再把调用方在 Show 前拍好的干净截图垫在最底下——窗口是透明窗口，
-    /// 若各层全收成 0，Show 之后到时间线起跑之间（冷启动要等视觉树挂接）第一帧就是黑的。
+    /// 窗口显示之前调用：把背景层瞬时收掉（包括上一轮留下的过渡），再垫一层不透明的背景色。
+    /// 窗口是透明的，各层全收成 0 时 Show 之后第一帧就是黑的；垫上背景色就不会。
+    /// 1.5.1：III（开屏截图）整层删除，开屏不再截屏，背景图就绪后直接淡入。
     /// </summary>
     public void PrepareForIntro(Bitmap? priorScreenshot = null)
     {
+        // 兼容旧签名：开屏不再使用截图。
+        _ = priorScreenshot;
+
         // 上一轮开屏可能被中途打断（Hide / 又 Show）：开屏标记与挂起的 Apply 一起作废。
-        // 不在这里清的话，残留的 _introActive 会让下一轮 Apply 一直走「不落最终态」的分支，
-        // 背景就会永远停在半透明。
         _introActive = false;
         _pendingApply = false;
         // 上一轮 PlayIntroAsync 可能还等在挂接循环里：作废它，避免它醒来后又起一条时间线。
@@ -256,85 +250,46 @@ public partial class BackgroundLayer : UserControl
         _wallpaperRequestId++;
         _pendingImageToken = null;
 
-        // 上一次 Hide 时位图已经投递释放，这里把 Source 也清空：
-        // 首轮布局不该再去量一张可能已经被回收的图（PlayIntroAsync 会重新 Apply 出目标画面）。
         ClearImageSource(TargetImage);
         ClearImageSource(PriorImage);
         _targetBitmap = null;
-        _priorBitmap = null;
         _fadingBitmap = null;
 
         TargetImage.Transitions = null;
         SolidFill.Transitions = null;
-        PriorImage.Transitions = null;
-        IntroVeil.Transitions = null;
+
+        // 第一帧用背景色垫底：既不露黑，也不会先露出一张桌面截图。
+        SolidFill.Background = GetSolidBrush(Plugin.Settings?.BackgroundColor);
         TargetImage.Opacity = 0;
-        SolidFill.Opacity = 0;
-        IntroVeil.Opacity = 0;
+        SolidFill.Opacity = 1;
         FilterGroup.Opacity = 0;
 
-        // 首帧垫底：这张截图就是开屏的起点，直接铺上正好无缝接上时间线。
-        if (priorScreenshot is not null)
-        {
-            _priorBitmap = priorScreenshot;
-            PriorImage.Source = priorScreenshot;
-            PriorImage.Opacity = 1;
-
-            // 截图不「盖」上来，而是从稍小一圈逐渐放大铺满：窗口第一帧就摆好起始缩放，
-            // 时间线接手后一路放到 1，观感是镜头推近而不是突然盖一层。
-            if (Plugin.Settings is { } introSettings
-                && (BackgroundKind)introSettings.BackgroundKind == BackgroundKind.CurrentScreen)
-            {
-                var introZoom = Math.Clamp(introSettings.CurrentScreenZoom, 1.0, 1.8) * BaseScaleFactor(introSettings);
-                var shotStart = Math.Clamp(1.0 / Math.Max(1.0, introZoom), 0.7, 1.0);
-                _animeScale.ScaleX = shotStart;
-                _animeScale.ScaleY = shotStart;
-            }
-        }
-        else
-        {
-            // 截屏失败（远程桌面、锁屏、显存不足）时也给一层不透明的背景色垫底：
-            // 透明窗口若各层全透明，Show 后的第一帧仍然会露黑。
-            SolidFill.Background = GetSolidBrush(Plugin.Settings?.BackgroundColor);
-            SolidFill.Opacity = 1;
-            PriorImage.Opacity = 0;
-        }
+        _targetScale.ScaleX = 1;
+        _targetScale.ScaleY = 1;
     }
 
     /// <summary>
-    /// 开屏第一拍的保险：把背景三层的透明度瞬时收掉（不动位图、不动目标图）。
-    ///
-    /// 为什么要有它：窗口 Show 之后到 <see cref="PlayIntroAsync"/> 真正起跑之间可能已经渲染过一帧
-    /// （视觉树挂接、布局都是异步的），那一帧不该看到上一轮留下的「完整界面」，
-    /// 否则开屏看起来就是先闪一下完整画面、再重演过渡。
+    /// 开屏第一拍的保险：把「目标画面 / 滤镜层」的透明度瞬时收掉（不动位图、不动底色）。
+    /// 窗口 Show 之后到时间线起跑之间可能已经渲染过一帧，那一帧不该看到上一轮留下的完整界面。
     /// </summary>
     private void HideLayersForIntro()
     {
         TargetImage.Transitions = null;
         SolidFill.Transitions = null;
-        PriorImage.Transitions = null;
-        IntroVeil.Transitions = null;
         TargetImage.Opacity = 0;
-        SolidFill.Opacity = 0;
-        // PriorImage 不清：PrepareForIntro 已经垫了干净截图（见那里的注释），
-        // 清掉它等于把窗口显示后的第一帧退回黑色；没有截图时它本来就是 0。
-        IntroVeil.Opacity = 0;
+        // 底色留着（PrepareForIntro 已经垫了背景色）：清掉它就是首帧黑一下。
         FilterGroup.Opacity = 0;
     }
 
     /// <summary>
-    /// 开屏过渡。
-    /// <list type="bullet">
-    /// <item>纯色 / 自定义图片：压暗截图淡出，背景同时淡入（交叉淡入）；</item>
-    /// <item>壁纸 / 当前画面：先停在压暗截图上，再交叉淡入「推近 + 模糊」好的底图。</item>
-    /// </list>
-    /// <paramref name="onTargetReveal"/> 在「新背景开始淡入」那一刻回调，调用方用它让组件跟着淡入。
-    /// <paramref name="priorScreenshot"/> 是「大屏还没出现时」的屏幕截图（调用方在 Show 窗口之前拍好）。
-    /// **这里不再补拍**：Show 期间任何截图都会把大屏自己拍进去，而且第 10 条不允许窗口 Show 重新截屏。
+    /// 开屏过渡（无截图版）：背景与组件都从透明淡入；壁纸 / 当前画面 / 自定义图额外做一次「推近」。
+    /// <paramref name="onTargetReveal"/> 在时间线第一拍回调一次；
+    /// <paramref name="onIntroFrame"/> 每帧回调 0→1，组件层（IV）用它同步淡入与放大。
     /// </summary>
     public async Task PlayIntroAsync(PluginSettings settings, Action? onTargetReveal,
         Bitmap? priorScreenshot = null, Action<double>? onIntroFrame = null)
     {
+        _ = priorScreenshot;
         if (_disposed) return;
 
         // 整个开屏期间（包括下面等挂接、以及 Apply 里的静态同步）都算 _introActive：
@@ -347,7 +302,7 @@ public partial class BackgroundLayer : UserControl
 
         try
         {
-            await PlayIntroCoreAsync(settings, generation, onTargetReveal, priorScreenshot, onIntroFrame);
+            await PlayIntroCoreAsync(settings, generation, onTargetReveal, onIntroFrame);
         }
         catch (Exception ex)
         {
@@ -360,7 +315,6 @@ public partial class BackgroundLayer : UserControl
         {
             // 异常 / 被取代 / 提前 return：兜底把「开屏中」清掉，
             // 否则之后所有 Apply 都会走 introPass（不落最终透明度），背景永远停在透明。
-            // 只有仍属于这一轮时才动状态：被取代的旧轮不能停掉新一轮的时间线。
             if (generation == _introGeneration && _introActive)
                 StopIntroTimeline();
         }
@@ -368,34 +322,22 @@ public partial class BackgroundLayer : UserControl
 
     /// <summary><see cref="PlayIntroAsync"/> 的主体：等挂接 → 同步静态值 → 起时间线。</summary>
     private async Task PlayIntroCoreAsync(PluginSettings settings, int generation, Action? onTargetReveal,
-        Bitmap? priorScreenshot, Action<double>? onIntroFrame)
+        Action<double>? onIntroFrame)
     {
         // 第一拍的保险：窗口可能已经渲染过一帧了，先把背景收干净，绝不让「完整界面」先闪一下。
         HideLayersForIntro();
 
-        // 窗口刚 Show 时视觉树可能还没接上（_attached 要等 layout）。
-        // 这里最多等约 1.5 秒：CI 冷启动 / 上课提醒那一拍 UI 线程很忙，等太短就会让这次开屏
-        // 退化成「直接显示」——那正是用户反复报的「动画又丢失了」。
+        // 窗口刚 Show 时视觉树可能还没接上（_attached 要等 layout）。最多等约 1.5 秒。
         for (var i = 0; i < 90 && !_attached && !_disposed; i++)
             await Task.Delay(16);
 
-        // 等挂接的这段时间里可能已经被 Hide / 新一次 Show 取代：旧轮醒来立即退出，
-        // 不能再去改透明度或启动 / 停掉时间线（那已经是新一轮的事）。
         if (generation != _introGeneration) return;
-
-        // 只有控件真的已释放才放弃。「还没挂上视觉树」不再跳过时间线：
-        // 各层透明度照样先设好、时间线照常起跑，挂上后自然从中间帧继续演；
-        // 以前这里直接 FinishImmediately，等于把开屏变成「先闪一下最终背景」。
         if (_disposed) return;
 
         var kind = (BackgroundKind)settings.BackgroundKind;
         var speed = Math.Clamp(settings.AnimationSpeed, 0.5, 2.0);
-
-        // 1.4.3.0：只有 base 来源 = C（截屏）才演「截屏 → 1K 重采样模糊 → 放大交叉淡入」这一整套。
-        // 其它来源（A/B/D/E）只做 I/II/IV 的简单淡入：不显示截图、也不压暗。
-        var screenshotIntro = kind == BackgroundKind.CurrentScreen && priorScreenshot is not null;
-        var dimMs = Scaled(IntroDimFadeMs, speed);
         var fadeMs = Scaled(FadeMs, speed);
+
         var zoom = kind switch
         {
             BackgroundKind.Wallpaper => Math.Clamp(settings.WallpaperZoom, 1.0, 1.6) * BaseScaleFactor(settings),
@@ -403,162 +345,57 @@ public partial class BackgroundLayer : UserControl
             _ => BaseScaleFactor(settings),
         };
 
-        // 先套静态值（保证目标图已经烘好），但暂时不显示。
-        // 和内容层同理：上一轮留下的淡入过渡会让「设为 0」变成慢慢淡出，所以先摘掉过渡再置 0。
-        // 这次 Apply 在 _introActive 下走 introPass：只把目标图 / 缩放 / 遮罩同步好，
-        // 透明度留在这里手动归零，随后交给时间线。
+        // 先套静态值（保证目标图已经烘好），透明度留给时间线。
         Apply(settings, isPreview: false);
-
-        // 1.4.3.0：非截屏来源（A/B/D/E）没有「截图压暗」可演，直接落到最终态。
-        // 以前这类档也照样跑时间线，前半段 TargetImage 还是 0 —— 观众看到的是
-        // 「组件先出现 → 黑屏 → 画面才来」。现在背景立即就位，只让组件层淡入。
-        if (!screenshotIntro)
-        {
-            PriorImage.Opacity = 0;
-            IntroVeil.Opacity = 0;
-            CompleteIntro(kind, zoom);
-            onTargetReveal?.Invoke();
-            // 背景已就位，内容层（IV）单独淡入；进度由这里驱动，组件层不再自己起定时器。
-            await DriveContentFadeAsync(fadeMs, onIntroFrame);
-            return;
-        }
 
         StopIntroTimeline();
         TargetImage.Transitions = null;
         SolidFill.Transitions = null;
         TargetImage.Opacity = 0;
         SolidFill.Opacity = 0;
-        // 截图垫底在 PrepareForIntro 里已经铺好：这里再清零就是「进入黑一下」的那一帧。
-        if (PriorImage.Source is null) PriorImage.Opacity = 0;
 
-        // 壁纸 / 自定义图 / 当前画面的底色从第一帧就垫着（被截图 PriorImage 盖住，看不见），
-        // 截图淡出时正好露出底色 + 目标图；纯色类型才需要让底色参与淡入。
-        if (kind is BackgroundKind.Wallpaper or BackgroundKind.CustomImage or BackgroundKind.CurrentScreen)
+        // 壁纸 / 自定义图 / 当前画面 / 纯色：底色从第一帧就垫着，目标图随后淡入。
+        if (kind != BackgroundKind.WebPage)
             SolidFill.Opacity = 1;
-        PriorImage.Transitions = null;
-        IntroVeil.Transitions = null;
-        IntroVeil.Opacity = 0;
 
-        // 开屏遮罩之前若还有正在淡出的旧图，先收掉
-        DisposeFadingFrame();
-
-        // ① 当前屏幕截图原样垫在最底下（调用方在 Show 之前拍的干净截图）。
-        //    没有就跳过截图过渡，直接显示背景 + 组件淡入。
-        var shot = screenshotIntro
-            ? await PrepareIntroScreenshotAsync(priorScreenshot!, settings)
-            : null;
-        if (shot is null)
-        {
-            // 没有截图（截屏失败 / 系统不支持）：**不要**直接 FinishImmediately ——
-            // 那等于把开屏变成硬切。照样跑时间线：少演「截图压暗」这一段，
-            // 但目标图的淡入 + 推近与内容层淡入都保留，观感仍是一次过渡。
-            // 手里若还有 PrepareForIntro 垫的那张截图，就继续留着它，别退回黑屏。
-            if (PriorImage.Source is null) PriorImage.Opacity = 0;
-            if (kind is BackgroundKind.Wallpaper or BackgroundKind.CustomImage or BackgroundKind.CurrentScreen)
-                TargetImage.Opacity = 0;
-        }
-        else
-        {
-            _priorBitmap = shot;
-            PriorImage.Source = shot;
-            PriorImage.Opacity = 1;
-        }
-
-        // ② 压暗与后续渲染重叠执行：压暗演到 75% 就开始换背景 / 淡入组件，
-        //    两段动画叠在一起跑，总时长更短，也不会出现「压暗演完才动」的卡顿感。
-        var revealAt = Math.Max(1, (int)Math.Round(dimMs * IntroOverlapRatio));
-        var total = revealAt + fadeMs;
-
-        RunIntroTimeline(kind, dimMs, revealAt, fadeMs, zoom, onTargetReveal, screenshotIntro, onIntroFrame);
-
-        await Task.Delay(total);
+        RunIntroTimeline(kind, fadeMs, zoom, onTargetReveal, onIntroFrame);
+        await Task.Delay(fadeMs + 40);
     }
 
     /// <summary>
-    /// 启动动画的截图预处理（1.4.3.0）：长边超过 1024 先重采样到 1K，再按设置里的模糊半径
-    /// 生成一张模糊位图。重活全在线程池上，UI 线程只等结果 —— 大屏出现的第一拍就有东西盖着。
-    /// 任何一步失败都退回原图：动画可以糊得不理想，但不能没有。
+    /// 开屏时间线（手写 16ms 插值）：背景淡入 + 推近（壁纸 / 当前画面 / 自定义图），
+    /// 组件层（IV）由 <paramref name="onIntroFrame"/> 用同一曲线同步淡入与放大。
+    /// f（景深比例）只在这里用，作为起手的放大倍率。
     /// </summary>
-    /// <summary>
-    /// 开屏截图预处理。1.4.11 起不再缩放/模糊：
-    /// - 调用方已经在 Show 之前按半屏宽抓图（像素量 1/4），再缩放收益很小；
-    /// - 预处理期间那段 await 会让 PriorImage 失去内容（冷启动时会看到黑帧），
-    ///   而且缩放/模糊后释放原图，会和「原图已经被 PrepareForIntro 挂到 PriorImage 上」相撞
-    ///   （原实现只能等替换后再释放，稍有不慎就是释放正在显示的位图）。
-    /// 直接把原图交回去：首帧即截图，时间线照常压暗、推近、淡出。
-    /// </summary>
-    private static Task<Bitmap?> PrepareIntroScreenshotAsync(Bitmap shot, PluginSettings settings)
-        => Task.FromResult<Bitmap?>(shot);
-
-    /// <summary>
-    /// 非截屏来源：背景已经就位，只把内容层（IV）从 0 淡到 1。
-    /// 进度仍由背景层驱动 —— 组件层不再自己起定时器，两边不会错拍。
-    /// </summary>
-    private static async Task DriveContentFadeAsync(int fadeMs, Action<double>? onIntroFrame)
-    {
-        if (onIntroFrame is null) return;
-
-        var total = Math.Max(16, fadeMs);
-        var ease = new CubicEaseOut();
-        var sw = Stopwatch.StartNew();
-        while (true)
-        {
-            var progress = Math.Clamp(sw.Elapsed.TotalMilliseconds / total, 0, 1);
-            onIntroFrame(progress >= 1 ? 1 : ease.Ease(progress));
-            if (progress >= 1) return;
-            await Task.Delay(16);
-        }
-    }
-
-    /// <summary>
-    /// 开屏动画时间线：手写 16ms 定时器插值，不用 Transitions——
-    /// 之前用 Transitions 时「压暗」在部分环境下根本不演（只看得到硬切），
-    /// 改成手写后节奏完全可控，而且能把「压暗 → 换背景」这两段重叠起来。
-    ///
-    /// 1.4.10 修订：插值一律走 Avalonia 的缓动曲线（QuadraticEaseOut / CubicEaseOut），
-    /// 不再用线性推进——线性在起跑时最陡、收尾时还在动，看起来像「先闪一下再演」；
-    /// 缓动两端收敛，第一拍才是从全黑/全透明里慢慢出来。
-    /// </summary>
-    private void RunIntroTimeline(BackgroundKind kind, int dimMs, int revealAt, int fadeMs, double zoom,
-        Action? onTargetReveal, bool screenshotIntro, Action<double>? onIntroFrame)
+    private void RunIntroTimeline(BackgroundKind kind, int fadeMs, double zoom,
+        Action? onTargetReveal, Action<double>? onIntroFrame)
     {
         StopIntroTimeline();
-        // StopIntroTimeline 会把 _introActive 清掉（它是「开屏被打断/放弃」的统一入口）；
-        // 这是一条新时间线，从这一拍起重新算「开屏中」，一直持续到 CompleteIntro。
         _introActive = true;
 
         var cts = new CancellationTokenSource();
         _introCts = cts;
 
-        // 壁纸 / 当前画面：都是「位图 + 景深放大 + 推近」的同一套演法，只是缩放倍率来源不同。
-        var imageBackground = kind is BackgroundKind.Wallpaper or BackgroundKind.CurrentScreen;
-        var zoomBackground = imageBackground;
-        // 网页：背景层不铺任何东西，时间线只演「截图 + 压暗淡出」，露出下层网页窗口
+        var fadeEase = new CubicEaseOut();
         var passThrough = kind == BackgroundKind.WebPage;
-        // f（景深比例）只在这里用：开屏时的放大倍率 = base 层的 DepthZoom。
-        // 起始比最终状态再推近一点，随淡入收敛到 c 决定的大小 —— 这就是「同步放大」那一段。
+        var bitmapBackground = kind is BackgroundKind.Wallpaper or BackgroundKind.CurrentScreen
+            or BackgroundKind.CustomImage;
+
+        // f（景深比例）：开屏起手放大，随后收到 c 决定的大小。
         var depth = Math.Clamp((Plugin.Settings?.BaseLayer?.DepthZoom ?? 100) / 100.0, 1.0, 1.8);
-        var fromZoom = zoomBackground ? Math.Max(1.0, zoom * depth) : 1.0;
+        var fromZoom = bitmapBackground ? Math.Max(1.0, zoom * depth) : 1.0;
         _targetScale.ScaleX = fromZoom;
         _targetScale.ScaleY = fromZoom;
 
-        // 开屏截图（III）的「逐渐放大」：从稍小一圈收到铺满，和压暗淡出同步进行。
-        var shotStart = Math.Clamp(1.0 / Math.Max(1.0, zoom), 0.7, 1.0);
-        _animeScale.ScaleX = shotStart;
-        _animeScale.ScaleY = shotStart;
-
-        var dimEase = new QuadraticEaseOut();
-        var fadeEase = new CubicEaseOut();
-
         var revealed = false;
-        var total = revealAt + fadeMs;
+        var total = Math.Max(16, fadeMs);
         var sw = Stopwatch.StartNew();
 
         DispatcherTimer? timer = null;
         timer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) =>
         {
-            // 这一拍里会调 onTargetReveal / CompleteIntro（可能间接触发 Apply），任何异常都不能
-            // 从 Render 优先级冒到 UI 线程：抛出去就是整个应用崩溃。
+            // 这一拍里会调 onTargetReveal / onIntroFrame / CompleteIntro（可能间接触发 Apply），
+            // 任何异常都不能从 Render 优先级冒到 UI 线程：抛出去就是整个应用崩溃。
             try
             {
                 if (cts.IsCancellationRequested)
@@ -567,55 +404,20 @@ public partial class BackgroundLayer : UserControl
                     return;
                 }
 
-                var elapsed = sw.Elapsed.TotalMilliseconds;
+                var progress = Math.Clamp(sw.Elapsed.TotalMilliseconds / total, 0, 1);
+                var eased = fadeEase.Ease(progress);
 
-                // 压暗淡入（QuadraticEaseOut）：0 → IntroDimOpacity
-                var dimProgress = Math.Clamp(elapsed / Math.Max(1.0, dimMs), 0, 1);
-                var dimOpacity = IntroDimOpacity * dimEase.Ease(dimProgress);
-
-                if (elapsed < revealAt)
-                {
-                    // 非截屏来源没有截图可压暗：这一段什么都不做，等价于直接开始淡入
-                    IntroVeil.Opacity = screenshotIntro ? dimOpacity : 0;
-                    // 还没到换背景那一刻：内容层保持全透明，等 revealAt 之后跟着同一条曲线淡入。
-                    onIntroFrame?.Invoke(0);
-                    return;
-                }
-
-                // 压暗走到 75%：不再等它演完，立刻开始换背景 + 淡入组件（两段动画重叠）
                 if (!revealed)
                 {
                     revealed = true;
                     onTargetReveal?.Invoke();
                 }
 
-                // 背景淡入 / 推近（CubicEaseOut）：起手柔和、落点稳，不会在最后一拍还在动
-                var fadeProgress = Math.Clamp((elapsed - revealAt) / Math.Max(1.0, fadeMs), 0, 1);
-                var eased = fadeEase.Ease(fadeProgress);
-
-                // 内容层（IV）：和 I/II 同一条缓动、同一段时长 —— 放大与透明度都跟着走，不会各演各的。
-                onIntroFrame?.Invoke(eased);
-
-                IntroVeil.Opacity = screenshotIntro ? dimOpacity * (1 - eased) : 0;
-                PriorImage.Opacity = screenshotIntro ? 1 - eased : 0;
-
-                // III：从小一圈放大到铺满（与淡出叠加）。
-                if (screenshotIntro)
+                if (bitmapBackground)
                 {
-                    var shotZoom = shotStart + (1 - shotStart) * eased;
-                    _animeScale.ScaleX = shotZoom;
-                    _animeScale.ScaleY = shotZoom;
-                }
-
-                if (imageBackground)
-                {
-                    if (zoomBackground)
-                    {
-                        var currentZoom = fromZoom + (zoom - fromZoom) * eased;
-                        _targetScale.ScaleX = currentZoom;
-                        _targetScale.ScaleY = currentZoom;
-                    }
-
+                    var currentZoom = fromZoom + (zoom - fromZoom) * eased;
+                    _targetScale.ScaleX = currentZoom;
+                    _targetScale.ScaleY = currentZoom;
                     TargetImage.Opacity = eased;
                 }
                 else if (!passThrough)
@@ -623,11 +425,13 @@ public partial class BackgroundLayer : UserControl
                     SolidFill.Opacity = eased;
                 }
 
-                // filter（II）与 base（I）同一拍淡入：开屏演到换背景那一刻起，从 0 拉到目标值
                 if (FilterGroup.IsVisible)
                     FilterGroup.Opacity = _filterRuntimeOpacity * eased;
 
-                if (elapsed < total) return;
+                // 组件层（IV）：同一缓动、同一段时长，放大与透明度都跟着走。
+                onIntroFrame?.Invoke(eased);
+
+                if (progress < 1) return;
 
                 timer?.Stop();
                 if (ReferenceEquals(_introCts, cts)) _introCts = null;
@@ -657,33 +461,24 @@ public partial class BackgroundLayer : UserControl
         timer.Start();
     }
 
-    /// <summary>开屏时间线落到最终状态，并释放垫底的截图。</summary>
+    /// <summary>开屏时间线落到最终状态。</summary>
     private void CompleteIntro(BackgroundKind kind, double zoom)
     {
-        PriorImage.Transitions = null;
         TargetImage.Transitions = null;
         SolidFill.Transitions = null;
-        IntroVeil.Transitions = null;
 
-        // 截图先摘引用再释放：渲染线程可能还在读这一帧，在 Background 优先级里 Dispose 才安全
-        ClearImageSource(PriorImage);
-        _priorBitmap = null;
-        IntroVeil.Opacity = 0;
-
-        // 底色（SolidFill）对壁纸/自定义图/当前画面/纯色都是「垫满整窗」的底：
-        // 窗口本身是透明的，留白和位图还没解出来的瞬间都应该看到设置里的背景色，
-        // 而不是透出桌面。只有网页类型才完全不铺（交给下层窗口画）。
         var passThrough = kind == BackgroundKind.WebPage;
         TargetImage.Opacity = kind == BackgroundKind.SolidColor || passThrough ? 0 : 1;
         SolidFill.Opacity = passThrough ? 0 : 1;
-        var finalZoom = kind is BackgroundKind.Wallpaper or BackgroundKind.CurrentScreen ? zoom : 1;
+        // I 的最终大小就是 zoom（壁纸 / 当前画面 / 自定义图都含各自的倍率与 c）。
+        var finalZoom = kind == BackgroundKind.SolidColor || passThrough ? 1 : zoom;
         _targetScale.ScaleX = finalZoom;
         _targetScale.ScaleY = finalZoom;
 
         FilterGroup.Opacity = FilterGroup.IsVisible ? _filterRuntimeOpacity : 0;
 
         // 时间线已落到最终态，开屏到此结束。中途被挂起的那次 Apply（典型是「获取」完成）
-        // 现在补上：让目标图 / 明暗与最新设置一致，又不会在演到一半时把背景直接亮成最终态。
+        // 现在补上：让目标图与最新设置一致，又不会在演到一半时把背景直接亮成最终态。
         _introActive = false;
         if (_pendingApply)
         {
@@ -697,8 +492,6 @@ public partial class BackgroundLayer : UserControl
     {
         // 凡是走到「开屏被放弃/被打断」的路径都从这里过：标记必须一起清掉，
         // 否则后面的 Apply 会永远走 introPass（不落最终透明度），背景停在半透明。
-        // 挂起的 Apply 也一并作废：这一轮没演完就结束了，下次开屏（PrepareForIntro）会重新同步，
-        // 留到下一次 CompleteIntro 再补反而会用旧设置。 
         _introActive = false;
         _pendingApply = false;
 
@@ -720,14 +513,8 @@ public partial class BackgroundLayer : UserControl
 
         try
         {
-            PriorImage.Transitions = null;
             TargetImage.Transitions = null;
             SolidFill.Transitions = null;
-            IntroVeil.Transitions = null;
-
-            ClearImageSource(PriorImage);
-            _priorBitmap = null;
-            IntroVeil.Opacity = 0;
 
             // 时间线没有正常演完：按当前背景档直接把最终可见状态摆好。
             var kind = Plugin.Settings is { } settings
@@ -744,6 +531,7 @@ public partial class BackgroundLayer : UserControl
             // 兜底本身失败（控件正在拆）也只能吞掉：已经不在开屏状态，后续 Apply 会再修正。
         }
     }
+
 
     /// <summary>把基准时长按用户设定的动画速率换算成实际毫秒（速率越大越快）。</summary>
     private static int Scaled(int baseMs, double speed)
@@ -992,22 +780,7 @@ public partial class BackgroundLayer : UserControl
             ApplyTintOverlay(BaseTint, baseLayer.TintColor, baseLayer.TintStrength);
         }
 
-        // anime 只套用户给的样式：显隐与内部透明度由开屏时间线控制
-        var anime = settings.AnimeLayer;
-        if (anime is not null)
-        {
-            AnimeGroup.Opacity = anime.Opacity / 100.0;
-            ApplyBrightnessOverlay(AnimeBrightness, anime.Brightness);
-            ApplyTintOverlay(AnimeTint, anime.TintColor, anime.TintStrength);
-            // 开屏期间 III 的大小由时间线控制（截图从小逐渐放大），这里不能覆盖 ——
-            // 否则 Apply 会把截图先拉回 1 倍再被时间线缩小，观感就是「闪一下再放大」。
-            if (!introPass)
-            {
-                var animeScale = Math.Clamp(anime.Scale / 100.0, 0.5, 2.0);
-                _animeScale.ScaleX = animeScale;
-                _animeScale.ScaleY = animeScale;
-            }
-        }
+        // 1.5.1：III（anime / 开屏截图）整层删除，这里不再套它的样式。
 
         ApplyFilterLayer(settings, introPass);
     }
@@ -1270,7 +1043,6 @@ public partial class BackgroundLayer : UserControl
         TargetImage.Transitions = null;
         SolidFill.Transitions = null;
         Veil.Transitions = null;
-        IntroVeil.Transitions = null;
 
         var prior = PriorImage.Source;
         if (prior is not null) ClearImageSource(PriorImage);
@@ -1281,7 +1053,6 @@ public partial class BackgroundLayer : UserControl
         if (fading is not null && !ReferenceEquals(fading, prior)) DisposeBitmapLater(fading);
 
         PriorImage.Opacity = 0;
-        IntroVeil.Opacity = 0;
         FilterGroup.Opacity = FilterGroup.IsVisible ? _filterRuntimeOpacity : 0;
     }
 
@@ -1463,7 +1234,6 @@ public partial class BackgroundLayer : UserControl
         ClearImageSource(FilterImage);
         ClearImageSource(FilterTexture);
         _targetBitmap = null;
-        _priorBitmap = null;
         _fadingBitmap = null;
         _filterBitmap = null;
         _textureBitmap = null;
