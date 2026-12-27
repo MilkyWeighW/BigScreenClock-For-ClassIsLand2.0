@@ -4,9 +4,7 @@ using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using LargeScreenClockRevived.Services;
 using LargeScreenClockRevived.ViewModels;
 
@@ -14,18 +12,16 @@ namespace LargeScreenClockRevived.Views;
 
 public partial class FullScreenClockWindow : Window
 {
+    public const int FadeDurationBaseMs = 480;
+
     private const int TopmostGuardIntervalMs = 2000;
 
     private DispatcherTimer? _hideCursorTimer;
-    private DispatcherTimer? _fadeOutTimer;
+    private DispatcherTimer? _fadeTimer;
 
-    private static readonly Easing FadeOutEasing = new QuadraticEaseIn();
+    private static readonly Easing FadeEasing = new QuadraticEaseIn();
 
     private bool _isFadingOut;
-
-    private int _introGeneration;
-
-    private const int IntroAttachRetryLimit = 60;
     private bool _reassertPosted;
     private readonly DispatcherTimer _topmostGuardTimer =
         new() { Interval = TimeSpan.FromMilliseconds(TopmostGuardIntervalMs) };
@@ -61,8 +57,8 @@ public partial class FullScreenClockWindow : Window
         {
             _topmostGuardTimer.Stop();
             _fullTimer.Stop();
-            _fadeOutTimer?.Stop();
-            _fadeOutTimer = null;
+            _fadeTimer?.Stop();
+            _fadeTimer = null;
             _isFadingOut = false;
             _hideCursorTimer?.Stop();
             _hideCursorTimer = null;
@@ -165,13 +161,10 @@ public partial class FullScreenClockWindow : Window
 
     public bool CancelHideFade()
     {
-        var wasFading = _isFadingOut;
-        _isFadingOut = false;
-        _fadeOutTimer?.Stop();
-        _fadeOutTimer = null;
-        Opacity = 1;
-        if (Surface is { } surface) surface.Opacity = 1;
-        return wasFading;
+        if (!_isFadingOut) return false;
+        var from = Surface?.Opacity ?? Opacity;
+        StartSurfaceFade(from, 1, CurrentFadeDurationMs(), null);
+        return true;
     }
 
     public void PrepareForExit()
@@ -208,43 +201,52 @@ public partial class FullScreenClockWindow : Window
         WindowState = WindowState.FullScreen;
     }
 
-    public void PrepareForIntro(Bitmap? priorScreenshot = null)
+    public async Task PrepareForFadeInAsync()
     {
-        _introGeneration++;
-        Surface?.PrepareIntro(priorScreenshot);
+        _fadeTimer?.Stop();
+        _fadeTimer = null;
+        _isFadingOut = false;
 
-        if (Surface is { } surface) surface.Opacity = 1;
-    }
-
-    public void BeginBackgroundIntro(Bitmap? priorScreenshot)
-    {
-        StartIntroWhenAttached(++_introGeneration, priorScreenshot, 0);
-    }
-
-    private void StartIntroWhenAttached(int generation, Bitmap? priorScreenshot, int attempt)
-    {
-        if (generation != _introGeneration) return;
-        if (!IsVisible) return;
-        if (Surface is not { } surface) return;
-
-        if (!surface.IsAttachedToVisualTree() && attempt < IntroAttachRetryLimit)
+        if (Surface is { } surface)
         {
-            DispatcherTimer.RunOnce(
-                () => StartIntroWhenAttached(generation, priorScreenshot, attempt + 1),
-                TimeSpan.FromMilliseconds(16));
-            return;
+            await surface.PrepareForFadeInAsync();
+            surface.Opacity = 0;
         }
-
-        surface.BeginIntro(priorScreenshot);
+        else
+        {
+            Opacity = 0;
+        }
     }
 
-    public void HideWithFade(int durationMs)
-    {
+    public void BeginEnterFade()
+        => StartSurfaceFade(0, 1, CurrentFadeDurationMs(), null);
 
+    public static int FadeDurationMs(double animationSpeed)
+        => (int)Math.Round(FadeDurationBaseMs / Math.Clamp(animationSpeed, 0.5, 2.0));
+
+    private static int CurrentFadeDurationMs()
+        => FadeDurationMs(Plugin.Settings?.AnimationSpeed ?? 1.0);
+
+    public void HideWithFade()
+    {
         if (_isFadingOut) return;
 
-        _fadeOutTimer?.Stop();
-        _fadeOutTimer = null;
+        var from = Surface?.Opacity ?? Opacity;
+        StartSurfaceFade(from, 0, CurrentFadeDurationMs(), () =>
+        {
+            Hide();
+            Surface?.ReleaseHiddenResources();
+        });
+    }
+
+    private void StartSurfaceFade(double from, double to, int durationMs, Action? completed)
+    {
+        _fadeTimer?.Stop();
+        _fadeTimer = null;
+
+        from = Math.Clamp(from, 0, 1);
+        to = Math.Clamp(to, 0, 1);
+        _isFadingOut = to <= 0;
 
         void SetFade(double value)
         {
@@ -252,46 +254,34 @@ public partial class FullScreenClockWindow : Window
             else Opacity = value;
         }
 
-        if (!IsVisible)
+        if (durationMs <= 0 || !IsVisible)
         {
-
             SetFade(1);
-            Hide();
-            Surface?.ReleaseHiddenResources();
+            _isFadingOut = false;
+            completed?.Invoke();
             return;
         }
 
-        if (durationMs <= 0)
-        {
-            SetFade(1);
-            Hide();
-            Surface?.ReleaseHiddenResources();
-            return;
-        }
-
-        _isFadingOut = true;
+        SetFade(from);
         var steps = Math.Max(1, durationMs / 16);
         var interval = Math.Max(1, durationMs / steps);
         var start = DateTime.UtcNow;
-
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(interval) };
-        _fadeOutTimer = timer;
+        _fadeTimer = timer;
         timer.Tick += (_, _) =>
         {
             var elapsed = (DateTime.UtcNow - start).TotalMilliseconds;
             var t = Math.Clamp(elapsed / durationMs, 0, 1);
-
-            var eased = FadeOutEasing.Ease(t);
-            SetFade(1 - eased);
+            var eased = FadeEasing.Ease(t);
+            SetFade(from + (to - from) * eased);
 
             if (t < 1) return;
 
             timer.Stop();
-            if (ReferenceEquals(_fadeOutTimer, timer)) _fadeOutTimer = null;
+            if (ReferenceEquals(_fadeTimer, timer)) _fadeTimer = null;
             _isFadingOut = false;
             SetFade(1);
-            Hide();
-            Surface?.ReleaseHiddenResources();
+            completed?.Invoke();
         };
         timer.Start();
     }

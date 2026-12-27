@@ -65,9 +65,6 @@ public partial class ClockSurface : UserControl
     {
         InitializeComponent();
 
-        ContentLayer.RenderTransform = _contentScale;
-        ContentLayer.RenderTransformOrigin = RelativePoint.Center;
-
         SizeChanged += (_, _) =>
         {
             UpdateSizeDependentLayout();
@@ -212,8 +209,6 @@ public partial class ClockSurface : UserControl
         ReleaseAllStickerBitmaps();
 
         DisposeVolumeSegmentBindings();
-        CancelContentIntro();
-        ResetContentIntroScale();
     }
 
     private void OnNoisySegmentsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
@@ -272,8 +267,6 @@ public partial class ClockSurface : UserControl
 
     private bool _backdropBound;
 
-    private CancellationTokenSource? _contentIntroCts;
-
     private void SetupBackdrop()
     {
         if (DataContext is not FullScreenClockViewModel vm) return;
@@ -289,21 +282,6 @@ public partial class ClockSurface : UserControl
         ApplyBackdrop();
     }
 
-    public void PrepareIntro(Bitmap? priorScreenshot = null)
-    {
-        if (IsPreview) return;
-
-        CancelContentIntro();
-        ResetContentIntroScale();
-
-        Opacity = 1;
-
-        ContentLayer.Opacity = 0;
-
-        BackLayer.PrepareForIntro(priorScreenshot);
-        SyncStickerHosts();
-    }
-
     public void ReleaseHiddenResources()
     {
         if (IsPreview) return;
@@ -311,102 +289,16 @@ public partial class ClockSurface : UserControl
         ReleaseAllStickerBitmaps();
     }
 
-    public void BeginIntro(Bitmap? priorScreenshot)
-    {
-        _ = PlayIntroAsync(priorScreenshot);
-    }
-
-    private async Task PlayIntroAsync(Bitmap? priorScreenshot)
+    public async Task PrepareForFadeInAsync()
     {
         if (IsPreview) return;
 
-        CancelContentIntro();
-        var cts = new CancellationTokenSource();
-        _contentIntroCts = cts;
+        ContentLayer.Opacity = 1;
+        Opacity = 0;
+        SyncStickerHosts();
 
-        if (Plugin.Settings is not { } settings)
-        {
-
-            try
-            {
-                ContentLayer.Opacity = 1;
-                ResetContentIntroScale();
-            }
-            finally
-            {
-                FinishContentIntro(cts);
-            }
-            return;
-        }
-
-        var zoomIntro = (BackgroundKind)settings.BackgroundKind == BackgroundKind.CurrentScreen;
-        var depth = zoomIntro
-            ? Math.Clamp((settings.BaseLayer?.DepthZoom ?? 100) / 100.0, 1.0, 1.8)
-            : 1.0;
-
-        ContentLayer.Opacity = 0;
-        _contentScale.ScaleX = depth;
-        _contentScale.ScaleY = depth;
-
-        try
-        {
-            await BackLayer.PlayIntroAsync(settings, null, priorScreenshot, progress =>
-            {
-
-                if (cts.IsCancellationRequested) return;
-
-                ContentLayer.Opacity = progress;
-                var scale = depth + (1 - depth) * progress;
-                _contentScale.ScaleX = scale;
-                _contentScale.ScaleY = scale;
-            });
-
-            if (cts.IsCancellationRequested) return;
-        }
-        catch (Exception ex)
-        {
-
-            BackgroundDiagnostics.Write("intro-error", "content-intro", ex);
-        }
-        finally
-        {
-
-            if (ReferenceEquals(_contentIntroCts, cts))
-            {
-                _contentIntroCts = null;
-
-                if (!cts.IsCancellationRequested)
-                {
-                    ContentLayer.Opacity = 1;
-                    ResetContentIntroScale();
-                }
-            }
-            cts.Dispose();
-        }
-    }
-
-    private readonly ScaleTransform _contentScale = new(1, 1);
-
-    private void ResetContentIntroScale()
-    {
-        _contentScale.ScaleX = 1;
-        _contentScale.ScaleY = 1;
-    }
-
-    private void CancelContentIntro()
-    {
-        var cts = _contentIntroCts;
-        _contentIntroCts = null;
-        if (cts is null) return;
-        try { cts.Cancel(); }
-        catch { }
-    }
-
-    private void FinishContentIntro(CancellationTokenSource cts)
-    {
-        if (ReferenceEquals(_contentIntroCts, cts))
-            _contentIntroCts = null;
-        cts.Dispose();
+        if (Plugin.Settings is { } settings)
+            await BackLayer.PrepareForFadeInAsync(settings);
     }
 
     private void ApplyComponentVisibility()

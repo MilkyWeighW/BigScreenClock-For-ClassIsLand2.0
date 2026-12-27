@@ -120,17 +120,15 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                 if (_window.WindowState == WindowState.Minimized)
                 {
 
-                    var restoreShotTask = Task.Run(() => ScreenCaptureService.CapturePrimaryScreen(0.0, IntroScreenshotMaxWidth()));
-                    var restoreCurrentScreenTask = WallpaperService.CaptureCurrentScreenForShowAsync();
-                    var restoreShot = await restoreShotTask;
-                    await restoreCurrentScreenTask;
+                    await WallpaperService.CaptureCurrentScreenForShowAsync();
 
                     if (showSeq != _showSeq || _window is null) return;
 
-                    _window.PrepareForIntro(restoreShot);
+                    await _window.PrepareForFadeInAsync();
+                    if (showSeq != _showSeq || _window is null) return;
                     _window.RestoreDisplayMode();
+                    _window.BeginEnterFade();
 
-                    _window.BeginBackgroundIntro(restoreShot);
                     _window.ReassertFullScreen();
                     DispatcherTimer.RunOnce(() => _window?.ReassertFullScreen(), TimeSpan.FromMilliseconds(60));
                 }
@@ -153,16 +151,14 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             EnsureRuntime();
             RefreshAll();
 
-            var introShotTask = Task.Run(() => ScreenCaptureService.CapturePrimaryScreen(0.0, IntroScreenshotMaxWidth()));
-            var currentScreenTask = WallpaperService.CaptureCurrentScreenForShowAsync();
-            var introShot = await introShotTask;
-            await currentScreenTask;
+            await WallpaperService.CaptureCurrentScreenForShowAsync();
 
             if (showSeq != _showSeq || _window is null) return;
 
-            _window.PrepareForIntro(introShot);
+            await _window.PrepareForFadeInAsync();
+            if (showSeq != _showSeq || _window is null) return;
             _window.ShowInDisplayMode();
-            _window.BeginBackgroundIntro(introShot);
+            _window.BeginEnterFade();
 
             _window.ReassertFullScreen();
             DispatcherTimer.RunOnce(() => _window?.ReassertFullScreen(), TimeSpan.FromMilliseconds(60));
@@ -281,8 +277,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
                 StopRuntime();
 
-                var speed = Math.Clamp(_settings.AnimationSpeed, 0.5, 2.0);
-                window.HideWithFade((int)Math.Round(480 / speed));
+                window.HideWithFade();
             }
 
             if (_window is null) StopRuntime();
@@ -455,12 +450,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         _sleepTimer = null;
 
         SetThreadExecutionState(ES_CONTINUOUS);
-    }
-
-    private static int IntroScreenshotMaxWidth()
-    {
-        var width = ScreenCaptureService.GetPrimaryScreenPixelSize().Width;
-        return width > 0 ? Math.Max(640, width / 2) : 0;
     }
 
     public void ExitFullScreen() => Hide();

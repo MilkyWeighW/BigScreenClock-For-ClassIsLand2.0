@@ -66,6 +66,7 @@ public partial class BackgroundLayer : UserControl
     private bool _appliedIsPreview;
 
     private string? _pendingImageToken;
+    private Task? _pendingImageLoad;
     private string? _pendingImageModeKey;
     private double _pendingImageRadius = double.NaN;
     private bool _pendingImagePreview;
@@ -102,6 +103,41 @@ public partial class BackgroundLayer : UserControl
 
         StopIntroTimeline();
         ApplyCore(settings, isPreview, introPass: false);
+    }
+
+    public async Task PrepareForFadeInAsync(PluginSettings settings)
+    {
+        if (_disposed) return;
+
+        _introActive = false;
+        _pendingApply = false;
+        _introGeneration++;
+        StopIntroTimeline();
+
+        _wallpaperRequestId++;
+        _pendingImageToken = null;
+        _pendingImageLoad = null;
+        TargetImage.Transitions = null;
+        SolidFill.Transitions = null;
+        PriorImage.Transitions = null;
+        FilterGroup.Transitions = null;
+        PriorImage.Opacity = 0;
+
+        Apply(settings, isPreview: false);
+        if (_pendingImageLoad is { } load)
+        {
+            try { await load; } catch { }
+        }
+        if (_disposed) return;
+
+        FinishImmediately();
+        TargetImage.Transitions = null;
+        SolidFill.Transitions = null;
+        PriorImage.Transitions = null;
+        FilterGroup.Transitions = null;
+        FilterGroup.Opacity = FilterGroup.IsVisible ? _filterOpacity : 0;
+        TargetImage.Opacity = (BackgroundKind)settings.BackgroundKind == BackgroundKind.SolidColor ||
+                             _targetBitmap is null ? 0 : 1;
     }
 
     private void ApplyCore(PluginSettings settings, bool isPreview, bool introPass)
@@ -448,7 +484,7 @@ public partial class BackgroundLayer : UserControl
             && _pendingImagePreview == isPreview;
 
         if (!reusable && !pending)
-            _ = LoadImageBackgroundAsync(settings, isPreview, token, modeKey, radius, (int)kind);
+            _pendingImageLoad = LoadImageBackgroundAsync(settings, isPreview, token, modeKey, radius, (int)kind);
 
         ApplyImagePresentation(settings, zoom, introPass);
     }
@@ -525,6 +561,7 @@ public partial class BackgroundLayer : UserControl
     {
         _wallpaperRequestId++;
         _pendingImageToken = null;
+        _pendingImageLoad = null;
         _appliedToken = null;
         _appliedImageModeKey = null;
         _appliedBlurRadius = double.NaN;
@@ -583,6 +620,7 @@ public partial class BackgroundLayer : UserControl
     {
         _wallpaperRequestId++;
         _pendingImageToken = null;
+        _pendingImageLoad = null;
         _appliedToken = null;
         _appliedImageModeKey = null;
         _appliedBlurRadius = double.NaN;
@@ -1007,6 +1045,7 @@ public partial class BackgroundLayer : UserControl
         StopIntroTimeline();
         _wallpaperRequestId++;
         _pendingImageToken = null;
+        _pendingImageLoad = null;
 
         ClearImageSource(TargetImage);
         ClearImageSource(PriorImage);
