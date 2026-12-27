@@ -301,6 +301,14 @@ public partial class ClockSurface : UserControl
         ContentLayer.Opacity = 0;
 
         BackLayer.PrepareForIntro(priorScreenshot);
+        SyncStickerHosts();
+    }
+
+    public void ReleaseHiddenResources()
+    {
+        if (IsPreview) return;
+        BackLayer.ReleaseBitmaps();
+        ReleaseAllStickerBitmaps();
     }
 
     public void BeginIntro(Bitmap? priorScreenshot)

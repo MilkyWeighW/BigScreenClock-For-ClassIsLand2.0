@@ -280,6 +280,10 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
     private static readonly IBrush VolumeSegmentPendingBrush = new SolidColorBrush(Color.Parse("#333b3b5c"));
 
+    private readonly IBrush?[] _volumeStageBrushes = new IBrush?[8];
+    private string? _volumeAccentKey;
+    private IBrush? _volumeTrackBrush;
+
     private ObservableCollection<VolumeSegmentItem>? _volumeSegments;
 
     public ObservableCollection<VolumeSegmentItem> VolumeSegments
@@ -310,28 +314,48 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
     private IBrush VolumeAccentBrushForStage(int stage)
     {
-        var accent = Color.Parse(ClockThemeApplier.ResolveProgressColor(_settings));
+        var resolved = ClockThemeApplier.ResolveProgressColor(_settings);
+        EnsureVolumeAccentCache(resolved);
+        stage = Math.Clamp(stage, 0, _volumeStageBrushes.Length - 1);
+        if (_volumeStageBrushes[stage] is { } cached) return cached;
+
+        var accent = Color.Parse(resolved);
         var amount = Math.Clamp(0.15 + 0.10 * stage, 0, 0.75);
         var bright = Color.FromArgb(
             255,
             (byte)Math.Round(accent.R + (255 - accent.R) * amount),
             (byte)Math.Round(accent.G + (255 - accent.G) * amount),
             (byte)Math.Round(accent.B + (255 - accent.B) * amount));
-        return new SolidColorBrush(bright);
+        var brush = new SolidColorBrush(bright);
+        _volumeStageBrushes[stage] = brush;
+        return brush;
     }
 
     private IBrush VolumeAccentTrackBrush
     {
         get
         {
-            var accent = Color.Parse(ClockThemeApplier.ResolveProgressColor(_settings));
+            var resolved = ClockThemeApplier.ResolveProgressColor(_settings);
+            EnsureVolumeAccentCache(resolved);
+            if (_volumeTrackBrush is { } cached) return cached;
+
+            var accent = Color.Parse(resolved);
             var track = Color.FromArgb(
                 90,
                 (byte)Math.Round(accent.R * 0.55),
                 (byte)Math.Round(accent.G * 0.55),
                 (byte)Math.Round(accent.B * 0.55));
-            return new SolidColorBrush(track);
+            _volumeTrackBrush = new SolidColorBrush(track);
+            return _volumeTrackBrush;
         }
+    }
+
+    private void EnsureVolumeAccentCache(string resolved)
+    {
+        if (string.Equals(resolved, _volumeAccentKey, StringComparison.OrdinalIgnoreCase)) return;
+        _volumeAccentKey = resolved;
+        Array.Clear(_volumeStageBrushes);
+        _volumeTrackBrush = null;
     }
 
     private void UpdateVolumeSegments()

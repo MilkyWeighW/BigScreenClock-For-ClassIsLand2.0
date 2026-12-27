@@ -257,6 +257,7 @@ public partial class FullScreenClockWindow : Window
 
             SetFade(1);
             Hide();
+            Surface?.ReleaseHiddenResources();
             return;
         }
 
@@ -264,6 +265,7 @@ public partial class FullScreenClockWindow : Window
         {
             SetFade(1);
             Hide();
+            Surface?.ReleaseHiddenResources();
             return;
         }
 
@@ -289,6 +291,7 @@ public partial class FullScreenClockWindow : Window
             _isFadingOut = false;
             SetFade(1);
             Hide();
+            Surface?.ReleaseHiddenResources();
         };
         timer.Start();
     }

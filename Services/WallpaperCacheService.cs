@@ -12,11 +12,11 @@ namespace LargeScreenClockRevived.Services;
 public static class WallpaperCacheService
 {
 
-    private const int MemoryCacheCapacity = 4;
+    private const int MemoryCacheCapacity = 2;
 
     private const int WeakCacheCapacity = 4;
 
-    private const long MaxMemoryCacheBytes = 96L * 1024 * 1024;
+    private const long MaxMemoryCacheBytes = 48L * 1024 * 1024;
 
     private const string PngExtension = ".png";
 
