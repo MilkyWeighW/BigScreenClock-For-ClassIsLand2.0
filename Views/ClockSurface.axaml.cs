@@ -101,7 +101,26 @@ public partial class ClockSurface : UserControl
             ApplyComponentVisibility();
             ApplyComponentOrder();
         };
+
+#if DEBUG
+        AttachDebugOutlines();
+#endif
     }
+
+#if DEBUG
+    private DebugComponentOutlineLayer? _debugOutlines;
+
+    private void AttachDebugOutlines()
+    {
+        if (Content is not Grid root) return;
+        _debugOutlines = new DebugComponentOutlineLayer();
+        Grid.SetRowSpan(_debugOutlines, 2);
+        root.Children.Add(_debugOutlines);
+        _debugOutlines.Attach(this);
+    }
+
+    public void ToggleDebugOutlines() => _debugOutlines?.Toggle();
+#endif
 
     private bool _settingsHooked;
     private FullScreenClockViewModel? _hookedVm;
@@ -110,12 +129,18 @@ public partial class ClockSurface : UserControl
     {
         base.OnAttachedToVisualTree(e);
         HookSignals();
+#if DEBUG
+        _debugOutlines?.Attach(this);
+#endif
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
         UnhookSignals();
+#if DEBUG
+        _debugOutlines?.Detach();
+#endif
     }
 
     private void ApplyGlobalFont() => FontFamily = ResolveGlobalFont();
@@ -196,6 +221,14 @@ public partial class ClockSurface : UserControl
 
     private void OnPluginSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+
+#if DEBUG
+        if (e.PropertyName is nameof(PluginSettings.DebugShowComponentOutlines))
+        {
+            _debugOutlines?.SyncVisibility();
+            return;
+        }
+#endif
 
         if (e.PropertyName is nameof(PluginSettings.GlobalFontFamily))
         {

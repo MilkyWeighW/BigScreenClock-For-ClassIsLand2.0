@@ -941,7 +941,7 @@
                     <controls1:IconText Glyph="&#xE84F;" Text="运行"/>
                 </TabItem.Header>
                 <ScrollViewer>
-                    <StackPanel Classes="settings-container">
+                    <StackPanel x:Name="RunSettingsPanel" Classes="settings-container">
 
                     <Separator Margin="0 12 0 4"/>
 

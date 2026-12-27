@@ -274,6 +274,15 @@ public partial class FullScreenClockWindow : Window
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+#if DEBUG
+        if (e.Key == Key.F9)
+        {
+            Surface.ToggleDebugOutlines();
+            e.Handled = true;
+            return;
+        }
+#endif
+
         if (e.Key is Key.Escape or Key.F11)
         {
             (DataContext as FullScreenClockViewModel)?.ExitFullScreen();

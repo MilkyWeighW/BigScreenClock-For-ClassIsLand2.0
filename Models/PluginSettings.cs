@@ -75,6 +75,10 @@ public class PluginSettings : INotifyPropertyChanged
     private bool _cameraListFilled;
     private ObservableCollection<string> _monitoredCameras = new();
 
+#if DEBUG
+    private bool _debugShowComponentOutlines;
+#endif
+
     private ObservableCollection<string> _targetCourseIds = new();
 
     public PluginSettings()
@@ -84,6 +88,14 @@ public class PluginSettings : INotifyPropertyChanged
         _monitoredCameras.CollectionChanged += OnStringCollectionChanged;
         _imageInstances.CollectionChanged += OnImageInstancesChanged;
     }
+
+#if DEBUG
+    public bool DebugShowComponentOutlines
+    {
+        get => _debugShowComponentOutlines;
+        set { _debugShowComponentOutlines = value; OnPropertyChanged(); }
+    }
+#endif
 
     public ObservableCollection<string> TargetCourseNames
     {

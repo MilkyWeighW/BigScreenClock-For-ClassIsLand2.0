@@ -113,6 +113,10 @@ nameof(PluginSettings.CurrentScreenZoom),
 
         DataContext = this;
 
+#if DEBUG
+        InstallDebugSettings();
+#endif
+
         ClockThemeApplier.Apply(_settings, CiIsDark);
         ApplyThemeFromSettings();
 
