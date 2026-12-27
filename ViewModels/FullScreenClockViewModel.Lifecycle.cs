@@ -390,6 +390,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
         UpdateCourseInfo(NowVirtual);
         RefreshCustomText(now);
+        RefreshWeekCourses(now);
 
         UpdateNoisyDisplay();
 

@@ -11,6 +11,30 @@
 
         <StackPanel Spacing="4">
 
+<controls2:SettingsExpanderItem Content="显示项"
+                                            IsVisible="{Binding IsWeekCourses}">
+                <controls2:SettingsExpanderItem.Footer>
+                    <StackPanel Spacing="4" Width="210">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="日期" Width="42" VerticalAlignment="Center"/>
+                            <ToggleSwitch IsChecked="{Binding CourseShowDay, Mode=TwoWay}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="时间" Width="42" VerticalAlignment="Center"/>
+                            <ToggleSwitch IsChecked="{Binding CourseShowTime, Mode=TwoWay}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="节次" Width="42" VerticalAlignment="Center"/>
+                            <ToggleSwitch IsChecked="{Binding CourseShowPeriod, Mode=TwoWay}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="课程" Width="42" VerticalAlignment="Center"/>
+                            <ToggleSwitch IsChecked="{Binding CourseShowSubject, Mode=TwoWay}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </controls2:SettingsExpanderItem.Footer>
+            </controls2:SettingsExpanderItem>
+
 <controls2:SettingsExpanderItem Content="文本内容"
                                             IsVisible="{Binding IsCustomText}">
                 <controls2:SettingsExpanderItem.Footer>

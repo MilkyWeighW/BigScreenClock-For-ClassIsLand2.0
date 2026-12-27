@@ -108,6 +108,48 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
     public bool IsCustomText => string.Equals(_componentId, FullScreenClockViewModel.CustomTextComponentId,
         StringComparison.Ordinal);
 
+    public bool IsWeekCourses => string.Equals(_componentId, FullScreenClockViewModel.WeekCoursesComponentId,
+        StringComparison.Ordinal);
+
+    public bool CourseShowDay
+    {
+        get => IsCourseVisible(1);
+        set => SetCourseVisible(1, value);
+    }
+
+    public bool CourseShowTime
+    {
+        get => IsCourseVisible(2);
+        set => SetCourseVisible(2, value);
+    }
+
+    public bool CourseShowPeriod
+    {
+        get => IsCourseVisible(4);
+        set => SetCourseVisible(4, value);
+    }
+
+    public bool CourseShowSubject
+    {
+        get => IsCourseVisible(8);
+        set => SetCourseVisible(8, value);
+    }
+
+    private bool IsCourseVisible(int bit) => ((_layout?.CourseHiddenMask ?? 0) & bit) == 0;
+
+    private void SetCourseVisible(int bit, bool visible)
+    {
+        if (_layout is null) return;
+        var mask = _layout.CourseHiddenMask;
+        var next = visible ? mask & ~bit : mask | bit;
+        if (mask == next) return;
+        _layout.CourseHiddenMask = next;
+        OnPropertyChanged(nameof(CourseShowDay));
+        OnPropertyChanged(nameof(CourseShowTime));
+        OnPropertyChanged(nameof(CourseShowPeriod));
+        OnPropertyChanged(nameof(CourseShowSubject));
+    }
+
     public void Reset()
     {
         _layout?.Reset();
@@ -331,6 +373,11 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(TextMaterialIndex));
             OnPropertyChanged(nameof(IsSticker));
             OnPropertyChanged(nameof(IsCustomText));
+            OnPropertyChanged(nameof(IsWeekCourses));
+            OnPropertyChanged(nameof(CourseShowDay));
+            OnPropertyChanged(nameof(CourseShowTime));
+            OnPropertyChanged(nameof(CourseShowPeriod));
+            OnPropertyChanged(nameof(CourseShowSubject));
             OnPropertyChanged(nameof(TextContent));
             OnPropertyChanged(nameof(TextCarousel));
             OnPropertyChanged(nameof(TextCarouselSeconds));

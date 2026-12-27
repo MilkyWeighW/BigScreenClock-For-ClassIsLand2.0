@@ -241,6 +241,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         else if (args.PropertyName is nameof(PluginSettings.ComponentLayouts))
         {
             RefreshCustomText(NowVirtual);
+            RefreshWeekCourses(NowVirtual, force: true);
         }
     }
 
@@ -511,6 +512,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
 
         RefreshComponents();
         RefreshCustomText(CiTimeService.Now);
+        RefreshWeekCourses(CiTimeService.Now);
     }
 
     public void Dispose()

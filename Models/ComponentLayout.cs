@@ -45,6 +45,7 @@ public sealed class ComponentLayout : INotifyPropertyChanged
     private double _textCarouselSeconds;
     private string _fontColor = "";
     private int _textAlignment;
+    private int _courseHiddenMask;
 
     public double StretchX
     {
@@ -128,6 +129,13 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         set => Set(ref _textAlignment, Math.Clamp(value, 0, 2));
     }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int CourseHiddenMask
+    {
+        get => _courseHiddenMask;
+        set => Set(ref _courseHiddenMask, Math.Clamp(value, 0, 15));
+    }
+
     public double Scale
     {
         get => _scale;
@@ -181,7 +189,8 @@ public sealed class ComponentLayout : INotifyPropertyChanged
             string.IsNullOrEmpty(TextCarousel) &&
             TextCarouselSeconds <= 0 &&
             string.IsNullOrEmpty(FontColor) &&
-            TextAlignment == 0;
+            TextAlignment == 0 &&
+            CourseHiddenMask == 0;
 
     public void Reset()
     {
@@ -201,6 +210,7 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         TextCarouselSeconds = 0;
         FontColor = "";
         TextAlignment = 0;
+        CourseHiddenMask = 0;
     }
 
     private void Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
@@ -238,6 +248,7 @@ new("date", "日期", "日期与星期", "\uE304"),
         new("volume", "教室音量", "音量与分贝", "\uF00D"),
         new("counter", "吵闹计数", "吵闹次数", "\uE3E0"),
         new("course", "课程信息", "当前课程与铃声", "\uE215"),
+        new("weekCourses", "本周剩余课程", "明天起至本周结束", "\uE787", DefaultEnabled: false),
 
 new("quote", "一言", "每 10 分钟刷新", "\uE8BD"),
 

@@ -875,6 +875,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                     _isInBreak = false;
                     UpdateNoisyDisplay();
                     UpdateRecording();
+                    RefreshWeekCourses(NowVirtual, force: true);
                 }
                 else if (state == ClassIsland.Shared.Enums.TimeState.Breaking)
                 {
@@ -882,6 +883,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                     _isInBreak = true;
                     UpdateNoisyDisplay();
                     UpdateRecording();
+                    RefreshWeekCourses(NowVirtual, force: true);
                 }
             }
             catch { }

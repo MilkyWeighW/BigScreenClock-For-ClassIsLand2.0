@@ -361,6 +361,17 @@
 
         </Grid>
 
+<views:ComponentHost x:Name="WeekCoursesHost" ComponentId="weekCourses" Grid.RowSpan="2"
+                     HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,48,0"
+                     IsHitTestVisible="False">
+        <StackPanel Spacing="6" MaxWidth="620">
+            <TextBlock Text="本周剩余课程" FontSize="16" FontWeight="SemiBold"
+                       Foreground="White" Opacity="0.85" TextWrapping="NoWrap"/>
+            <TextBlock Text="{Binding WeekCoursesText}" FontSize="18" Foreground="White"
+                       TextWrapping="Wrap" LineHeight="26"/>
+        </StackPanel>
+        </views:ComponentHost>
+
 <views:ComponentHost x:Name="CustomTextHost" ComponentId="customText" Grid.RowSpan="2"
                      HorizontalAlignment="Center" VerticalAlignment="Center"
                      IsHitTestVisible="False">
