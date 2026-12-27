@@ -8,7 +8,8 @@
         ShowInTaskbar="True"
         CanResize="False"
         Topmost="True"
-        Background="Transparent">
+        FocusAdorner="{x:Null}"
+        Background="Black">
 
 <views:ClockSurface x:Name="Surface"/>
 </Window>

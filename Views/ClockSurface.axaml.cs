@@ -301,6 +301,8 @@ public partial class ClockSurface : UserControl
             await BackLayer.PrepareForFadeInAsync(settings);
     }
 
+    public void BeginEnterDepthZoom(int durationMs) => BackLayer.StartDepthZoomIn(durationMs);
+
     private void ApplyComponentVisibility()
     {
         var settings = Plugin.Settings;

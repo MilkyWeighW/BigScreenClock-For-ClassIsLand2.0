@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using LargeScreenClockRevived.Services;
 using LargeScreenClockRevived.ViewModels;
 
@@ -22,6 +23,7 @@ public partial class FullScreenClockWindow : Window
     private static readonly Easing FadeEasing = new QuadraticEaseIn();
 
     private bool _isFadingOut;
+    private int _enterFadeGeneration;
     private bool _reassertPosted;
     private readonly DispatcherTimer _topmostGuardTimer =
         new() { Interval = TimeSpan.FromMilliseconds(TopmostGuardIntervalMs) };
@@ -203,6 +205,7 @@ public partial class FullScreenClockWindow : Window
 
     public async Task PrepareForFadeInAsync()
     {
+        _enterFadeGeneration++;
         _fadeTimer?.Stop();
         _fadeTimer = null;
         _isFadingOut = false;
@@ -210,7 +213,7 @@ public partial class FullScreenClockWindow : Window
         if (Surface is { } surface)
         {
             await surface.PrepareForFadeInAsync();
-            surface.Opacity = 0;
+            SetSurfaceOpacity(0);
         }
         else
         {
@@ -219,7 +222,34 @@ public partial class FullScreenClockWindow : Window
     }
 
     public void BeginEnterFade()
-        => StartSurfaceFade(0, 1, CurrentFadeDurationMs(), null);
+    {
+        var generation = ++_enterFadeGeneration;
+        StartEnterFadeWhenReady(generation, 0);
+    }
+
+    private void StartEnterFadeWhenReady(int generation, int attempt)
+    {
+        if (generation != _enterFadeGeneration) return;
+        if (!IsVisible || Surface is not { } surface || !surface.IsAttachedToVisualTree())
+        {
+            if (attempt < 90)
+            {
+                DispatcherTimer.RunOnce(
+                    () => StartEnterFadeWhenReady(generation, attempt + 1),
+                    TimeSpan.FromMilliseconds(16));
+            }
+            else
+            {
+                SetSurfaceOpacity(1);
+            }
+            return;
+        }
+
+        SetSurfaceOpacity(0);
+        var duration = CurrentFadeDurationMs();
+        StartSurfaceFade(0, 1, duration, null);
+        surface.BeginEnterDepthZoom(duration);
+    }
 
     public static int FadeDurationMs(double animationSpeed)
         => (int)Math.Round(FadeDurationBaseMs / Math.Clamp(animationSpeed, 0.5, 2.0));
@@ -230,6 +260,15 @@ public partial class FullScreenClockWindow : Window
     public void HideWithFade()
     {
         if (_isFadingOut) return;
+        _enterFadeGeneration++;
+
+        if (!IsVisible)
+        {
+            SetSurfaceOpacity(1);
+            Hide();
+            Surface?.ReleaseHiddenResources();
+            return;
+        }
 
         var from = Surface?.Opacity ?? Opacity;
         StartSurfaceFade(from, 0, CurrentFadeDurationMs(), () =>
@@ -237,6 +276,12 @@ public partial class FullScreenClockWindow : Window
             Hide();
             Surface?.ReleaseHiddenResources();
         });
+    }
+
+    private void SetSurfaceOpacity(double value)
+    {
+        if (Surface is { } surface) surface.Opacity = value;
+        else Opacity = value;
     }
 
     private void StartSurfaceFade(double from, double to, int durationMs, Action? completed)
@@ -250,15 +295,20 @@ public partial class FullScreenClockWindow : Window
 
         void SetFade(double value)
         {
-            if (Surface is { } surface) surface.Opacity = value;
-            else Opacity = value;
+            SetSurfaceOpacity(value);
         }
 
-        if (durationMs <= 0 || !IsVisible)
+        if (durationMs <= 0)
         {
             SetFade(1);
             _isFadingOut = false;
             completed?.Invoke();
+            return;
+        }
+
+        if (!IsVisible)
+        {
+            _isFadingOut = false;
             return;
         }
 

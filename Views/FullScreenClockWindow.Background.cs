@@ -12,9 +12,9 @@ public partial class FullScreenClockWindow
     private bool _backgroundHooked;
     private bool _syncingBg;
 
-    private static readonly WindowTransparencyLevel[] TransparentHint =
+    private static readonly WindowTransparencyLevel[] OpaqueHint =
         {
-        WindowTransparencyLevel.Transparent,
+        WindowTransparencyLevel.None,
     };
 
     private void HookBackgroundModes()
@@ -22,10 +22,9 @@ public partial class FullScreenClockWindow
         if (_backgroundHooked) return;
         _backgroundHooked = true;
 
-        TransparencyLevelHint = TransparentHint;
-        Background = Brushes.Transparent;
-
         _backgroundSettings = Plugin.Settings;
+        TransparencyLevelHint = OpaqueHint;
+        Background = ResolveWindowBackground();
 
         Opened += (_, _) => SyncBackgroundMode();
         Closed += (_, _) => ReleaseBackgroundMode();
@@ -69,7 +68,7 @@ public partial class FullScreenClockWindow
         try
         {
             if (!IsVisible) return;
-            Background = Brushes.Transparent;
+            Background = ResolveWindowBackground();
         }
         catch
         {
@@ -79,6 +78,12 @@ public partial class FullScreenClockWindow
         {
             _syncingBg = false;
         }
+    }
+
+    private IBrush ResolveWindowBackground()
+    {
+        var hex = _backgroundSettings?.BackgroundColor ?? Plugin.Settings?.BackgroundColor;
+        return Color.TryParse(hex, out var color) ? new SolidColorBrush(color) : Brushes.Black;
     }
 
     private void ReleaseBackgroundBitmaps()

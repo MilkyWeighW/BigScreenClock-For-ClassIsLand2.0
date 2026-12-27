@@ -18,6 +18,12 @@
         <DebugSymbols>false</DebugSymbols>
     </PropertyGroup>
 
+    <ItemGroup Condition="'$(Configuration)' == 'Release'">
+        <Compile Remove="Views\DebugComponentOutlineLayer.cs" />
+        <Compile Remove="Views\FullScreenClockWindow.Debug.cs" />
+        <Compile Remove="Settings\SettingsPage.Debug.cs" />
+    </ItemGroup>
+
     <ItemGroup>
         <PackageReference Include="ClassIsland.PluginSdk" Version="2.1.0.1">
             <ExcludeAssets>runtime; native</ExcludeAssets>
