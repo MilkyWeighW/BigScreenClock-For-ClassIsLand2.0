@@ -36,7 +36,7 @@ public class PluginSettings : INotifyPropertyChanged
     private int _logKeepMinutes = 10;
     private int _logKeepMinKb = 100;
     private int _clockFontSize = 180;
-    private double _clockPos = 30;
+    private double _clockPos = 50;
     private double _volumePos = 80;
 
     private int _courseInfoFontSize = 20;
@@ -800,7 +800,7 @@ public class PluginSettings : INotifyPropertyChanged
         switch (id)
         {
             case "date":
-                layout.OffsetX = -41;
+                layout.OffsetX = 0;
                 layout.OffsetY = 65;
                 break;
             case "volume":
@@ -960,30 +960,38 @@ public class PluginSettings : INotifyPropertyChanged
             ComponentDefaultsMigrationVersion = 1;
         }
 
-        if (ComponentDefaultsMigrationVersion >= 2) return;
-
         static bool Near(double value, double expected) => Math.Abs(value - expected) < 0.0001;
 
-        var hour = GetComponentLayout("clockHour");
-        if (Near(hour.Scale, 1) && Near(hour.OffsetX, 13) && Near(hour.OffsetY, -5))
+        if (ComponentDefaultsMigrationVersion < 2)
         {
-            hour.OffsetX = 0;
-            hour.OffsetY = 0;
+            var hour = GetComponentLayout("clockHour");
+            if (Near(hour.Scale, 1) && Near(hour.OffsetX, 13) && Near(hour.OffsetY, -5))
+            {
+                hour.OffsetX = 0;
+                hour.OffsetY = 0;
+            }
+
+            var minute = GetComponentLayout("clockMinute");
+            if (Near(minute.Scale, 1) && Near(minute.OffsetX, 0) && Near(minute.OffsetY, 15))
+                minute.OffsetY = 0;
+
+            var second = GetComponentLayout("clockSecond");
+            if (Near(second.Scale, 0.2) && Near(second.OffsetX, -13) && Near(second.OffsetY, 30))
+            {
+                second.Scale = 1;
+                second.OffsetX = 0;
+                second.OffsetY = 0;
+            }
+
+            ComponentDefaultsMigrationVersion = 2;
         }
 
-        var minute = GetComponentLayout("clockMinute");
-        if (Near(minute.Scale, 1) && Near(minute.OffsetX, 0) && Near(minute.OffsetY, 15))
-            minute.OffsetY = 0;
+        if (ComponentDefaultsMigrationVersion >= 3) return;
 
-        var second = GetComponentLayout("clockSecond");
-        if (Near(second.Scale, 0.2) && Near(second.OffsetX, -13) && Near(second.OffsetY, 30))
-        {
-            second.Scale = 1;
-            second.OffsetX = 0;
-            second.OffsetY = 0;
-        }
-
-        ComponentDefaultsMigrationVersion = 2;
+        if (Near(ClockPositionPercent, 30)) ClockPositionPercent = 50;
+        var date = GetComponentLayout("date");
+        if (Near(date.OffsetX, -41)) date.OffsetX = 0;
+        ComponentDefaultsMigrationVersion = 3;
     }
 
     public void MigrateBackgroundDimDefault()

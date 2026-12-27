@@ -35,54 +35,60 @@
                 <StackPanel x:Name="TopMergeFlow" Grid.Column="0" Orientation="Horizontal" Spacing="36" VerticalAlignment="Center">
 
                     <views:ComponentHost x:Name="WeatherHost" ComponentId="weather" VerticalAlignment="Center">
-                    <StackPanel x:Name="WeatherBlock" Spacing="2">
+                    <StackPanel x:Name="WeatherBlock" Spacing="2" HorizontalAlignment="Center">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <controls1:FluentIcon Glyph="{Binding WeatherIcon}" FontSize="{StaticResource ComponentFontSize}" VerticalAlignment="Center"
                                                   Foreground="White"/>
                             <TextBlock Text="{Binding WeatherText}" FontSize="{StaticResource ComponentFontSize}"
-                                       Foreground="White" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                                       Foreground="White" VerticalAlignment="Center" TextWrapping="NoWrap"
+                                       HorizontalAlignment="Center" TextAlignment="Center"/>
                         </StackPanel>
                         <TextBlock Text="{Binding WeatherSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White"
-                                   IsVisible="{Binding HasWeatherSubtitle}" Margin="2,0,0,0"/>
+                                   IsVisible="{Binding HasWeatherSubtitle}" Margin="0"
+                                   HorizontalAlignment="Center" TextAlignment="Center"/>
                     </StackPanel>
                     </views:ComponentHost>
 
                     <views:ComponentHost x:Name="RainHost" ComponentId="rainMerge" VerticalAlignment="Center">
-                    <StackPanel x:Name="RainBlock" Spacing="2">
+                    <StackPanel x:Name="RainBlock" Spacing="2" HorizontalAlignment="Center">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <controls1:FluentIcon Glyph="&#xF453;" FontSize="{StaticResource ComponentFontSize}" VerticalAlignment="Center"
                                        Foreground="White"/>
                             <TextBlock Text="{Binding RainReminderTitle}" FontSize="{StaticResource ComponentFontSize}"
-                                       Foreground="White" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                                       Foreground="White" VerticalAlignment="Center" TextWrapping="NoWrap"
+                                       HorizontalAlignment="Center" TextAlignment="Center"/>
                         </StackPanel>
                         <TextBlock Text="{Binding RainSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White"
-                                   IsVisible="{Binding HasRainSubtitle}" Margin="2,0,0,0"/>
+                                   IsVisible="{Binding HasRainSubtitle}" Margin="0"
+                                   HorizontalAlignment="Center" TextAlignment="Center"/>
                     </StackPanel>
                     </views:ComponentHost>
 
                     <views:ComponentHost x:Name="TextHost" ComponentId="textMerge" VerticalAlignment="Center">
-                    <StackPanel x:Name="ReminderTextBlock" Orientation="Horizontal" Spacing="6">
+                    <StackPanel x:Name="ReminderTextBlock" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
                         <TextBlock Text="{Binding ReminderText}" FontSize="{StaticResource ComponentFontSize}"
-                                   Foreground="White" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                                   Foreground="White" VerticalAlignment="Center" TextWrapping="NoWrap"
+                                   HorizontalAlignment="Center" TextAlignment="Center"/>
                     </StackPanel>
                     </views:ComponentHost>
                 </StackPanel>
-                <views:ComponentHost x:Name="AlertDetailHost" ComponentId="alertDetail" Grid.Column="1"
-                                     Margin="28,0,0,0" VerticalAlignment="Center">
+                <views:ComponentHost x:Name="AlertDetailHost" ComponentId="alertDetail" Grid.Column="0" Grid.ColumnSpan="3"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center">
                 <ScrollViewer x:Name="AlertDetailScroll"
                               HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
                               SizeChanged="DetailScroll_SizeChanged">
                     <TextBlock Text="{Binding ExpandedAlertDetail}" FontSize="{StaticResource ComponentFontSize}" Foreground="White"
-                               TextWrapping="NoWrap" VerticalAlignment="Center"/>
+                               TextWrapping="NoWrap" VerticalAlignment="Center"
+                               HorizontalAlignment="Center" TextAlignment="Center"/>
                 </ScrollViewer>
                 </views:ComponentHost>
-                <views:ComponentHost x:Name="DateHost" ComponentId="date" Grid.Column="2" HorizontalAlignment="Right"
-                                     Margin="28,0,0,0" VerticalAlignment="Center">
-                <StackPanel x:Name="DateBlock" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <views:ComponentHost x:Name="DateHost" ComponentId="date" Grid.Column="0" Grid.ColumnSpan="3" HorizontalAlignment="Center"
+                                     VerticalAlignment="Center">
+                <StackPanel x:Name="DateBlock" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <TextBlock Text="{Binding CurrentDate}" FontSize="{StaticResource ComponentFontSize}" Foreground="White"
-                               HorizontalAlignment="Right" PointerPressed="DateText_PointerPressed"/>
+                               HorizontalAlignment="Center" TextAlignment="Center" PointerPressed="DateText_PointerPressed"/>
                     <TextBlock Text="{Binding DateSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White"
-                               HorizontalAlignment="Right" IsVisible="{Binding HasDateSubtitle}"/>
+                               HorizontalAlignment="Center" TextAlignment="Center" IsVisible="{Binding HasDateSubtitle}"/>
                 </StackPanel>
                 </views:ComponentHost>
             </Grid>
@@ -201,7 +207,7 @@
                     <TextBlock Text="{Binding QuoteText}" FontSize="{StaticResource ComponentFontSize}"
                                Foreground="White"
                                HorizontalAlignment="Center" VerticalAlignment="Center"
-                               TextWrapping="NoWrap"/>
+                               TextAlignment="Center" TextWrapping="NoWrap"/>
                 </views:ComponentHost>
 
 <Panel x:Name="StickerLayer" IsHitTestVisible="False" ZIndex="1000"/>
@@ -209,30 +215,32 @@
 
 <Grid Grid.Row="2" ColumnDefinitions="*,Auto,*" Margin="0,5,0,0">
 
-                <views:ComponentHost x:Name="CounterHost" ComponentId="counter" Grid.Column="0" HorizontalAlignment="Left"
-                                     VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" Spacing="4"
+                            HorizontalAlignment="Center" VerticalAlignment="Center">
 
-                <Border VerticalAlignment="Center"
+                <views:ComponentHost x:Name="CounterHost" ComponentId="counter"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center">
+
+                <Border VerticalAlignment="Center" HorizontalAlignment="Center"
                         TextElement.FontSize="{StaticResource ComponentFontSize}"
                         x:Name="CounterAreaBorder">
-                    <StackPanel VerticalAlignment="Center">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
 
-                    <DockPanel x:Name="CounterStrip" HorizontalAlignment="Left">
+                    <DockPanel x:Name="CounterStrip" HorizontalAlignment="Center">
 
                         <TextBlock DockPanel.Dock="Right" Text="{Binding RecordingText}"
                                    Foreground="White"
                                    IsVisible="{Binding RecordingInCounter}"
                                    Margin="16,0,0,0"
-                                   VerticalAlignment="Center"/>
+                                   VerticalAlignment="Center" TextAlignment="Center"/>
 
                         <StackPanel x:Name="PreviewCounterPlaceholder" DockPanel.Dock="Left"
-                                    Orientation="Horizontal" IsVisible="False" VerticalAlignment="Center">
-                            <TextBlock Text="一般 3 次"
-                                       Foreground="White"/>
-                            <TextBlock Text="吵闹 1 次" Margin="16,0,0,0"
-                                       Foreground="White"/>
+                                    Orientation="Horizontal" IsVisible="False" VerticalAlignment="Center"
+                                    HorizontalAlignment="Center">
+                            <TextBlock Text="一般 3 次" Foreground="White" TextAlignment="Center"/>
+                            <TextBlock Text="吵闹 1 次" Margin="16,0,0,0" Foreground="White" TextAlignment="Center"/>
                         </StackPanel>
-                        <Viewbox x:Name="CounterContent" HorizontalAlignment="Left" VerticalAlignment="Center"
+                        <Viewbox x:Name="CounterContent" HorizontalAlignment="Center" VerticalAlignment="Center"
                                  Stretch="Uniform" StretchDirection="DownOnly">
                             <ItemsControl ItemsSource="{Binding NoisyDisplaySegments}">
                                 <ItemsControl.ItemsPanel>
@@ -249,7 +257,7 @@
                                                                   Foreground="White"
                                                                   VerticalAlignment="Center"
                                                                   Margin="14,0,6,0"/>
-                                            <TextBlock Text="{Binding Text}" Foreground="White"/>
+                                            <TextBlock Text="{Binding Text}" Foreground="White" TextAlignment="Center"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -260,24 +268,26 @@
                 </Border>
                 </views:ComponentHost>
 
-                <views:ComponentHost x:Name="CourseHost" ComponentId="course" Grid.Column="1" Margin="24,0"
+                <views:ComponentHost x:Name="CourseHost" ComponentId="course"
                                      HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Viewbox x:Name="CourseInfoBox"
                          Stretch="Uniform" StretchDirection="DownOnly"
                          MaxWidth="{Binding CourseInfoMaxWidth}"
-                         IsVisible="{Binding ShowCourseInfo}">
-                    <Panel>
+                         IsVisible="{Binding ShowCourseInfo}"
+                         HorizontalAlignment="Center">
+                    <Panel HorizontalAlignment="Center">
                         <TextBlock Text="{Binding CourseInfoText}"
                                    FontSize="{StaticResource ComponentFontSize}"
-                                   Foreground="White"/>
+                                   Foreground="White" HorizontalAlignment="Center" TextAlignment="Center"/>
 
                         <TextBlock x:Name="PreviewCoursePlaceholder" IsVisible="False"
                                    Text="晚自习（1）"
                                    FontSize="{StaticResource ComponentFontSize}"
-                                   Foreground="White"/>
+                                   Foreground="White" HorizontalAlignment="Center" TextAlignment="Center"/>
                     </Panel>
                 </Viewbox>
                 </views:ComponentHost>
+                </StackPanel>
 
                 <StackPanel x:Name="ButtonBar" Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
                             HorizontalAlignment="Right">
@@ -285,6 +295,7 @@
                     <Button x:Name="MinimizeButton"
                             Foreground="{Binding Chrome.ButtonForeground}"
                             Cursor="Hand"
+                            Focusable="False"
                             ToolTip.Tip="最小化"
                             Click="MinimizeButton_Click"
                             Background="Transparent"
@@ -300,6 +311,7 @@
                     <Button x:Name="ExitButton"
                             Foreground="{Binding Chrome.ButtonForeground}"
                             Cursor="Hand"
+                            Focusable="False"
                             ToolTip.Tip="退出"
                             Click="ExitButton_Click"
                             Background="Transparent"
@@ -364,11 +376,12 @@
 <views:ComponentHost x:Name="WeekCoursesHost" ComponentId="weekCourses" Grid.RowSpan="2"
                      HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,48,0"
                      IsHitTestVisible="False">
-        <StackPanel Spacing="6" MaxWidth="620">
+        <StackPanel Spacing="6" MaxWidth="620" HorizontalAlignment="Center">
             <TextBlock Text="本周剩余课程" FontSize="16" FontWeight="SemiBold"
-                       Foreground="White" Opacity="0.85" TextWrapping="NoWrap"/>
+                       Foreground="White" Opacity="0.85" TextWrapping="NoWrap"
+                       HorizontalAlignment="Center" TextAlignment="Center"/>
             <TextBlock Text="{Binding WeekCoursesText}" FontSize="18" Foreground="White"
-                       TextWrapping="Wrap" LineHeight="26"/>
+                       TextWrapping="Wrap" LineHeight="26" TextAlignment="Center"/>
         </StackPanel>
         </views:ComponentHost>
 

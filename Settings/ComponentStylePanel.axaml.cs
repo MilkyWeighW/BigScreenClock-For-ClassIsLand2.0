@@ -153,6 +153,7 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
     public void Reset()
     {
         _layout?.Reset();
+        if (IsCustomText && _layout is not null) _layout.TextAlignment = 1;
         RaiseAll();
     }
 
