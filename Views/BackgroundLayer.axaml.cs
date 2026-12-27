@@ -16,115 +16,66 @@ using LargeScreenClockRevived.Services;
 
 namespace LargeScreenClockRevived.Views;
 
-/// <summary>
-/// 大屏背景层：壁纸 / 纯色 / 自定义图片 / 当前画面四档都在这一层里画。
-///
-/// 为什么单独成层：这套背景要在「开屏」和「运行中换背景」两个时机演过渡——
-/// 旧画面淡出、新画面淡入；壁纸与当前画面还多一步：先给用户看一眼压暗的当前屏幕，
-/// 再把「放大 + 模糊」的底图推近，让人感觉镜头从屏幕外面推进去。
-/// 如果直接塞进窗口 Background，这些都没法做。
-///
-/// 分工：
-/// - <see cref="Apply"/>：套静态值（类型、图、缩放、明暗），用于设置页预览和运行中改设置；
-/// - <see cref="PlayIntroAsync"/>：开屏那一套完整过渡（压暗截图 → 背景 → 由调用方淡入组件）。
-///
-/// 1.4.10 修订：第 3 档不再是动态模糊，而是「当前画面」——取图时截屏、烘成固定模糊位图，
-/// 配 CurrentScreenZoom（景深放大）与 CurrentScreenDim（压暗）。丙烯材质与 DWM 那两套动态实现
-/// 已整套删除，本层不再有「透明/实时」分支。
-///
-/// 壁纸与当前画面的取图/降采样/模糊全部收口到 <see cref="WallpaperService"/>，本层只负责
-/// 「按槽位取图 + 上屏 + 过渡」。改模糊半径、切背景档都不再自己解码。
-/// 位图的生命周期也在这里做安全释放：先把 Image.Source 置空，再在 Background 优先级里
-/// Dispose（绝不直接 Dispose 还挂在视觉树上的位图，那是 1.4.0.1 修过的空引用崩溃）。
-/// </summary>
 public partial class BackgroundLayer : UserControl
 {
-    // 过渡时长（毫秒）
-    private const int FadeMs = 520;             // 旧画面 → 新画面
-    private const int VeilFadeMs = 360;         // 明暗遮罩变化
-    // 1.5.1：III（开屏截图）删除，压暗与「截图放大」相关常量一并移除。
 
-    /// <summary>背景层圆角：全屏时 0，设置页预览时是预览卡片的圆角。</summary>
+    private const int FadeMs = 520;
+    private const int VeilFadeMs = 360;
+
     public new CornerRadius CornerRadius
     {
         get => ClipBorder.CornerRadius;
         set => ClipBorder.CornerRadius = value;
     }
 
-    /// <summary>壁纸的景深放大用：挂在 TargetImage.RenderTransform 上（XAML 里不建，见 axaml 注释）。</summary>
     private readonly ScaleTransform _targetScale = new(1, 1);
 
-    // ===== 1.4.3.0：II filter / III anime 两层的运行时状态 =====
-
-    /// <summary>filter 层的「大小」（c）。</summary>
     private readonly ScaleTransform _filterScale = new(1, 1);
 
     private Bitmap? _filterBitmap;
     private string? _filterFile;
-    /// <summary>filter 图片是按哪个模糊半径烘的（e）：改半径要重烘，单纯改透明度不用。</summary>
+
     private double _filterBlurRadius = double.NaN;
     private Bitmap? _textureBitmap;
     private string? _textureFile;
 
-    /// <summary>filter 层的目标透明度（b）：开屏时间线从 0 拉到它，动画结束时由 CompleteIntro 落定。</summary>
-    private double _filterRuntimeOpacity = 1;
+    private double _filterOpacity = 1;
 
     private bool _attached;
     private bool _appliedOnce;
     private bool _disposed;
 
-    /// <summary>开屏时间线的取消令牌：中途换设置/离开视觉树时停掉旧的那一轮。</summary>
     private CancellationTokenSource? _introCts;
 
-    /// <summary>
-    /// 开屏过渡是否正在进行（从 <see cref="PlayIntroAsync"/> 起跑到 <see cref="CompleteIntro"/> 收尾）。
-    /// 期间 <see cref="Apply"/> 只能更新「用什么图 / 缩放 / 遮罩」，绝不能落最终透明度、也不做起交叉淡入：
-    /// 「当前画面」的截屏完成会在这段时间里再触发一次 Apply，以前那一次会把背景直接落成最终态，
-    /// 观众先看到最终背景闪一下、时间线随后才从 0 重演——这就是「进入时钟先闪一帧模糊背景」的根因。
-    /// </summary>
     private bool _introActive;
 
-    /// <summary>
-    /// 开屏期间收到「获取完成」触发的 Apply：先挂起，等 <see cref="CompleteIntro"/> 落到最终态后再补一次，
-    /// 既不打断时间线，也不会把新图/明暗在演到一半时硬切上去。
-    /// </summary>
     private bool _pendingApply;
 
-    /// <summary>
-    /// 开屏代数：每次 <see cref="PlayIntroAsync"/> 起跑、以及 PrepareForIntro / ReleaseBitmaps 都 +1。
-    /// 等挂接 / 等时间线的那段 await 里可能已经被 Hide→Show 的新一轮取代：
-    /// 旧轮醒过来凭代数立即退出，绝不能再去改透明度，更不能停掉新一轮的时间线。
-    /// </summary>
     private int _introGeneration;
 
     private Bitmap? _targetBitmap;
     private Bitmap? _fadingBitmap;
 
-    /// <summary>开屏时铺满屏幕的那张截图（不缩放，随背景淡入淡出）。</summary>
     private Bitmap? _introBitmap;
 
-    // 「当前目标图是怎么来的」这几个值用来避免拖动滑块时重复解码/模糊整张壁纸
     private int _lastKind = -1;
-    private string? _appliedImageSourceToken;
+    private string? _appliedToken;
     private string? _appliedImageModeKey;
     private double _appliedBlurRadius = double.NaN;
     private string? _appliedImageFile;
     private bool _appliedIsPreview;
 
-    // 正在请求中的那次取图：同样的来源/半径/预览标记还没回来时不要再发一次
     private string? _pendingImageToken;
     private string? _pendingImageModeKey;
     private double _pendingImageRadius = double.NaN;
     private bool _pendingImagePreview;
     private int _wallpaperRequestId;
 
-    // 画刷缓存：拖滑块时 Apply 会被高频调用，颜色没变就不该每次 new 一个 SolidColorBrush
     private SolidColorBrush? _solidBrush;
     private string? _solidBrushHex;
     private SolidColorBrush? _veilBrush;
     private Color _veilColor = Colors.Transparent;
 
-    // 全局事件的挂线状态（进视觉树才挂、离开就摘，见 OnAttachedToVisualTree）
     private bool _settingsHooked;
 
     public BackgroundLayer()
@@ -139,32 +90,20 @@ public partial class BackgroundLayer : UserControl
         FilterImage.RenderTransformOrigin = RelativePoint.Center;
     }
 
-    /// <summary>
-    /// 套用设置里的静态值。预览（<paramref name="isPreview"/>）下不截屏、不播动画，直接出结果。
-    /// 运行中调用会做一次旧背景 → 新背景的交叉淡入。
-    /// </summary>
     public void Apply(PluginSettings settings, bool isPreview)
     {
         if (_disposed) return;
 
-        // 开屏时间线正在演：这次 Apply 只更新「用什么图、缩放多少、遮罩多深」，
-        // 不打断时间线、也不落最终透明度（见字段 _introActive 的说明）。
-        // 开屏入口的那次 Apply 也走这里：时间线接着从 0 开始演，而不是先亮出最终背景。
         if (_introActive)
         {
             ApplyCore(settings, isPreview, introPass: true);
             return;
         }
 
-        // 设置一变就停掉正在进行的开屏时间线，静态值以这次 Apply 为准
         StopIntroTimeline();
         ApplyCore(settings, isPreview, introPass: false);
     }
 
-    /// <summary>
-    /// <see cref="Apply"/> 的主体。<paramref name="introPass"/> = true 表示这是开屏期间的「同步静态值」：
-    /// 透明度一律留给时间线，这里一个都不写，也不做交叉淡入 / 立即落最终态。
-    /// </summary>
     private void ApplyCore(PluginSettings settings, bool isPreview, bool introPass)
     {
         var kind = (BackgroundKind)settings.BackgroundKind;
@@ -176,7 +115,7 @@ public partial class BackgroundLayer : UserControl
         switch (kind)
         {
             case BackgroundKind.Wallpaper:
-                // 壁纸与当前画面共用同一套「位图 + 景深放大」，只是倍率范围不同
+
                 ApplyImageBackground(settings, isPreview, Math.Clamp(settings.WallpaperZoom, 1.0, 1.6) * BaseScaleFactor(settings), kind, introPass);
                 break;
             case BackgroundKind.CustomImage:
@@ -190,16 +129,10 @@ public partial class BackgroundLayer : UserControl
                 break;
         }
 
-        // 1.4.3.0：三层堆叠（I base / II filter / III anime）的亮度、透明度、大小、颜色附加，
-        // 以及 filter 层的来源与纹理叠加。base 的来源与过渡仍由上面那一套负责。
         ApplyLayerDecorations(settings, introPass);
 
-        // 1.5.0：明暗统一由「图层 → 基础层 → 亮度」控制（BaseBrightness 那层薄膜），
-        // 单独的「背景明暗」设置项已经删掉。这里把旧遮罩层收成透明，避免与图层亮度叠成双重压暗。
         ApplyVeil(0, animate: false);
 
-        // 开屏期间：只同步了 Source / 缩放 / 遮罩，透明度与「旧画面 → 新画面」的过渡都归时间线，
-        // 这里绝不能 FinishImmediately（否则就是那「先闪一下最终背景」）。
         if (introPass)
         {
             _lastKind = (int)kind;
@@ -218,16 +151,12 @@ public partial class BackgroundLayer : UserControl
         _appliedOnce = true;
     }
 
-    /// <summary>
-    /// 窗口显示之前调用：把背景层瞬时收掉（包括上一轮留下的过渡），
-    /// 再把刚截好的屏幕图立即铺满整屏 —— 背景图还没就绪的那段时间也看不到黑屏 / 黑边。
-    /// </summary>
     public void PrepareForIntro(Bitmap? priorScreenshot = null)
     {
-        // 上一轮开屏可能被中途打断（Hide / 又 Show）：开屏标记与挂起的 Apply 一起作废。
+
         _introActive = false;
         _pendingApply = false;
-        // 上一轮 PlayIntroAsync 可能还等在挂接循环里：作废它，避免它醒来后又起一条时间线。
+
         _introGeneration++;
         StopIntroTimeline();
 
@@ -244,7 +173,6 @@ public partial class BackgroundLayer : UserControl
         TargetImage.Transitions = null;
         SolidFill.Transitions = null;
 
-        // 第一帧用背景色垫底：既不露黑，也不会先露出一张桌面截图。
         SolidFill.Background = GetSolidBrush(Plugin.Settings?.BackgroundColor);
         TargetImage.Opacity = 0;
         SolidFill.Opacity = 1;
@@ -253,7 +181,6 @@ public partial class BackgroundLayer : UserControl
         _targetScale.ScaleX = 1;
         _targetScale.ScaleY = 1;
 
-        // 刚截好的图立即叠上去：铺满、不缩放、不压暗，背景就绪后由时间线淡出。
         if (priorScreenshot is not null)
         {
             _introBitmap = priorScreenshot;
@@ -266,36 +193,24 @@ public partial class BackgroundLayer : UserControl
         }
     }
 
-    /// <summary>
-    /// 开屏第一拍的保险：把「目标画面 / 滤镜层」的透明度瞬时收掉（不动位图、不动底色）。
-    /// 窗口 Show 之后到时间线起跑之间可能已经渲染过一帧，那一帧不该看到上一轮留下的完整界面。
-    /// </summary>
     private void HideLayersForIntro()
     {
         TargetImage.Transitions = null;
         SolidFill.Transitions = null;
         TargetImage.Opacity = 0;
-        // 底色留着（PrepareForIntro 已经垫了背景色）：清掉它就是首帧黑一下。
+
         FilterGroup.Opacity = 0;
     }
 
-    /// <summary>
-    /// 开屏过渡（无截图版）：背景与组件都从透明淡入；壁纸 / 当前画面 / 自定义图额外做一次「推近」。
-    /// <paramref name="onTargetReveal"/> 在时间线第一拍回调一次；
-    /// <paramref name="onIntroFrame"/> 每帧回调 0→1，组件层（IV）用它同步淡入与放大。
-    /// </summary>
     public async Task PlayIntroAsync(PluginSettings settings, Action? onTargetReveal,
-        Bitmap? priorScreenshot = null, Action<double>? onIntroFrame = null)
+            Bitmap? priorScreenshot = null, Action<double>? onIntroFrame = null)
     {
         _ = priorScreenshot;
         if (_disposed) return;
 
-        // 整个开屏期间（包括下面等挂接、以及 Apply 里的静态同步）都算 _introActive：
-        // 期间来的 Apply 只能更新图 / 缩放，不能把透明度落成最终态。
         _introActive = true;
         _pendingApply = false;
 
-        // 这次 await 链可能被 Hide→Show 的新一轮取代：记下代数，醒过来先验证，旧轮立即退出。
         var generation = ++_introGeneration;
 
         try
@@ -304,28 +219,25 @@ public partial class BackgroundLayer : UserControl
         }
         catch (Exception ex)
         {
-            // 开屏里任何一步抛异常都不能崩 UI 线程，也不能让背景停在 0 透明度（透明窗口会露桌面）。
+
             BackgroundDiagnostics.Write("intro-error", "play-intro", ex);
             if (generation == _introGeneration)
                 RecoverFromFailedIntro();
         }
         finally
         {
-            // 异常 / 被取代 / 提前 return：兜底把「开屏中」清掉，
-            // 否则之后所有 Apply 都会走 introPass（不落最终透明度），背景永远停在透明。
+
             if (generation == _introGeneration && _introActive)
                 StopIntroTimeline();
         }
     }
 
-    /// <summary><see cref="PlayIntroAsync"/> 的主体：等挂接 → 同步静态值 → 起时间线。</summary>
     private async Task PlayIntroCoreAsync(PluginSettings settings, int generation, Action? onTargetReveal,
-        Action<double>? onIntroFrame)
+            Action<double>? onIntroFrame)
     {
-        // 第一拍的保险：窗口可能已经渲染过一帧了，先把背景收干净，绝不让「完整界面」先闪一下。
+
         HideLayersForIntro();
 
-        // 窗口刚 Show 时视觉树可能还没接上（_attached 要等 layout）。最多等约 1.5 秒。
         for (var i = 0; i < 90 && !_attached && !_disposed; i++)
             await Task.Delay(16);
 
@@ -343,7 +255,6 @@ public partial class BackgroundLayer : UserControl
             _ => BaseScaleFactor(settings),
         };
 
-        // 先套静态值（保证目标图已经烘好），透明度留给时间线。
         Apply(settings, isPreview: false);
 
         StopIntroTimeline();
@@ -352,20 +263,14 @@ public partial class BackgroundLayer : UserControl
         TargetImage.Opacity = 0;
         SolidFill.Opacity = 0;
 
-        // 壁纸 / 自定义图 / 当前画面 / 纯色：底色从第一帧就垫着，目标图随后淡入。
         SolidFill.Opacity = 1;
 
         RunIntroTimeline(kind, fadeMs, zoom, onTargetReveal, onIntroFrame);
         await Task.Delay(fadeMs + 40);
     }
 
-    /// <summary>
-    /// 开屏时间线（手写 16ms 插值）：背景淡入 + 推近（壁纸 / 当前画面 / 自定义图），
-    /// 组件层（IV）由 <paramref name="onIntroFrame"/> 用同一曲线同步淡入与放大。
-    /// f（景深比例）只在这里用，作为起手的放大倍率。
-    /// </summary>
     private void RunIntroTimeline(BackgroundKind kind, int fadeMs, double zoom,
-        Action? onTargetReveal, Action<double>? onIntroFrame)
+            Action? onTargetReveal, Action<double>? onIntroFrame)
     {
         StopIntroTimeline();
         _introActive = true;
@@ -377,7 +282,6 @@ public partial class BackgroundLayer : UserControl
         var bitmapBackground = kind is BackgroundKind.Wallpaper or BackgroundKind.CurrentScreen
             or BackgroundKind.CustomImage;
 
-        // f（景深比例）：开屏起手放大，随后收到 c 决定的大小。
         var depth = Math.Clamp((Plugin.Settings?.BaseLayer?.DepthZoom ?? 100) / 100.0, 1.0, 1.8);
         var fromZoom = bitmapBackground ? Math.Max(1.0, zoom * depth) : 1.0;
         _targetScale.ScaleX = fromZoom;
@@ -390,8 +294,7 @@ public partial class BackgroundLayer : UserControl
         DispatcherTimer? timer = null;
         timer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) =>
         {
-            // 这一拍里会调 onTargetReveal / onIntroFrame / CompleteIntro（可能间接触发 Apply），
-            // 任何异常都不能从 Render 优先级冒到 UI 线程：抛出去就是整个应用崩溃。
+
             try
             {
                 if (cts.IsCancellationRequested)
@@ -422,12 +325,10 @@ public partial class BackgroundLayer : UserControl
                 }
 
                 if (FilterGroup.IsVisible)
-                    FilterGroup.Opacity = _filterRuntimeOpacity * eased;
+                    FilterGroup.Opacity = _filterOpacity * eased;
 
-                // 开屏截图：铺满屏幕、不缩放，只随背景淡入一起淡出。
                 IntroCover.Opacity = 1 - eased;
 
-                // 组件层（IV）：同一缓动、同一段时长，放大与透明度都跟着走。
                 onIntroFrame?.Invoke(eased);
 
                 if (progress < 1) return;
@@ -439,7 +340,7 @@ public partial class BackgroundLayer : UserControl
             }
             catch (Exception ex)
             {
-                // 停表 + 落到最终态；万一 CompleteIntro 也失败，走 RecoverFromFailedIntro 保证不是全透明背景。
+
                 BackgroundDiagnostics.Write("intro-error", "timeline-tick", ex);
                 timer?.Stop();
                 if (ReferenceEquals(_introCts, cts)) _introCts = null;
@@ -460,27 +361,23 @@ public partial class BackgroundLayer : UserControl
         timer.Start();
     }
 
-    /// <summary>开屏时间线落到最终状态。</summary>
     private void CompleteIntro(BackgroundKind kind, double zoom)
     {
         TargetImage.Transitions = null;
         SolidFill.Transitions = null;
 
-        // 截图演完了：先摘引用再投递释放，别把还挂在界面上的位图直接 Dispose。
         ClearImageSource(IntroCover);
         _introBitmap = null;
 
         TargetImage.Opacity = kind == BackgroundKind.SolidColor ? 0 : 1;
         SolidFill.Opacity = 1;
-        // I 的最终大小就是 zoom（壁纸 / 当前画面 / 自定义图都含各自的倍率与 c）。
+
         var finalZoom = kind == BackgroundKind.SolidColor ? 1 : zoom;
         _targetScale.ScaleX = finalZoom;
         _targetScale.ScaleY = finalZoom;
 
-        FilterGroup.Opacity = FilterGroup.IsVisible ? _filterRuntimeOpacity : 0;
+        FilterGroup.Opacity = FilterGroup.IsVisible ? _filterOpacity : 0;
 
-        // 时间线已落到最终态，开屏到此结束。中途被挂起的那次 Apply（典型是「获取」完成）
-        // 现在补上：让目标图与最新设置一致，又不会在演到一半时把背景直接亮成最终态。
         _introActive = false;
         if (_pendingApply)
         {
@@ -492,8 +389,7 @@ public partial class BackgroundLayer : UserControl
 
     private void StopIntroTimeline()
     {
-        // 凡是走到「开屏被放弃/被打断」的路径都从这里过：标记必须一起清掉，
-        // 否则后面的 Apply 会永远走 introPass（不落最终透明度），背景停在半透明。
+
         _introActive = false;
         _pendingApply = false;
 
@@ -504,13 +400,9 @@ public partial class BackgroundLayer : UserControl
         cts.Dispose();
     }
 
-    /// <summary>
-    /// 开屏失败兜底：背景层绝不能在开屏出错后停在 0 透明度。
-    /// 窗口是透明的，各层都透就等于把桌面 / 壁纸直接露在大屏上；宁可硬切到最终背景。
-    /// </summary>
     private void RecoverFromFailedIntro()
     {
-        // 先清标记与时间线：不然后面所有 Apply 都走 introPass，永远不落最终透明度。
+
         StopIntroTimeline();
 
         try
@@ -520,10 +412,9 @@ public partial class BackgroundLayer : UserControl
             ClearImageSource(IntroCover);
             _introBitmap = null;
 
-            // 时间线没有正常演完：按当前背景档直接把最终可见状态摆好。
             var kind = Plugin.Settings is { } settings
-                ? (BackgroundKind)settings.BackgroundKind
-                : BackgroundKind.SolidColor;
+                            ? (BackgroundKind)settings.BackgroundKind
+                            : BackgroundKind.SolidColor;
             TargetImage.Opacity = kind == BackgroundKind.SolidColor
                 ? 0
                 : (_targetBitmap is not null ? 1 : 0);
@@ -531,29 +422,22 @@ public partial class BackgroundLayer : UserControl
         }
         catch
         {
-            // 兜底本身失败（控件正在拆）也只能吞掉：已经不在开屏状态，后续 Apply 会再修正。
+
         }
     }
 
-
-    /// <summary>把基准时长按用户设定的动画速率换算成实际毫秒（速率越大越快）。</summary>
     private static int Scaled(int baseMs, double speed)
-        => Math.Max(16, (int)Math.Round(baseMs / Math.Clamp(speed, 0.5, 2.0)));
+            => Math.Max(16, (int)Math.Round(baseMs / Math.Clamp(speed, 0.5, 2.0)));
 
-    /// <summary>
-    /// 壁纸 / 当前画面：从 <see cref="WallpaperService"/> 取「最终使用图」——壁纸是已按当前模糊半径
-    /// 烘好的壁纸；当前画面是获取时截下的固定图，同样在这里按半径烘。
-    /// 只有来源代数、背景档、模糊半径、预览标记都没变时才复用手里那张，否则重新要一张。
-    /// </summary>
     private void ApplyImageBackground(PluginSettings settings, bool isPreview, double zoom, BackgroundKind kind,
-        bool introPass)
+            bool introPass)
     {
         var token = WallpaperService.SnapshotToken;
         var radius = settings.WallpaperBlurRadius;
         var modeKey = ((int)kind).ToString();
 
         var reusable = _targetBitmap is not null
-            && string.Equals(token, _appliedImageSourceToken, StringComparison.Ordinal)
+            && string.Equals(token, _appliedToken, StringComparison.Ordinal)
             && string.Equals(modeKey, _appliedImageModeKey, StringComparison.Ordinal)
             && Math.Abs(radius - _appliedBlurRadius) < 0.01
             && _appliedIsPreview == isPreview;
@@ -569,12 +453,8 @@ public partial class BackgroundLayer : UserControl
         ApplyImagePresentation(settings, zoom, introPass);
     }
 
-    /// <summary>
-    /// 异步取图（模糊在线程池里做）。用递增的请求号丢弃过期结果：
-    /// 用户快速拖半径/切档时只认最后一次，迟到的图直接释放，不会盖住新背景。
-    /// </summary>
     private async Task LoadImageBackgroundAsync(PluginSettings settings, bool isPreview, string token,
-        string modeKey, double radius, int kind)
+            string modeKey, double radius, int kind)
     {
         var requestId = ++_wallpaperRequestId;
         _pendingImageToken = token;
@@ -596,7 +476,7 @@ public partial class BackgroundLayer : UserControl
 
         if (requestId != _wallpaperRequestId || _disposed)
         {
-            // 请求已过期：图没人要了，同样先摘引用再释放（这里还没上屏，直接丢即可）
+
             DisposeBitmapLater(bitmap);
             return;
         }
@@ -605,34 +485,27 @@ public partial class BackgroundLayer : UserControl
 
         if (bitmap is null)
         {
-            // 取图失败（还没获取完 / 解码失败）：退回纯色底，至少不是一片黑
+
             if (Plugin.Settings is { } fallback) ApplySolidColor(fallback, _introActive);
             return;
         }
 
         ReplaceTarget(bitmap);
-        _appliedImageSourceToken = token;
+        _appliedToken = token;
         _appliedImageModeKey = modeKey;
         _appliedBlurRadius = radius;
         _appliedImageFile = null;
         _lastKind = kind;
 
-        // 开屏过渡正在演的时候别动透明度和垫底截图：时间线正在控制 TargetImage.Opacity，
-        // PriorImage 里是调用方在 Show 之前拍的干净截图（提前置 0/释放会把开屏演成硬切）。
-        // 除了 _introCts，还要看 _introActive：等挂接 / 时间线起跑之前的窗口里 _introCts 还是 null。
         if (!_introActive && _introCts is null)
         {
             TargetImage.Opacity = 1;
 
-            // 异步换图不做淡入：上一帧只是过渡用的旧画面，立即断引用并投递释放
             PriorImage.Opacity = 0;
             DisposeFadingFrame();
         }
     }
 
-    /// <summary>
-    /// 套用壁纸/当前画面的呈现方式：底色垫底 + 铺满 + 景深缩放（zoom 由 WallpaperZoom / CurrentScreenZoom 传入）。
-    /// </summary>
     private void ApplyImagePresentation(PluginSettings settings, double zoom, bool introPass)
     {
         _targetScale.ScaleX = zoom;
@@ -640,23 +513,19 @@ public partial class BackgroundLayer : UserControl
         TargetImage.Stretch = Stretch.UniformToFill;
         SolidFill.Background = GetSolidBrush(settings.BackgroundColor);
 
-        // 开屏时间线期间透明度全归时间线，这里一个都不写：
-        // 初始 Apply 时时间线还没起跑（_introCts 还是 null），照常写 1 就会先亮一帧最终背景。
         if (introPass) return;
 
         SolidFill.Opacity = 1;
 
-        // 开屏时间线会自己控制 TargetImage.Opacity，这里只在没演过渡时才直接显示
         if (_introCts is null)
             TargetImage.Opacity = _targetBitmap is not null ? 1 : 0;
     }
 
-    /// <summary>自定义图片：按设置里的填充方式显示；文件缺失时退回纯色底。逻辑与 1.4.0.0 一致。</summary>
     private void ApplyCustomImage(PluginSettings settings, bool introPass)
     {
         _wallpaperRequestId++;
         _pendingImageToken = null;
-        _appliedImageSourceToken = null;
+        _appliedToken = null;
         _appliedImageModeKey = null;
         _appliedBlurRadius = double.NaN;
 
@@ -694,29 +563,27 @@ public partial class BackgroundLayer : UserControl
             _appliedImageFile = settings.BackgroundImageFile;
         }
 
-        // 自定义图片也吃 base 的「大小」（c），景深放大仍只对壁纸/当前画面有意义
         _targetScale.ScaleX = BaseScaleFactor(settings);
         _targetScale.ScaleY = BaseScaleFactor(settings);
         TargetImage.Stretch = settings.BackgroundImageStretch switch
         {
-            1 => Stretch.Uniform,       // 完整显示（留白）
-            2 => Stretch.Fill,          // 拉伸
-            _ => Stretch.UniformToFill, // 铺满裁切
+            1 => Stretch.Uniform,
+            2 => Stretch.Fill,
+            _ => Stretch.UniformToFill,
         };
-        // 「完整显示」会留出左右/上下空白：窗口透明时露出的应该是设置的背景色
+
         SolidFill.Background = GetSolidBrush(settings.BackgroundColor);
-        if (introPass) return;   // 开屏期间透明度归时间线，这里一个都不写
+        if (introPass) return;
 
         SolidFill.Opacity = 1;
         TargetImage.Opacity = 1;
     }
 
-    /// <summary>纯色背景：一条底色，颜色取设置里的 BackgroundColor。</summary>
     private void ApplySolidColor(PluginSettings settings, bool introPass)
     {
         _wallpaperRequestId++;
         _pendingImageToken = null;
-        _appliedImageSourceToken = null;
+        _appliedToken = null;
         _appliedImageModeKey = null;
         _appliedBlurRadius = double.NaN;
 
@@ -724,7 +591,7 @@ public partial class BackgroundLayer : UserControl
         SolidFill.Background = GetSolidBrush(settings.BackgroundColor);
         if (!introPass)
         {
-            // 开屏期间透明度归时间线：纯色底由时间线从 0 淡到 1
+
             TargetImage.Opacity = 0;
             SolidFill.Opacity = 1;
         }
@@ -734,18 +601,9 @@ public partial class BackgroundLayer : UserControl
         _appliedImageFile = null;
     }
 
-    // ===== 1.4.3.0：三层背景的装饰（亮度 / 透明度 / 大小 / 颜色附加）与 filter 层渲染 =====
-
-    /// <summary>base 的大小倍率（c）：叠加在壁纸 / 当前画面原有的景深放大之上。</summary>
     private static double BaseScaleFactor(PluginSettings settings)
-        => Math.Clamp((settings.BaseLayer?.Scale ?? 100) / 100.0, 0.5, 2.0);
+            => Math.Clamp((settings.BaseLayer?.Scale ?? 100) / 100.0, 0.5, 2.0);
 
-    /// <summary>
-    /// 套三层（I base / II filter / III anime）的 a~d：
-    /// b 透明度作用在整组上（组内还有动画控制的图层透明度，两者相乘，正是方案要的「设置值 × 运行时值」）；
-    /// a 亮度用一层白/黑薄膜等效；d 颜色附加是一层带强度的纯色；c 大小挂在各自的 ScaleTransform 上。
-    /// f 景深比例**不在这里用**：它只喂给开屏动画的放大倍率。
-    /// </summary>
     private void ApplyLayerDecorations(PluginSettings settings, bool introPass)
     {
         var baseLayer = settings.BaseLayer;
@@ -756,15 +614,9 @@ public partial class BackgroundLayer : UserControl
             ApplyTintOverlay(BaseTint, baseLayer.TintColor, baseLayer.TintStrength);
         }
 
-        // 1.5.1：III（anime / 开屏截图）整层删除，这里不再套它的样式。
-
         ApplyFilterLayer(settings, introPass);
     }
 
-    /// <summary>
-    /// filter 层：来源 B（图片）或 A（颜色），再叠一层可选的纹理（来源 B）。
-    /// 没开时整组隐藏，不占解码与渲染成本。
-    /// </summary>
     private void ApplyFilterLayer(PluginSettings settings, bool introPass)
     {
         var layer = settings.FilterLayer;
@@ -776,9 +628,9 @@ public partial class BackgroundLayer : UserControl
         }
 
         FilterGroup.IsVisible = true;
-        _filterRuntimeOpacity = Math.Clamp(layer.Opacity / 100.0, 0, 1);
-        // 开屏那段由时间线从 0 拉到目标值，这里先归零；运行中直接落到目标值
-        FilterGroup.Opacity = introPass ? 0 : _filterRuntimeOpacity;
+        _filterOpacity = Math.Clamp(layer.Opacity / 100.0, 0, 1);
+
+        FilterGroup.Opacity = introPass ? 0 : _filterOpacity;
 
         var scale = Math.Clamp(layer.Scale / 100.0, 0.5, 2.0);
         _filterScale.ScaleX = scale;
@@ -804,10 +656,6 @@ public partial class BackgroundLayer : UserControl
         EnsureTextureBitmap(layer.TextureFile, layer.TextureOpacity);
     }
 
-    /// <summary>
-    /// 滤镜底图：文件 = <see cref="BackdropLayerSettings.ImageFile"/>，模糊半径 = e。
-    /// 文件没变就复用位图；换了文件或半径才重新解码 / 重烘（模糊与壁纸同一套 CPU StackBlur）。
-    /// </summary>
     private void EnsureFilterBitmap(BackdropLayerSettings layer)
     {
         var file = layer.ImageFile;
@@ -824,7 +672,7 @@ public partial class BackgroundLayer : UserControl
         _filterBitmap = decoded;
         if (decoded is not null && radius >= 0.5)
         {
-            // 模糊出来的是新位图：原图只在这里用一次，烘完立刻释放，避免切层时累积。
+
             var blurred = ImageBlur.Blur(decoded, radius);
             if (blurred is not null)
             {
@@ -836,7 +684,6 @@ public partial class BackgroundLayer : UserControl
         FilterImage.Opacity = _filterBitmap is null ? 0 : 1;
     }
 
-    /// <summary>纹理叠加：只改透明度时不重新解码，换图才解码一次。</summary>
     private void EnsureTextureBitmap(string? file, double opacity)
     {
         if (!string.Equals(file, _textureFile, StringComparison.OrdinalIgnoreCase))
@@ -852,7 +699,6 @@ public partial class BackgroundLayer : UserControl
             : Math.Clamp(opacity / 100.0, 0, 1);
     }
 
-    /// <summary>按屏宽解码一张背景文件；路径为空 / 文件缺失 / 解码失败都返回 null，绝不让背景起不来。</summary>
     private Bitmap? DecodeBackdropFile(string? file)
     {
         var path = BackgroundImageStore.ResolvePath(file);
@@ -869,7 +715,6 @@ public partial class BackgroundLayer : UserControl
         }
     }
 
-    /// <summary>a 亮度：负值压暗、正值提亮。0 时整层透明不收任何渲染成本。</summary>
     private static void ApplyBrightnessOverlay(Border overlay, double brightness)
     {
         if (Math.Abs(brightness) < 0.5)
@@ -888,7 +733,6 @@ public partial class BackgroundLayer : UserControl
         overlay.Opacity = strength;
     }
 
-    /// <summary>d 颜色附加：纯色薄膜，强度 = TintStrength/100。空色 / 0 强度时整层透明。</summary>
     private static void ApplyTintOverlay(Border overlay, string? hex, double strength)
     {
         var color = ParseColorOrDefault(hex, Colors.Transparent);
@@ -903,10 +747,6 @@ public partial class BackgroundLayer : UserControl
         overlay.Opacity = Math.Clamp(strength / 100.0, 0, 1);
     }
 
-    /// <summary>
-    /// 明暗遮罩：负值压暗、正值提亮；0 = 完全透明。
-    /// 壁纸等档用 BackgroundDim，当前画面用 CurrentScreenDim（两套参数互不影响，见 Apply）。
-    /// </summary>
     private void ApplyVeil(double dim, bool animate)
     {
         var (color, opacity) = dim switch
@@ -920,10 +760,6 @@ public partial class BackgroundLayer : UserControl
         Veil.Opacity = opacity;
     }
 
-    /// <summary>
-    /// 换目标图：上一张挪到 PriorImage，留作交叉淡入的「旧画面」。
-    /// 置换时**不** Dispose 旧图：它刚交给 PriorImage，还可能被渲染线程读（见 DisposeBitmapLater）。
-    /// </summary>
     private void ReplaceTarget(Bitmap? next)
     {
         var previous = _targetBitmap;
@@ -937,14 +773,12 @@ public partial class BackgroundLayer : UserControl
         {
             if (_introActive)
             {
-                // 开屏期间 PriorImage 里垫着调用方在 Show 前拍的干净截图，是时间线的起点：
-                // 这里绝不能把上一张目标图挪进去（会顶掉截图、画面跳一下）。
-                // 上一张目标图可能还被渲染线程读，投递释放即可。
+
                 DisposeBitmapLater(previous);
             }
             else
             {
-                // 先把上一轮正在淡出的旧帧收掉，再把 previous 挪到 PriorImage
+
                 DisposeFadingFrame();
                 if (!ReferenceEquals(PriorImage.Source, previous)) ClearImageSource(PriorImage);
                 _fadingBitmap = previous;
@@ -961,7 +795,7 @@ public partial class BackgroundLayer : UserControl
     {
         if (ReferenceEquals(oldSource, TargetImage.Source))
         {
-            // 目标图其实没换（只是背景档变了）：没有可淡入的对象，直接落最终状态
+
             FinishImmediately();
             return;
         }
@@ -980,10 +814,10 @@ public partial class BackgroundLayer : UserControl
         SetFade(TargetImage, FadeMs);
         SetFade(SolidFill, FadeMs);
         PriorImage.Opacity = 0;
-        _ = DisposeAfterFadeAsync(FadeMs + 60);
+        _ = DisposeAfterFadeAsync(FadeMs + 60, _fadingBitmap);
     }
 
-    private async Task DisposeAfterFadeAsync(int ms)
+    private async Task DisposeAfterFadeAsync(int ms, Bitmap? frame)
     {
         try
         {
@@ -991,28 +825,23 @@ public partial class BackgroundLayer : UserControl
         }
         catch
         {
-            // 忽略取消/关闭时的异常
+
         }
 
         if (_disposed) return;
-        DisposeFadingFrame();
+        DisposeFadingFrame(frame);
     }
 
-    /// <summary>
-    /// 释放正在淡出的旧帧：先把 PriorImage.Source 摘掉，再在 Background 优先级里 Dispose
-    /// （渲染优先级高于 Background，这个回调一定落在下一帧渲染之后）。
-    /// </summary>
-    private void DisposeFadingFrame()
+    private void DisposeFadingFrame(Bitmap? expected = null)
     {
         var fading = _fadingBitmap;
-        if (fading is null) return;
+        if (fading is null || (expected is not null && !ReferenceEquals(fading, expected))) return;
 
         _fadingBitmap = null;
         if (ReferenceEquals(PriorImage.Source, fading)) PriorImage.Source = null;
         DisposeBitmapLater(fading);
     }
 
-    /// <summary>立即落到最终状态（无动画），并释放上一帧的旧画面。</summary>
     private void FinishImmediately()
     {
         PriorImage.Transitions = null;
@@ -1023,16 +852,14 @@ public partial class BackgroundLayer : UserControl
         var prior = PriorImage.Source;
         if (prior is not null) ClearImageSource(PriorImage);
 
-        // _fadingBitmap 正常就是 PriorImage 当前那张；极端时序下两者可能不同，分开释放
         var fading = _fadingBitmap;
         _fadingBitmap = null;
         if (fading is not null && !ReferenceEquals(fading, prior)) DisposeBitmapLater(fading);
 
         PriorImage.Opacity = 0;
-        FilterGroup.Opacity = FilterGroup.IsVisible ? _filterRuntimeOpacity : 0;
+        FilterGroup.Opacity = FilterGroup.IsVisible ? _filterOpacity : 0;
     }
 
-    /// <summary>清空 Image.Source 并把旧位图投递释放（绝不在仍被引用时 Dispose）。</summary>
     private static void ClearImageSource(Image image)
     {
         var source = image.Source;
@@ -1053,7 +880,7 @@ public partial class BackgroundLayer : UserControl
         }
         catch
         {
-            // 没有 UI 线程（极端关闭路径）：直接释放，异常吞掉
+
             try { disposable.Dispose(); } catch { }
         }
     }
@@ -1069,22 +896,19 @@ public partial class BackgroundLayer : UserControl
             },
         };
 
-    /// <summary>屏幕物理宽度（拿不到时给 1920 兜底）。</summary>
     private int GetScreenPixelWidth()
     {
         var top = TopLevel.GetTopLevel(this);
         var screen = top?.Screens?.Primary;
         if (screen is not null && screen.Bounds.Width > 0)
         {
-            // 1.4.3.0：解码宽度上限 2560。背景图最终要么被模糊、要么被放大铺满，
-            // 4K 屏上按 3840 解码等于多占一倍内存（3840×2160 一张 33MB），视觉上却看不出来。
+
             var width = (int)Math.Round(screen.Bounds.Width * screen.Scaling);
             return Math.Clamp(width, 640, 2560);
         }
         return 1920;
     }
 
-    /// <summary>取纯色底画刷：颜色没变就复用，避免拖动滑块时每次 Apply 都新建画刷。</summary>
     private SolidColorBrush GetSolidBrush(string? hex)
     {
         if (_solidBrush is not null && string.Equals(hex, _solidBrushHex, StringComparison.Ordinal))
@@ -1095,7 +919,6 @@ public partial class BackgroundLayer : UserControl
         return _solidBrush;
     }
 
-    /// <summary>取明暗遮罩画刷：按颜色复用，透明度变化只改 Opacity，不重建画刷。</summary>
     private SolidColorBrush GetVeilBrush(Color color)
     {
         if (_veilBrush is not null && _veilColor == color) return _veilBrush;
@@ -1110,14 +933,11 @@ public partial class BackgroundLayer : UserControl
         catch { return fallback; }
     }
 
-    // ===== 生命周期与全局事件 =====
-
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         _attached = true;
-        // 窗口 Hide 再 Show 时是同一棵视觉树重新挂回来：把「已释放」复位，
-        // 否则 Apply/PlayIntro 会在第一行就 return，背景再也不刷新。
+
         _disposed = false;
         HookSignals();
     }
@@ -1128,8 +948,7 @@ public partial class BackgroundLayer : UserControl
         _attached = false;
         UnhookSignals();
         ReleaseBitmaps();
-        // 真正离开视觉树才算「这次会话结束」；窗口只是 Hide（没有脱离可视树）时不能置这个标记，
-        // 否则下次显示时 OnAttachedToVisualTree 不会再触发，Apply/PlayIntro 会一直 early-return。
+
         _disposed = true;
     }
 
@@ -1154,10 +973,6 @@ public partial class BackgroundLayer : UserControl
         WallpaperService.SnapshotChanged -= OnWallpaperSnapshotChanged;
     }
 
-    /// <summary>
-    /// 「当前画面」的景深放大 / 压暗不在 ClockSurface 的监听列表里，由本层自己接住：
-    /// 这两项只影响显示（缩放倍率、遮罩透明度），重跑一次 Apply 即可，不会重新截屏。
-    /// </summary>
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if ((e.PropertyName is nameof(PluginSettings.CurrentScreenZoom)
@@ -1168,20 +983,14 @@ public partial class BackgroundLayer : UserControl
         }
     }
 
-    /// <summary>一次新的「获取」完成：大屏/预览都用新图重来一遍（旧图会在替换时安全释放）。</summary>
     private void OnWallpaperSnapshotChanged(object? sender, EventArgs e)
     {
         if (_disposed || !_appliedOnce || Plugin.Settings is not { } settings) return;
 
-        // 「获取」完成通常正好撞在开屏中途：这时不能立刻重套——时间线正在控制透明度，
-        // 一旦把新图 / 明暗落成最终态，观众就会先看到最终背景闪一下、时间线再从头演。
-        // 先挂起，等 CompleteIntro 落到最终态后再补这一次 Apply。
         if (_introActive)
         {
             _pendingApply = true;
-            // 同步更新「用哪张图」：Apply 在 _introActive 下走 introPass，只换 Source / 缩放，
-            // 不碰透明度，时间线照旧在演；最终态等 CompleteIntro 再用 _pendingApply 补一次。
-            // 这样新图能在开屏中途就开始淡入，而不是等开屏演完才硬切出来。
+
             Apply(settings, _appliedIsPreview);
             return;
         }
@@ -1189,15 +998,9 @@ public partial class BackgroundLayer : UserControl
         Apply(settings, _appliedIsPreview);
     }
 
-    /// <summary>
-    /// 把整屏位图释放掉（大屏隐藏/关闭都不该占着几十 MB）。
-    /// 先摘 Image.Source，再在 Background 优先级里 Dispose；只释放资源，**不**把对象标记成已释放：
-    /// 窗口 Hide 不脱离可视树，之后还要接着用。
-    /// </summary>
     public void ReleaseBitmaps()
     {
-        // 窗口隐藏 / 离开视觉树 = 这一轮开屏彻底结束：标记与挂起的 Apply 一起清掉，
-        // 下次 Show 的 PrepareForIntro 才能从干净状态开始。
+
         _introActive = false;
         _pendingApply = false;
         _introGeneration++;
@@ -1216,8 +1019,6 @@ public partial class BackgroundLayer : UserControl
         _filterFile = null;
         _textureFile = null;
 
-        // 窗口关掉/隐藏后没有人再需要整屏背景图：把模糊成品降级成弱引用，
-        // 让 GC 能真正收回内存；获取结果的主副本保留（再次显示时不用重新获取壁纸）。
         WallpaperCacheService.TrimMemoryCache();
     }
 }

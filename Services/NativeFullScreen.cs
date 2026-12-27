@@ -3,11 +3,6 @@ using System.Runtime.InteropServices;
 
 namespace LargeScreenClockRevived.Services;
 
-/// <summary>
-/// 全屏兜底：Avalonia 复用窗口 Hide→Show 之后，<c>WindowState</c> 属性可能还报 FullScreen，
-/// 而原生窗口其实被平台还原成了普通窗口——用户看到的就是「全屏大屏变窗口化」。
-/// 这里直接问 Win32 要「窗口矩形」与「所在显示器矩形」，对不上就按显示器范围摆回去。
-/// </summary>
 internal static class NativeFullScreen
 {
     private const uint MonitorDefaultToNearest = 2;
@@ -49,7 +44,6 @@ internal static class NativeFullScreen
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int cx, int cy,
         uint flags);
 
-    /// <summary>窗口是否已经盖住所在显示器的完整范围。查不到时按「已全屏」处理，不去乱动。</summary>
     public static bool CoversMonitor(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero) return true;
@@ -62,7 +56,6 @@ internal static class NativeFullScreen
                && window.Bottom >= monitor.Bottom;
     }
 
-    /// <summary>把窗口摆回显示器范围（置顶、不抢焦点），成功返回 true。</summary>
     public static bool ForceCoverMonitor(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero) return false;

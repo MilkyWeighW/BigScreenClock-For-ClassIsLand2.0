@@ -5,12 +5,6 @@ using Avalonia.Threading;
 
 namespace LargeScreenClockRevived.Views;
 
-/// <summary>
-/// 关于窗口：显示制作者、版本号（正式 / 测试 / 开发版）、项目仓库与演示视频链接。
-/// 60 秒自动关闭，点击窗口外（失焦）也会关闭。
-///
-/// 配色跟大屏主题走：暗底白字 / 亮底黑字，面板一律用实色（玻璃背景层已移除）。
-/// </summary>
 public partial class AboutPopupWindow : Window
 {
     private const string RepoUrl = "https://github.com/MilkyWeighW/LargeScreenClockRevived";
@@ -18,16 +12,11 @@ public partial class AboutPopupWindow : Window
     private const string VideoUrl =
         "https://www.bilibili.com/video/BV1b7tH6EEmj/?spm_id_from=333.1387.homepage.video_card.click&vd_source=672e65ac988bbb49080779dccc57cdb2";
 
-    /// <summary>从插件目录的 manifest.yml 动态读取版本号，不再写死（避免升级后忘记同步）。</summary>
     private static readonly string PluginVersion = ReadManifestVersion();
 
     private readonly DispatcherTimer _autoCloseTimer;
     private readonly DateTime _shownAt = DateTime.Now;
 
-    /// <summary>
-    /// 读取插件安装目录下 manifest.yml 的 version 字段。
-    /// manifest.yml 由 csproj 复制到输出目录，与 DLL 同目录，运行时可取到。
-    /// </summary>
     private static string ReadManifestVersion()
     {
         try
@@ -54,21 +43,16 @@ public partial class AboutPopupWindow : Window
         return "未知";
     }
 
-    /// <summary>XAML 运行时加载器与设计器要求一个无参构造（AVLN3001），按暗色主题建窗。</summary>
     public AboutPopupWindow() : this(false)
     {
     }
 
-    /// <param name="light">大屏当前是明亮主题还是黑暗主题（文字、底色跟着翻）。</param>
     public AboutPopupWindow(bool light)
     {
         InitializeComponent();
 
         ApplyTheme(light);
 
-        // 版本号 + 版本类型：
-        //   五位（如 1.1.1.10.6）= 本机开发版，构建时自动盖号，不对外发布；
-        //   四位最后一位非 0 = 测试版，为 0 = 正式版。
         VersionNumberText.Text = $"版本号：{PluginVersion}";
         var (type, color) = VersionKind(PluginVersion);
         VersionTypeText.Text = type;
@@ -77,30 +61,27 @@ public partial class AboutPopupWindow : Window
         RepoLinkText.PointerPressed += (_, _) => OpenUrl(RepoUrl);
         VideoLinkText.PointerPressed += (_, _) => OpenUrl(VideoUrl);
 
-        // 60 秒自动关闭
         _autoCloseTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         _autoCloseTimer.Tick += (_, _) => Close();
         _autoCloseTimer.Start();
 
-        // 点击窗口外 → 失焦 → 关闭（加 0.5 秒宽限期，避免刚显示就误关）
         Deactivated += (_, _) =>
-        {
-            if ((DateTime.Now - _shownAt).TotalMilliseconds > 500) Close();
-        };
+                {
+                    if ((DateTime.Now - _shownAt).TotalMilliseconds > 500) Close();
+                };
         Closed += (_, _) => _autoCloseTimer.Stop();
     }
 
     private void ApplyTheme(bool light)
     {
-        // 背景层已经不提供「糊掉的画面透出来」的效果了，这里一律用实色，保证字看得清
+
         PanelBorder.Background = new SolidColorBrush(light
             ? Color.FromRgb(0xFF, 0xFF, 0xFF)
             : Color.FromRgb(0x14, 0x14, 0x1F));
 
-        // 圆角边上压一道极淡的描边：亮底上白面板才不会糊进亮背景里
         PanelBorder.BorderBrush = new SolidColorBrush(light
-            ? Color.FromArgb(0x24, 0x00, 0x00, 0x00)
-            : Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF));
+                    ? Color.FromArgb(0x24, 0x00, 0x00, 0x00)
+                    : Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF));
 
         var title = light ? Color.FromRgb(0x14, 0x14, 0x14) : Colors.White;
         var body = light ? Color.FromArgb(0xCC, 0x14, 0x14, 0x14) : Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF);
@@ -118,7 +99,6 @@ public partial class AboutPopupWindow : Window
         DividerLine.Fill = new SolidColorBrush(divider);
     }
 
-    /// <summary>版本类型徽标：五位 = 开发版；四位最后一位非 0 = 测试版，为 0 = 正式版。</summary>
     private static (string Text, string Color) VersionKind(string version)
     {
         var parts = version.Split('.');

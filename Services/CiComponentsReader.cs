@@ -2,23 +2,13 @@ using System.Reflection;
 
 namespace LargeScreenClockRevived.Services;
 
-/// <summary>
-/// 从 CI 主界面组件的设置对象中提取倒计时/文本框数据。
-/// 组件设置类是 CI 主程序（ClassIsland.dll）里的类型（如 CountDownComponentSettings），
-/// 插件不引用主程序程序集，只能按类型名反射读取。
-/// </summary>
 public static class CiComponentsReader
 {
-    /// <summary>CI 倒计时组件设置类的类型名。</summary>
+
     public const string CountdownSettingsTypeName = "CountDownComponentSettings";
 
-    /// <summary>CI 文本组件设置类的类型名。</summary>
     public const string TextSettingsTypeName = "TextComponentSettings";
 
-    /// <summary>
-    /// 从单个组件设置对象提取数据。
-    /// </summary>
-    /// <returns>(倒计时标题, 倒计时剩余文本, 文本框内容)；该组件不是倒计时/文本框时为 (null, null, null)。</returns>
     public static (string? Title, string? Remaining, string? Text) Extract(object? settings, DateTime now)
     {
         if (settings is null) return (null, null, null);
@@ -42,10 +32,6 @@ public static class CiComponentsReader
         return (null, null, null);
     }
 
-    /// <summary>
-    /// 剩余时间文本。OverTime 是用户明确配置的目标日期，优先按它实时计算；
-    /// DaysLeft（CI 存字段，未初始化时默认 0）只在 OverTime 无效时兜底。
-    /// </summary>
     public static string? FormatRemaining(DateTime overTime, int? daysLeft, DateTime now)
     {
         int days;

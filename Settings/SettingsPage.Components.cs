@@ -1,10 +1,4 @@
-// ===== SettingsPage 拆分之一：组件页签（组件条 / 启用与排序 / 每个组件的大小与位置）=====
-// 职责：仿 ClassIsland「主界面 > 组件」的交互——
-//       顶部一条横向组件条，只列「已启用」的组件，点谁就配谁；
-//       右边的「＋ 添加组件」把关掉的组件加回来；
-//       条下面显示选中组件的大小 / 水平位置 / 垂直位置 / 顺序。
-//       数值本身不在这里：真正的设置在 PluginSettings.ComponentLayouts（id → ComponentLayout），
-//       大屏与预览读的是同一份，所以设置页拖滑块时两边一起动。
+
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -22,21 +16,15 @@ namespace LargeScreenClockRevived.Settings;
 
 public partial class SettingsPage
 {
-    /// <summary>
-    /// 「组件」页签里的全部静态组件（16 个，顺序 = <see cref="ComponentCatalog"/> 清单顺序；贴纸实例另外追加）。
-    /// 页面每次打开都新建，行也是一次性建好；之后只有 Layout 里的属性会变。
-    /// </summary>
+
     public ObservableCollection<ComponentSettingItem> ComponentItems { get; } = new();
 
-    /// <summary>组件条上显示的组件：只含已启用的，按用户在设置里排好的顺序。</summary>
     public ObservableCollection<ComponentSettingItem> EnabledItems { get; } = new();
 
-    /// <summary>「＋ 添加组件」里列出的组件：当前关掉的那些。</summary>
     public ObservableCollection<ComponentSettingItem> DisabledItems { get; } = new();
 
     private ComponentSettingItem? _selectedComponent;
 
-    /// <summary>组件条上选中的组件；条下面那块设置只显示它的。</summary>
     public ComponentSettingItem? SelectedComponent
     {
         get => _selectedComponent;
@@ -51,9 +39,6 @@ public partial class SettingsPage
         }
     }
 
-    /// <summary>
-    /// 选中项是不是时钟的任一段（时 / 分 / 秒 / 毫秒）。时钟四段共享「时钟字号 / 时钟字体颜色」这两项。
-    /// </summary>
     public bool IsClockSelected => PluginSettings.ClockComponentIds.Any(IsComponentSelected);
     public bool IsDateSelected => IsComponentSelected("date");
     public bool IsWeatherSelected => IsComponentSelected("weather");
@@ -90,16 +75,12 @@ public partial class SettingsPage
         OnPropertyChanged(nameof(IsImageSelected));
     }
 
-    /// <summary>有没有选中组件（没有就不显示下面那块设置）。</summary>
     public bool HasSelectedComponent => SelectedComponent is not null;
 
-    /// <summary>组件条是不是空的（一个都没启用时给句提示）。</summary>
     public bool HasEnabledItems => EnabledItems.Count > 0;
 
-    /// <summary>还有没有没启用的组件（「添加组件」里为空时给句提示）。</summary>
     public bool HasDisabledItems => DisabledItems.Count > 0;
 
-    /// <summary>选中组件在组件条里的位置，例如「第 3 个 / 共 5 个」。</summary>
     public string SelectedOrderText
     {
         get
@@ -110,9 +91,6 @@ public partial class SettingsPage
         }
     }
 
-    // ================= 初始化与列表重建 =================
-
-    /// <summary>把组件清单变成可绑定的行；顺手把每个组件的默认值补进设置（老配置升级用）。</summary>
     private void InitializeComponentItems()
     {
         foreach (var item in ComponentItems)
@@ -127,14 +105,13 @@ public partial class SettingsPage
 
         RebuildLists();
 
-        // Layout 挂在设置对象上、比页面活得久：只在页面挂到可视树上时订阅，收起时摘掉，免得留下页面。
         Loaded += (_, _) =>
-        {
-            HookComponentLayouts();
-            // 贴纸列表变化（面板里增删/换图）→ 组件条跟着重建，新实例立刻出现在这里
-            _settings.PropertyChanged -= OnComponentsSettingsChanged;
-            _settings.PropertyChanged += OnComponentsSettingsChanged;
-        };
+                {
+                    HookComponentLayouts();
+
+                    _settings.PropertyChanged -= OnComponentsSettingsChanged;
+                    _settings.PropertyChanged += OnComponentsSettingsChanged;
+                };
         Unloaded += (_, _) =>
         {
             UnhookComponentLayouts();
@@ -142,11 +119,6 @@ public partial class SettingsPage
         };
     }
 
-    /// <summary>
-    /// 静态组件行，直接照 <see cref="ComponentCatalog"/> 清单来。
-    /// 旧版单图「自定义图片」已经从清单里删掉（图片统一由贴纸实例承载），
-    /// 所以这里不再需要为它写任何「隐藏/跳过」的特例。
-    /// </summary>
     private void AddCatalogComponentItems()
     {
         for (var i = 0; i < ComponentCatalog.All.Count; i++)
@@ -156,13 +128,9 @@ public partial class SettingsPage
         }
     }
 
-    /// <summary>
-    /// 贴纸实例行：每个实例在组件条里是一行独立组件（id = image:实例id），
-    /// 选中后走的是同一套「大小 / 位置 / 不透明度 / 外观」设置行，所以不用为贴纸另做一套界面。
-    /// </summary>
     private void AddStickerComponentItems()
     {
-        _settings.EnsureImageInstances();   // 老配置首次打开设置页时兜一次迁移
+        _settings.EnsureImageInstances();
 
         for (var i = 0; i < _settings.ImageInstances.Count; i++)
         {
@@ -170,7 +138,7 @@ public partial class SettingsPage
             var descriptor = new ComponentDescriptor(
                 instance.ComponentId,
                 "贴纸 " + (i + 1),
-                "自选图片（贴纸）。大小、位置、不透明度与其它组件一样调。",
+                "自定义图片",
                 "\uE9B2");
             ComponentItems.Add(new ComponentSettingItem(
                 descriptor,
@@ -179,21 +147,16 @@ public partial class SettingsPage
         }
     }
 
-    /// <summary>贴纸列表变了：只重建贴纸那几行，静态组件行不动（它们的布局对象没变）。</summary>
     private void OnComponentsSettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is not nameof(PluginSettings.ImageInstances)) return;
         RefreshStickerComponentItems();
     }
 
-    /// <summary>把贴纸实例行按最新列表重建，并顺手收拾选中项（被删的那个实例不能让设置行悬空）。</summary>
     private void RefreshStickerComponentItems()
     {
         if (_suppressListRebuild) return;
 
-        // 只有「实例增删 / 顺序变化」才需要重建行。换图或改填充方式同样会冒泡成
-        // ImageInstances，但 ComponentId 列表没变、行上的文字也没变——以前每次都整条重建，
-        // 改一个下拉框就让组件条与选中项闪一下。结构没变直接不动。
         var expected = _settings.ImageInstances.Select(instance => instance.ComponentId).ToList();
         var current = ComponentItems.Where(IsStickerItem).Select(item => item.Descriptor.Id).ToList();
         if (expected.SequenceEqual(current)) return;
@@ -207,7 +170,7 @@ public partial class SettingsPage
             ComponentItems.Remove(item);
 
         AddStickerComponentItems();
-        if (_componentLayoutsHooked)
+        if (_layoutsHooked)
         {
             foreach (var item in ComponentItems.Where(IsStickerItem))
             {
@@ -222,10 +185,6 @@ public partial class SettingsPage
     private static bool IsStickerItem(ComponentSettingItem item)
         => ComponentIds.TryGetImageInstanceId(item.Descriptor.Id, out _);
 
-    /// <summary>
-    /// 一键重置后重建组件行：布局对象整批换成了默认实例，旧行还绑在旧对象上，必须重挂。
-    /// 不重复注册 Loaded/Unloaded（那些由 <see cref="InitializeComponentItems"/> 注册一次即可）。
-    /// </summary>
     private void RefreshComponentItemsAfterReset()
     {
         foreach (var item in ComponentItems)
@@ -238,36 +197,34 @@ public partial class SettingsPage
         AddCatalogComponentItems();
         AddStickerComponentItems();
 
-        // 新布局对象也要挂上「启停/排序变化」监听；先把旧订阅状态清掉再重挂。
-        _componentLayoutsHooked = false;
+        _layoutsHooked = false;
         RebuildLists();
         HookComponentLayouts();
     }
 
-    private bool _componentLayoutsHooked;
+    private bool _layoutsHooked;
     private void HookComponentLayouts()
     {
-        if (_componentLayoutsHooked) return;
+        if (_layoutsHooked) return;
         foreach (var item in ComponentItems)
         {
             item.Layout.PropertyChanged += OnComponentLayoutChanged;
             item.AttachLayout();
         }
-        _componentLayoutsHooked = true;
+        _layoutsHooked = true;
     }
 
     private void UnhookComponentLayouts()
     {
-        if (!_componentLayoutsHooked) return;
+        if (!_layoutsHooked) return;
         foreach (var item in ComponentItems)
         {
             item.Layout.PropertyChanged -= OnComponentLayoutChanged;
             item.DetachLayout();
         }
-        _componentLayoutsHooked = false;
+        _layoutsHooked = false;
     }
 
-    /// <summary>任一组件改了「启用」或「顺序」→ 重排/重建组件条；被关掉的那个如果正被选中，自动挑一个顶上。</summary>
     private void OnComponentLayoutChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (_suppressListRebuild) return;
@@ -282,10 +239,6 @@ public partial class SettingsPage
 
     private bool _suppressListRebuild;
 
-    /// <summary>
-    /// 按 Layout.Order（null = 清单顺序）重排，重建组件条与「添加组件」两个列表，
-    /// 并校正选中项：还启用着就保持，被关掉就挑它原来位置附近的那个。
-    /// </summary>
     private void RebuildLists()
     {
         var previous = SelectedComponent;
@@ -305,18 +258,16 @@ public partial class SettingsPage
         OnPropertyChanged(nameof(HasEnabledItems));
         OnPropertyChanged(nameof(HasDisabledItems));
 
-        // 重建集合会让 ListBox 的 SelectedItem 掉成 null（双向绑定会把它写回来），这里统一收口。
         SelectedComponent = previous is not null && enabled.Contains(previous)
-            ? previous
-            : PickNear(ordered, enabled, previous);
+                    ? previous
+                    : PickNear(ordered, enabled, previous);
         OnPropertyChanged(nameof(SelectedOrderText));
     }
 
-    /// <summary>选中项被关掉后挑一个顶上：优先它原位置之后的第一个启用项，没有就往前找，再没有就不选。</summary>
     private static ComponentSettingItem? PickNear(
-        IReadOnlyList<ComponentSettingItem> ordered,
-        IReadOnlyList<ComponentSettingItem> enabled,
-        ComponentSettingItem? previous)
+            IReadOnlyList<ComponentSettingItem> ordered,
+            IReadOnlyList<ComponentSettingItem> enabled,
+            ComponentSettingItem? previous)
     {
         if (enabled.Count == 0) return null;
         if (previous is null) return enabled[0];
@@ -333,13 +284,8 @@ public partial class SettingsPage
         return enabled[0];
     }
 
-    /// <summary>排序键：用户排过就用 Order，没排过就用清单里的位置（老配置全是 null，也不写回）。</summary>
     private static int EffectiveOrder(ComponentSettingItem item) => item.Layout.Order ?? item.CatalogIndex;
 
-    /// <summary>
-    /// 把 16 个静态组件的 Order 统一写成 0..15（按当前生效顺序；贴纸实例另有自己的布局）。
-    /// 只有用户点箭头挪动时才调用：平时允许 Order 是 null，省得启动就改一遍设置。
-    /// </summary>
     private void NormalizeOrders()
     {
         var ordered = ComponentItems
@@ -359,17 +305,31 @@ public partial class SettingsPage
         }
     }
 
-    // ================= 交互：添加 / 恢复默认 / 前移后移 =================
-
-    /// <summary>「＋ 添加组件」列表里点一项：启用它，并选中它。</summary>
     private void AddComponent_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not Control { DataContext: ComponentSettingItem item }) return;
-        item.Layout.Enabled = true;   // 触发 RebuildLists
+
+        var maxOrder = ComponentItems
+            .Where(other => !ReferenceEquals(other, item))
+            .Select(EffectiveOrder)
+            .DefaultIfEmpty(-1)
+            .Max();
+
+        _suppressListRebuild = true;
+        try
+        {
+            item.Layout.Order = maxOrder + 1;
+            item.Layout.Enabled = true;
+        }
+        finally
+        {
+            _suppressListRebuild = false;
+        }
+
+        RebuildLists();
         SelectedComponent = item;
     }
 
-    /// <summary>「恢复默认」按钮：大小与位置打回默认（启用/顺序不动）。</summary>
     private void ResetComponent_Click(object? sender, RoutedEventArgs e)
     {
         var target = (sender as Control)?.DataContext as ComponentSettingItem ?? SelectedComponent;
@@ -380,13 +340,12 @@ public partial class SettingsPage
 
     private void MoveLater_Click(object? sender, RoutedEventArgs e) => MoveSelectedComponent(+1);
 
-    /// <summary>把选中组件在「已启用」这条队里往前/往后挪一位（只是改 Layout.Order）。</summary>
     private void MoveSelectedComponent(int delta)
     {
         if (SelectedComponent is null) return;
 
-        NormalizeOrders();                 // 先统一成 0..12，null 不参与交换
-        var list = EnabledItems.ToList();  // 规范化不改相对顺序，这份顺序仍然有效
+        NormalizeOrders();
+        var list = EnabledItems.ToList();
         var index = list.FindIndex(item => ReferenceEquals(item, SelectedComponent));
         var target = index + delta;
         if (index < 0 || target < 0 || target >= list.Count) return;
@@ -409,7 +368,7 @@ public partial class SettingsPage
         {
             var order = 0;
             foreach (var item in reordered) item.Layout.Order = order++;
-            // 关掉的组件排到后面，保留它们原来彼此的先后，避免下次加回来时位置乱跳。
+
             foreach (var item in ComponentItems
                          .Where(item => !item.Layout.Enabled)
                          .OrderBy(item => item.Layout.Order ?? EffectiveOrder(item))
@@ -425,20 +384,8 @@ public partial class SettingsPage
         SelectedComponent = moved;
     }
 
-
 }
 
-/// <summary>
-/// 「组件」页签里一行组件的绑定对象。
-/// 设置项的读写都直接落在 <see cref="Layout"/> 上（它是 INotifyPropertyChanged 的），
-/// 这里除了固定信息（名字、说明、图标）之外，再提供「百分比滑块 + 可键入输入框」用的两套包装属性：
-/// <list type="bullet">
-/// <item>XxxPercent（double）：滑块绑这个，单位是百分比（缩放 10~200、偏移 -100~100、不透明度 0~100）；</item>
-/// <item>XxxPercentText（string）：输入框绑这个，显示规范文本（如「120%」「-35%」），
-/// 键入时按不变文化解析，越界自动夹回范围，解析失败则丢弃输入、恢复原文本。</item>
-/// </list>
-/// Layout 一变就同步通知这两套属性，所以拖滑块时输入框里的数字会跟着走。
-/// </summary>
 public sealed class ComponentSettingItem : INotifyPropertyChanged
 {
     public ComponentSettingItem(ComponentDescriptor descriptor, ComponentLayout layout, int catalogIndex)
@@ -446,103 +393,83 @@ public sealed class ComponentSettingItem : INotifyPropertyChanged
         Descriptor = descriptor;
         Layout = layout;
         CatalogIndex = catalogIndex;
-        // ClassIsland 的 Fluent 图标源：直接给码点，形状与官方设置页里那些图标一致。
+
         IconSource = new FluentIconSource(descriptor.Glyph);
-        // 布局对象活得比行久：行被重建时要先 DetachLayout()，免得旧行被 Layout 一直挂着。
+
         AttachLayout();
     }
 
-    /// <summary>组件固定描述（id/名字/说明/图标码点）。</summary>
     public ComponentDescriptor Descriptor { get; }
 
-    /// <summary>这一份就是 PluginSettings 里存的那份实例，改它就是改设置。</summary>
     public ComponentLayout Layout { get; }
 
-    /// <summary>在 <see cref="ComponentCatalog.All"/> 里的位置：Order 为 null 时的默认排序键。</summary>
     public int CatalogIndex { get; }
 
-    /// <summary>行首图标（FluentIconSource，SettingsExpander.IconSource 用）。</summary>
     public IconSource IconSource { get; }
 
     public string Name => Descriptor.Name;
 
     public string Description => Descriptor.Description;
 
-    /// <summary>图标码点（组件条里用 IconText 直接给字形）。</summary>
     public string Glyph => Descriptor.Glyph;
 
-    // ================= 百分比包装属性（滑块 + 输入框） =================
-
-    /// <summary>缩放百分比（10~200），滑块绑它。</summary>
     public double ScalePercent
     {
         get => Layout.Scale * 100;
-        // 百分比一律落到整 1%（拖动滑块的手感与输入框文本一致，不会出现「文本 137% 实际 137.4%」）。
+
         set => Layout.Scale = SnapPercent(Math.Clamp(value, ComponentLayout.MinScale * 100, ComponentLayout.MaxScale * 100)) / 100;
     }
 
-    /// <summary>水平偏移百分比（-100~100），直接对应 Layout.OffsetX。</summary>
     public double OffsetXPercent
     {
         get => Layout.OffsetX;
         set => Layout.OffsetX = SnapPercent(Math.Clamp(value, ComponentLayout.MinOffsetPercent, ComponentLayout.MaxOffsetPercent));
     }
 
-    /// <summary>垂直偏移百分比（-100~100），直接对应 Layout.OffsetY。</summary>
     public double OffsetYPercent
     {
         get => Layout.OffsetY;
         set => Layout.OffsetY = SnapPercent(Math.Clamp(value, ComponentLayout.MinOffsetPercent, ComponentLayout.MaxOffsetPercent));
     }
 
-    /// <summary>不透明度百分比（0~100），滑块绑它。</summary>
     public double OpacityPercent
     {
         get => Layout.Opacity * 100;
         set => Layout.Opacity = SnapPercent(Math.Clamp(value, ComponentLayout.MinOpacity * 100, ComponentLayout.MaxOpacity * 100)) / 100;
     }
 
-    /// <summary>缩放的规范文本（输入框绑它）。</summary>
     public string ScalePercentText
     {
         get => FormatPercent(ScalePercent);
         set => ApplyPercentText(value, nameof(ScalePercentText), v => ScalePercent = v);
     }
 
-    /// <summary>水平偏移的规范文本（输入框绑它）。</summary>
     public string OffsetXPercentText
     {
         get => FormatPercent(OffsetXPercent);
         set => ApplyPercentText(value, nameof(OffsetXPercentText), v => OffsetXPercent = v);
     }
 
-    /// <summary>垂直偏移的规范文本（输入框绑它）。</summary>
     public string OffsetYPercentText
     {
         get => FormatPercent(OffsetYPercent);
         set => ApplyPercentText(value, nameof(OffsetYPercentText), v => OffsetYPercent = v);
     }
 
-    /// <summary>不透明度的规范文本（输入框绑它）。</summary>
     public string OpacityPercentText
     {
         get => FormatPercent(OpacityPercent);
         set => ApplyPercentText(value, nameof(OpacityPercentText), v => OpacityPercent = v);
     }
 
-    /// <summary>挂上对 Layout 的监听（重复调用无副作用）。</summary>
     public void AttachLayout()
     {
         Layout.PropertyChanged -= OnLayoutPropertyChanged;
         Layout.PropertyChanged += OnLayoutPropertyChanged;
     }
 
-    /// <summary>摘掉对 Layout 的监听（页面重建组件行/暂时离开时调用，防止旧行被设置对象长期引用）。</summary>
     public void DetachLayout() => Layout.PropertyChanged -= OnLayoutPropertyChanged;
 
-    /// <summary>
-    /// 解析失败就只通知一次（让输入框退回原文本）；成功则写入并再通知一次，把文本规范成「120%」这种形式。
-    /// </summary>
     private void ApplyPercentText(string? text, string propertyName, Action<double> apply)
     {
         if (!TryParsePercent(text, out var value))
@@ -555,7 +482,6 @@ public sealed class ComponentSettingItem : INotifyPropertyChanged
         OnPropertyChanged(propertyName);
     }
 
-    /// <summary>允许「120」「120%」「120 ％」，一律按不变文化解析（避免小数点随系统语言变成逗号）。</summary>
     private static bool TryParsePercent(string? text, out double value)
     {
         value = 0;
@@ -568,13 +494,12 @@ public sealed class ComponentSettingItem : INotifyPropertyChanged
         return double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
     }
 
-    /// <summary>滑块是连续的，但语义是 1% 一档：写回设置前先取整，显示文本才与实际值一致。</summary>
     private static double SnapPercent(double value) => Math.Round(value, MidpointRounding.AwayFromZero);
 
     private static string FormatPercent(double value)
     {
         var rounded = Math.Round(value, MidpointRounding.AwayFromZero);
-        if (Math.Abs(rounded) < 0.5) rounded = 0; // 避免出现「-0%」
+        if (Math.Abs(rounded) < 0.5) rounded = 0;
         return rounded.ToString("0", CultureInfo.InvariantCulture) + "%";
     }
 

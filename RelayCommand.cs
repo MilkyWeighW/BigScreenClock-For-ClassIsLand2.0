@@ -3,10 +3,6 @@ using System.Windows.Input;
 
 namespace LargeScreenClockRevived;
 
-/// <summary>
-/// 极简命令封装：把无参 Action 包装成 ICommand（设置页按钮、托盘菜单项等 UI 命令共用）。
-/// 挂在根命名空间，子命名空间（.Settings / .Services / .ViewModels）按 C# 命名空间外层查找规则直接可见。
-/// </summary>
 internal class RelayCommand : ICommand
 {
     private readonly Action _action;

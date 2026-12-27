@@ -1,10 +1,4 @@
-// ===== SettingsPage 拆分之一：背景（壁纸 / 纯色 / 自定义图片 / 当前画面） =====
-// 职责：背景类型档位（提取当前壁纸 / 纯色 / 自定义图片 / 当前画面）与各档的行可见性、
-//       壁纸的景深放大与模糊半径、自定义图片的选择/清除/提示文案与填充方式、背景明暗遮罩。
-//       「当前画面」的景深放大/压暗/模糊半径控件在 BackgroundExtrasPanel 里，本文件只负责提出显隐标记。
-//       成员与逻辑从原 SettingsPage.axaml.cs 原样搬移。
-// 注意：纯色背景的 ColorPicker 颜色成员（BackgroundColorValue / BackgroundColorBrush / BackgroundColorHex）
-//       在 SettingsPage.Appearance.cs 里，与其它颜色行共用同一套 hex 存取。
+
 
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
@@ -17,32 +11,14 @@ namespace LargeScreenClockRevived.Settings;
 public partial class SettingsPage
 {
 
-    // ===== 背景类型 =====
-
-    /// <summary>背景类型：0 提取当前壁纸 / 1 纯色背景 / 2 自定义图片 / 3 当前画面。</summary>
-
-    // ===== 1.4.3.0：四层背景里的三层（设置页直接绑这三份模型，它们自己会发 PropertyChanged）=====
-
-    /// <summary>I base 层：最下面那层（来源仍由背景组决定，这里只调亮度/大小/颜色附加）。</summary>
     public BackdropLayerSettings BaseLayer => _settings.BaseLayer;
 
-    /// <summary>II filter 层：滤镜处理层 + 纹理叠加。</summary>
     public BackdropLayerSettings FilterLayer => _settings.FilterLayer;
 
-    /// <summary>
-    /// III anime 层：完全由程序控制（开屏截图 / 运行中换背景的旧画面）。
-    /// 方案要求只有 I / II / IV 能被用户修改，所以设置页不再暴露这一层。
-    /// </summary>
     public BackdropLayerSettings AnimeLayer => _settings.AnimeLayer;
-
-
-    // ===== 1.4.3.0：三层背景的统一编辑 =====
-    // 设置页只有一个「图层」下拉 + 一组普通设置项，选哪层就改哪层；
-    // 不再把 I / II / III 摊成三个折叠组（那正是上一版看起来乱的原因）。
 
     private int _selectedLayerIndex;
 
-    /// <summary>当前编辑的图层：0 = 基础层（I），1 = 滤镜层（II）。III 由程序控制，不给用户编辑。</summary>
     public int SelectedLayerIndex
     {
         get => _selectedLayerIndex;
@@ -51,7 +27,7 @@ public partial class SettingsPage
             var clamped = Math.Clamp(value, 0, 1);
             if (_selectedLayerIndex == clamped) return;
             _selectedLayerIndex = clamped;
-            // 换一层等于整组控件换数据源：通知 SelectedLayer，所有 SelectedLayer.* 绑定重新求值
+
             OnPropertyChanged(nameof(SelectedLayerIndex));
             OnPropertyChanged(nameof(SelectedLayer));
             OnPropertyChanged(nameof(IsBaseLayerSelected));
@@ -59,28 +35,23 @@ public partial class SettingsPage
         }
     }
 
-    /// <summary>当前选中的那一层（通用控件都绑它）。</summary>
     public BackdropLayerSettings SelectedLayer => _selectedLayerIndex switch
     {
         1 => _settings.FilterLayer,
         _ => _settings.BaseLayer,
     };
 
-    /// <summary>景深比例只对基础层有意义（它喂给开屏放大，不做常规缩放）。</summary>
     public bool IsBaseLayerSelected => _selectedLayerIndex == 0;
 
-    /// <summary>滤镜层专属项（启用 / 来源 / 图片 / 纹理）只在选中它时出现。</summary>
     public bool IsFilterLayerSelected => _selectedLayerIndex == 1;
 
-    /// <summary>滤镜图片的显示名（没选就写「未选择」）。</summary>
     public string FilterImageSummary => string.IsNullOrWhiteSpace(_settings.FilterLayer.ImageFile)
-        ? "未选择"
-        : _settings.FilterLayer.ImageFile;
+            ? "未选择"
+            : _settings.FilterLayer.ImageFile;
 
-    /// <summary>纹理的显示名。</summary>
     public string FilterTextureSummary => string.IsNullOrWhiteSpace(_settings.FilterLayer.TextureFile)
-        ? "未选择"
-        : _settings.FilterLayer.TextureFile;
+            ? "未选择"
+            : _settings.FilterLayer.TextureFile;
 
     private async void PickFilterImage_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => await PickFilterFileAsync(texture: false);
@@ -111,7 +82,6 @@ public partial class SettingsPage
             var source = files[0].TryGetLocalPath();
             if (string.IsNullOrWhiteSpace(source) || !File.Exists(source)) return;
 
-            // 复制/校验是慢 IO：后台做，回来后在本线程（UI）写设置。
             var prefix = texture ? "texture" : "filter";
             var name = await Task.Run(() => BackgroundImageStore.Import(source, prefix));
 
@@ -123,7 +93,7 @@ public partial class SettingsPage
         }
         catch (Exception ex)
         {
-            // 导入失败只改一下摘要文字，不弹窗打断设置流程
+
             OnPropertyChanged(nameof(FilterImageSummary));
             OnPropertyChanged(nameof(FilterTextureSummary));
             System.Diagnostics.Debug.WriteLine("滤镜图片导入失败: " + ex.Message);
@@ -152,13 +122,12 @@ public partial class SettingsPage
 
             _settings.BackgroundKind = clamped;
             OnPropertyChanged(nameof(BackgroundKindIndex));
-            // 1.4 起有五档，各露各的行：统一在一处通知，避免以后再加档位漏发
+
             NotifyBackgroundKindVisibility();
             SchedulePreviewSync();
         }
     }
 
-    /// <summary>切档后把「哪几行该露出来」统一通知一遍（可见性都是直接读设置的 getter）。</summary>
     private void NotifyBackgroundKindVisibility()
     {
         OnPropertyChanged(nameof(IsWallpaperBackground));
@@ -167,23 +136,14 @@ public partial class SettingsPage
         OnPropertyChanged(nameof(IsCurrentScreenBackground));
     }
 
-    /// <summary>当前背景是不是「提取当前桌面壁纸」——景深放大、模糊半径两行只在此时露出。</summary>
     public bool IsWallpaperBackground => _settings.BackgroundKind == (int)BackgroundKind.Wallpaper;
 
-    /// <summary>当前背景是不是纯色——背景颜色行只在此时露出。</summary>
     public bool IsSolidColorBackground => _settings.BackgroundKind == (int)BackgroundKind.SolidColor;
 
-    /// <summary>当前背景是不是用户导入的那张图——背景图片、填充方式两行只在此时露出。</summary>
     public bool IsCustomImageBackground => _settings.BackgroundKind == (int)BackgroundKind.CustomImage;
 
-    /// <summary>
-    /// 当前画面：把获取那一刻的屏幕截屏做成固定模糊底图，是本地绘制的位图，不需要窗口透明。
-    /// </summary>
     public bool IsCurrentScreenBackground => _settings.BackgroundKind == (int)BackgroundKind.CurrentScreen;
 
-    // ===== 壁纸：景深放大 + 模糊半径 =====
-
-    /// <summary>景深放大：壁纸放大多少倍来铺满（1.0 ~ 1.6），越大边缘裁得越多、越不容易露出黑边。</summary>
     public double WallpaperZoom
     {
         get => _settings.WallpaperZoom;
@@ -199,7 +159,6 @@ public partial class SettingsPage
 
     public string WallpaperZoomText => $"{_settings.WallpaperZoom:0.##}×";
 
-    /// <summary>壁纸模糊半径（0 ~ 64，0 = 不模糊）。半径按屏幕宽度换算，大屏小屏观感一致。</summary>
     public double WallpaperBlurRadius
     {
         get => _settings.WallpaperBlurRadius;
@@ -215,7 +174,6 @@ public partial class SettingsPage
 
     public string WallpaperBlurRadiusText => $"{_settings.WallpaperBlurRadius:0}";
 
-    /// <summary>开屏/退场动画速率（0.5 ~ 2.0 倍，越大越快，1.0 = 默认时长）。</summary>
     public double AnimationSpeed
     {
         get => _settings.AnimationSpeed;
@@ -230,17 +188,13 @@ public partial class SettingsPage
 
     public string AnimationSpeedText => $"{_settings.AnimationSpeed:0.00}×";
 
-    // ===== 自定义图片 =====
-
-    /// <summary>当前背景图的文件名；没选就是空。</summary>
     public string BackgroundImageSummary
-        => BackgroundImageStore.ResolvePath(_settings.BackgroundImageFile) is null
-            ? "未选择（退回纯色底）"
-            : _settings.BackgroundImageFile;
+            => BackgroundImageStore.ResolvePath(_settings.BackgroundImageFile) is null
+                ? "未选择"
+                : _settings.BackgroundImageFile;
 
-    public string BackgroundImageHint { get; private set; } = "选中的图片会复制一份到插件配置目录，原图之后挪走也不影响";
+    public string BackgroundImageHint { get; private set; } = "图片会复制到配置目录";
 
-    /// <summary>填充方式：0 铺满裁切 / 1 完整显示 / 2 拉伸。</summary>
     public int BackgroundImageStretchIndex
     {
         get => _settings.BackgroundImageStretch;
@@ -276,11 +230,9 @@ public partial class SettingsPage
             var source = files[0].TryGetLocalPath();
             if (string.IsNullOrWhiteSpace(source) || !File.Exists(source)) return;
 
-            // 复制/校验/清理旧图是慢 IO（一张图可能几十 MB）：丢给线程池。
-            // 属性写入必须回 UI 线程（绑定通知在非 UI 线程触发会踩到布局）。
             var imported = await Task.Run(() => BackgroundImageStore.Import(source, "background"));
             _settings.BackgroundImageFile = imported;
-            BackgroundImageHint = $"已导入背景图：{Path.GetFileName(source)}";
+            BackgroundImageHint = Path.GetFileName(source);
             NotifyBackgroundChanged();
         }
         catch (Exception ex)
@@ -293,7 +245,7 @@ public partial class SettingsPage
     private void ClearBackgroundImage_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         BackgroundImageStore.Clear(_settings);
-        BackgroundImageHint = "已清除，退回纯色底";
+        BackgroundImageHint = "已清除";
         NotifyBackgroundChanged();
     }
 
@@ -301,12 +253,9 @@ public partial class SettingsPage
     {
         OnPropertyChanged(nameof(BackgroundImageSummary));
         OnPropertyChanged(nameof(BackgroundImageHint));
-        RefreshThemeFromBackground();   // 「自动」主题档要按新图重判一次
+        RefreshThemeFromBackground();
     }
 
-    // ===== 背景明暗 =====
-
-    /// <summary>背景明暗：负数把整张背景压暗、正数提亮（0 = 不调），保证背景再花字也读得清。</summary>
     public double BackgroundDim
     {
         get => _settings.BackgroundDim;

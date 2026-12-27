@@ -3,14 +3,9 @@ using LargeScreenClockRevived.Models;
 
 namespace LargeScreenClockRevived.Helpers;
 
-/// <summary>
-/// 一套调色板对应的画刷实例。整批一次性构造、切换主题时整批替换，
-/// 界面绑到 <c>Chrome.Xxx</c> 上：换主题只需通知一次 Chrome 属性，不必逐个通知十几个颜色。
-/// 画刷实例缓存复用——每次刷新都新建画刷会让控件反复失效重绘、观感发顿。
-/// </summary>
 public sealed class ClockBrushes
 {
-    /// <summary>这套画刷是浅底（明亮主题）还是深底。语义色（五档/预警/计数）据此选深浅版本。</summary>
+
     public bool IsLight { get; }
 
     public IBrush TextPrimary { get; }

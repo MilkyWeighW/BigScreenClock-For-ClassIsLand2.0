@@ -1,16 +1,4 @@
-// =============================================================================
-// FullScreenClockViewModel（partial）— 课表加载、课程定位与打铃时间
-// 职责：取得当天课表（优先 CI 档案/课程服务，拿不到再读 Profiles/*.json）、
-// 当前/下一节课程信息与进度、打铃时间换算，以及 CI 上课状态事件的处理（含噪音计数器的换课重置）。
-// 本类按职责拆成 6 个 partial 文件（同一 namespace，均声明 partial class + INotifyPropertyChanged）：
-//   FullScreenClockViewModel.cs                   核心：字段、构造、基础属性、设置变更、主题与外观
-//   FullScreenClockViewModel.Lifecycle.cs         窗口生命周期、定时器与每秒刷新循环
-//   FullScreenClockViewModel.Course.cs            课表加载、课程定位与打铃时间
-//   FullScreenClockViewModel.Noise.cs             噪音统计、音量条、计数片段与「正在记录」
-//   FullScreenClockViewModel.Reminders.cs         提醒面板、天气/预警数据、地震提醒
-//   FullScreenClockViewModel.ReminderLayout.cs    提醒首行合并布局与颜文字副标题
-// 成员只是原样搬移（未改逻辑/可见性/命名），每个字段/成员只在一处声明。
-// =============================================================================
+
 
 using System;
 using System.Collections.Generic;
@@ -59,7 +47,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
     private double _courseProgress;
 
-    /// <summary>当前时段进行进度（0~100）。上课=本课进度，课间=当前休息进度。</summary>
     public double CourseProgress
     {
         get => _courseProgress;
@@ -68,53 +55,38 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
     private bool _showCourseProgress;
 
-    /// <summary>是否显示进度条（当前存在时段槽时显示，放学/无课隐藏）。</summary>
     public bool ShowCourseProgress
     {
         get => _showCourseProgress;
         set => SetProperty(ref _showCourseProgress, value);
     }
 
-    /// <summary>底部居中的课程信息字号（设置项，改完进大屏时钟时生效）。</summary>
     public int CourseInfoFontSize
     {
         get => _courseInfoFontSize;
         set { _courseInfoFontSize = value; OnPropertyChanged(); }
     }
 
-    /// <summary>
-    /// 同步加载当天课表。只给「马上要显示」的时刻用（打开大屏 / 从最小化恢复）：
-    /// 这两个场景本来就在做窗口动画，顺手同步读一次磁盘不会有可感知的影响，
-    /// 而异步加载会让第一帧的课程信息空着。
-    /// 日期在这里一次记下：进入即置，失败也置（课表读失败时免得每秒重试风暴）。
-    /// </summary>
     private void LoadTodaySchedule()
     {
         _scheduleDate = DateTime.Today;
         _todaySlots.Clear();
-        // 先问 CI 的课程/档案服务：它已经处理好档案群、预定课表、临时层这些规则；
-        // 拿不到（服务没注册 / 课表还没加载）再回退到直接读磁盘 JSON。
+
         if ((TryReadScheduleFromServices() ?? ReadScheduleFromDisk()) is not { } data) return;
         _todaySlots.AddRange(data.Slots);
         _timeOffsetSeconds = data.OffsetSeconds;
     }
 
-    /// <summary>
-    /// 跨午夜异步重载课表。解析要读 CI 的 Settings.json 与 Profiles 里的 JSON，
-    /// 属于磁盘 IO——每秒刷新循环里直接在 UI 线程上做会让换天那一秒卡一下（1.4 把重读挪去线程池）。
-    /// 旧课表先留着，新数据到了再整体替换，避免换天瞬间课程信息闪空。
-    /// </summary>
     private async void ReloadTodayScheduleAsync()
     {
         if (_loadingSchedule) return;
         _loadingSchedule = true;
-        // 先记账：读失败也不每秒重试（与同步版同样的策略）
+
         _scheduleDate = DateTime.Today;
         try
         {
             var data = await Task.Run(ReadScheduleFromDisk);
-            // JSON 读不到（档案被锁 / 结构不认识）时补问一次 CI 服务：
-            // await 之后已经回到 UI 线程，这里再碰 CI 的档案对象是安全的。
+
             data ??= TryReadScheduleFromServices();
             if (data is not { } loaded) return;
             _todaySlots.Clear();
@@ -131,12 +103,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>
-    /// 走 CI 的 DI 服务取当天课表：
-    /// 课表用 <see cref="ILessonsService"/>（GetClassPlanByDate 会把档案群 / 预定 / 多周轮换算好），
-    /// 时间表和科目用 <see cref="IProfileService"/> 当前档案里已解析好的模型。
-    /// 这条路径不碰磁盘 JSON，也不会因为档案 JSON 的字段写法变化而失效；拿不到才回退 <see cref="ReadScheduleFromDisk"/>。
-    /// </summary>
     private (List<TimeSlot> Slots, int OffsetSeconds)? TryReadScheduleFromServices()
     {
         try
@@ -147,12 +113,12 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             ClassPlan? plan = null;
             try
             {
-                // 让 CI 按日期算当天的课表（含课表群 / 预定 / 多周轮换）
+
                 plan = lessons.GetClassPlanByDate(NowVirtual.Date, out _);
             }
             catch
             {
-                // CI 版本差异 / 档案还没加载：退回它当前加载的那张课表
+
             }
             plan ??= lessons.CurrentClassPlan;
             if (plan is null) return null;
@@ -171,7 +137,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                 string? subjectId = null;
                 if (item.TimeType == 0)
                 {
-                    // CI 按「第几个上课时间点」对齐 Classes；ClassInfo 没填科目时退回时间点自带的默认科目。
+
                     var subjectGuid = classIndex < classes.Count ? classes[classIndex].SubjectId : Guid.Empty;
                     if (subjectGuid == Guid.Empty) subjectGuid = item.DefaultClassId;
                     if (subjectGuid != Guid.Empty)
@@ -193,27 +159,16 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             }
 
             if (slots.Count == 0) return null;
-            // 打铃偏移 CI 没有公开接口，只能读 Settings.json；读不到就沿用当前值。
+
             return (slots, ReadCiTimeOffsetSeconds() ?? _timeOffsetSeconds);
         }
         catch
         {
-            // 服务形状不符 / 档案正在被 CI 修改：静默回退 JSON，不在这里刷日志
+
             return null;
         }
     }
 
-    /// <summary>
-    /// 直接解析 CI 档案（兜底路径）：数据根 → Settings.json（SelectedProfile / TimeOffsetSeconds）
-    /// → Profiles/&lt;profile&gt; 的 TimeLayouts / ClassPlans / Subjects。
-    /// 返回 null 表示读不到（文件缺失/结构不认识），调用方保持原课表不动。
-    /// 纯函数式：只读磁盘、不碰实例状态，因此可以整体丢给线程池。
-    ///
-    /// 这里刻意写成「一个字段对不上也尽量往下走」：CI 不同版本 / 导入导出过的档案在大小写、
-    /// TimeLayouts 是字典还是数组、ClassPlan 用 TimeLayoutId 还是内嵌 TimeLayout、
-    /// 时间用 StartTime 的 TimeSpan 字符串还是 StartSecond 的秒数上都有差异；
-    /// 旧实现任何一处 TryGetProperty 落空就整份丢弃，用户看到的是「课程和进度条全没了」。
-    /// </summary>
     private static (List<TimeSlot> Slots, int OffsetSeconds)? ReadScheduleFromDisk()
     {
         try
@@ -225,7 +180,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                 return null;
             }
 
-            // ---- Settings.json：档案文件名 + 时间偏移 ----
             string? selectedProfile = null;
             var offsetSeconds = 0;
             if (FindCiSettingsFile(root) is { } settingsPath)
@@ -236,19 +190,17 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                     var settingsRoot = settingsDoc.RootElement;
                     if (TryGetProperty(settingsRoot, "SelectedProfile", out var profileElement))
                         selectedProfile = profileElement.ValueKind == JsonValueKind.String ? profileElement.GetString() : profileElement.ToString();
-                    // CI 2.1 的 TimeOffsetSeconds 是 double（旧版是 int）：统一按 double 读再取整，
-                    // 否则带小数的偏移会抛 InvalidOperationException，把整份课表一起丢掉。
+
                     if (TryGetProperty(settingsRoot, "TimeOffsetSeconds", out var offsetElement) && TryReadDouble(offsetElement, out var offsetValue))
                         offsetSeconds = (int)Math.Round(offsetValue);
                 }
                 catch (Exception ex)
                 {
-                    // 设置读不出来不致命：档案还能按 Profiles 目录里唯一/最新的兜底
+
                     LogScheduleIssueOnce("读取 CI Settings.json", ex);
                 }
             }
 
-            // ---- 档案文件：SelectedProfile 缺失/过期时按目录兜底 ----
             var profilePath = FindProfileFile(root, selectedProfile);
             if (profilePath is null)
             {
@@ -268,7 +220,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                 LogScheduleIssueOnce("档案里没有 ClassPlans");
                 return null;
             }
-            // 科目表缺失只影响课名显示，不整体失败
+
             TryGetProperty(profileRoot, "Subjects", out var subjects);
 
             if (!TryFindTodayPlan(classPlans, (int)DateTime.Now.DayOfWeek, out var plan))
@@ -277,7 +229,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                 return null;
             }
 
-            // ---- 时间表：ClassPlan.TimeLayoutId 引用外层字典，或直接内嵌 TimeLayout 对象 ----
             JsonElement layout;
             if (!TryGetProperty(plan, "TimeLayout", out var inlineLayout) || inlineLayout.ValueKind != JsonValueKind.Object)
             {
@@ -306,7 +257,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                 return null;
             }
 
-            // ---- 逐段生成时段槽：TimeType 0=上课，其余=课间/分割线/行动 ----
             TryGetProperty(plan, "Classes", out var classesElement);
             var hasClasses = classesElement.ValueKind == JsonValueKind.Array;
             var classIndex = 0;
@@ -323,7 +273,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                 if (TryGetProperty(item, "TimeType", out var timeTypeElement) && TryReadInt(timeTypeElement, out var parsedTimeType))
                     timeType = parsedTimeType;
 
-                // 老档案只有 StartSecond/EndSecond（秒数），新档案是 StartTime/EndTime 的 TimeSpan 字符串
                 if (!TryReadSlotTime(item, isStart: true, out var start) || !TryReadSlotTime(item, isStart: false, out var end))
                 {
                     LogScheduleIssueOnce("时间点缺少可解析的起止时间（StartTime/StartSecond）");
@@ -348,7 +297,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                         classIndex++;
                     }
 
-                    // 老档案常把科目放在时间点的 DefaultClassId 上
                     if (string.IsNullOrEmpty(subjectId) && TryGetProperty(item, "DefaultClassId", out var defaultClassElement) && defaultClassElement.ValueKind == JsonValueKind.String)
                         subjectId = defaultClassElement.GetString();
                     if (string.IsNullOrWhiteSpace(subjectId)) subjectId = null;
@@ -380,18 +328,12 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         }
     }
 
-    // ===== 课表解析的兼容工具（只服务上面的兜底路径） =====
-
     private static readonly string[] StartTimeNames = { "StartTime", "StartSecond", "Start" };
     private static readonly string[] EndTimeNames = { "EndTime", "EndSecond", "End" };
 
     private static readonly object ScheduleLogGate = new();
     private static bool _scheduleIssueLogged;
 
-    /// <summary>
-    /// 课表解析失败的一次性 Debug 日志。这条路径会被打开/恢复/跨天重载反复调用，
-    /// 真出问题时逐次打日志会刷屏（也可能反过来拖慢 UI），同一进程只记第一条原因。
-    /// </summary>
     private static void LogScheduleIssueOnce(string step, Exception? exception = null)
     {
         lock (ScheduleLogGate)
@@ -405,13 +347,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             : $"[ViewModel] 课表解析失败（{step}）：{exception}");
     }
 
-    /// <summary>
-    /// 找 CI 数据根目录（Settings.json 与 Profiles/ 所在的那一级）。
-    /// CI 2.1 的插件配置目录是 &lt;数据根&gt;/Config/Plugins/&lt;id&gt;，往上三级正好是数据根；
-    /// 这里从上一级开始往上找「有 Profiles 目录 / 有 CI 形状的 Settings.json」的祖先，
-    /// 顺带兼容老版本 CI 与以后可能再挪位置的目录布局。
-    /// 注意不能从插件配置目录本身开始找：那里也有一个 Settings.json，是**本插件**自己的配置。
-    /// </summary>
     private static string? FindCiRoot()
     {
         try
@@ -427,7 +362,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                 if (File.Exists(settings) && LooksLikeCiSettings(settings)) return dir.FullName;
             }
 
-            // 兜底：按 CI 2.1 的固定层级（数据根/Config/Plugins/插件id）往上三级
             return Path.GetFullPath(Path.Combine(start, "..", "..", ".."));
         }
         catch
@@ -436,7 +370,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>这份 Settings.json 像不像 CI 的设置：靠 CI 才有的字段判断，避免误认插件自己的配置。</summary>
     private static bool LooksLikeCiSettings(string path)
     {
         try
@@ -451,7 +384,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>CI Settings.json：2.1 在数据根下，个别版本/以后可能挪进 Config/。</summary>
     private static string? FindCiSettingsFile(string root)
     {
         var direct = Path.Combine(root, "Settings.json");
@@ -460,10 +392,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         return File.Exists(underConfig) ? underConfig : null;
     }
 
-    /// <summary>
-    /// 选档案文件：优先 Settings.json 里的 SelectedProfile；缺失/过期时按 Profiles 目录兜底
-    /// （只有一个就用它，多个优先 Default.json，再退到最近修改的那个）。
-    /// </summary>
     private static string? FindProfileFile(string root, string? selectedProfile)
     {
         var profilesDir = Path.Combine(root, "Profiles");
@@ -484,11 +412,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         return defaultFile ?? files.OrderByDescending(File.GetLastWriteTimeUtc).First();
     }
 
-    /// <summary>
-    /// 找当天课表：优先按 TimeRule.WeekDay 匹配；星期对不上（多周轮换 / 手工改过档案）时
-    /// 用 CI 标了 IsActivated 的那张，再退到唯一启用的一张。
-    /// 临时层（IsOverlay）不是正常课表，跳过——它由 CI 的 GetClassPlanByDate 负责（DI 路径）。
-    /// </summary>
     private static bool TryFindTodayPlan(JsonElement classPlans, int weekDay, out JsonElement plan)
     {
         plan = default;
@@ -534,11 +457,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         return false;
     }
 
-    /// <summary>
-    /// 在 TimeLayouts 里找指定 Id 的时间表。
-    /// 兼容三种形状：字典（键为 Guid 字符串，大小写/格式可能有差异）、数组（元素带 Id/Guid/Key）、
-    /// 以及「整个档案只有一份时间表」的极简档案。
-    /// </summary>
     private static bool TryFindLayout(JsonElement layouts, string? layoutId, out JsonElement layout)
     {
         layout = default;
@@ -592,7 +510,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         return false;
     }
 
-    /// <summary>按科目 Id 查课名（字典键可能是任意大小写/格式的 Guid，也兼容数组形状）。</summary>
     private static string? LookupSubjectName(JsonElement subjects, string subjectId)
     {
         if (subjects.ValueKind == JsonValueKind.Object)
@@ -613,7 +530,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                 }
             }
 
-            // 科目表只有一份时也兜底（导入/生成的最小档案常见）
             var subjectProperties = subjects.EnumerateObject().ToList();
             if (subjectProperties.Count == 1
                 && TryGetProperty(subjectProperties[0].Value, "Name", out var onlyName)
@@ -637,7 +553,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         return null;
     }
 
-    /// <summary>把「字典或数组」统一成 (键, 值) 序列：两种形状都按同一套逻辑处理。</summary>
     private static IEnumerable<KeyValuePair<string?, JsonElement>> EnumerateDictionary(JsonElement element)
     {
         if (element.ValueKind == JsonValueKind.Object)
@@ -652,10 +567,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>
-    /// 大小写不敏感地取属性。CI 用 System.Text.Json 按 PascalCase 写档案，但导入导出的档案、
-    /// 手工改过的 JSON、以及以后可能的命名策略变化都可能换写法；解析不能一碰就整体失败。
-    /// </summary>
     private static bool TryGetProperty(JsonElement element, string name, out JsonElement value)
     {
         value = default;
@@ -749,11 +660,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>
-    /// 读一个时间点的开始/结束时间。字段名按「新写法 → 老写法 → 简写」依次尝试，
-    /// EndSecond/StartSecond 这类字段按「一天中的秒数」解释（纯数字字符串不能交给 TimeSpan.Parse，
-    /// 那会把它当成天数，"28800" 会变成 28800 天）。
-    /// </summary>
     private static bool TryReadSlotTime(JsonElement item, bool isStart, out TimeSpan time)
     {
         var names = isStart ? StartTimeNames : EndTimeNames;
@@ -763,7 +669,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             if (TryReadTimeValue(element, name.EndsWith("Second", StringComparison.OrdinalIgnoreCase), out time)) return true;
         }
 
-        // 分割线/行动类时间点只有开始时间：结束时间照抄开始时间
         if (!isStart && TryReadSlotTime(item, isStart: true, out time)) return true;
 
         time = default;
@@ -796,7 +701,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                 return false;
             case JsonValueKind.Number:
                 if (!element.TryGetDouble(out var number)) return false;
-                // TimeSpan 在 CI 里一定写成字符串，数字只可能是秒数
+
                 time = TimeSpan.FromSeconds(number);
                 return true;
             default:
@@ -804,7 +709,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>只读 CI Settings.json 里的时间偏移（打铃换算用），读不到返回 null。</summary>
     private static int? ReadCiTimeOffsetSeconds()
     {
         try
@@ -846,12 +750,12 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
         if (current != null && current.IsClass && !string.IsNullOrEmpty(current.SubjectName))
         {
-            // 上课中：显示当前课程（含实际打铃时间，如有偏移）
+
             CourseInfoText = $"当前课程为 {current.SubjectName}   {current.Start:hh\\:mm} — {current.End:hh\\:mm}{FormatBellTime(current)}";
         }
         else if (_isInBreak && nextClass != null)
         {
-            // 课间：显示下节课程
+
             CourseInfoText = $"下节课程为 {nextClass.SubjectName}   {nextClass.Start:hh\\:mm} — {nextClass.End:hh\\:mm}{FormatBellTime(nextClass)}";
         }
         else
@@ -859,8 +763,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             CourseInfoText = "";
         }
 
-        // 进度条：上课槽或课间槽都显示「当前时间状态」的进行进度。
-        // time 与课程定位是同一时刻（NowVirtual），current 是同一时段槽 → 时间显示与进度天然一致。
         if (current != null)
         {
             CourseProgress = ProgressCalculator.Calc(time, current.Start, current.End);
@@ -873,10 +775,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>
-    /// 把课表时间换算成实际打铃时间（北京真实时间）的说明文字。
-    /// 实际打铃时间 = 课表时间 - TimeOffsetSeconds。无偏移或用户关掉该子项时返回空串。
-    /// </summary>
     private string FormatBellTime(TimeSlot slot)
     {
         if (!_settings.ShowBellTime || _timeOffsetSeconds == 0) return "";
@@ -892,10 +790,10 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         try
         {
             var lessonsService = _serviceProvider.GetRequiredService<ILessonsService>();
-            // 幂等订阅：先退订再订阅，避免 Show/Hide 多次叠加（P0 修复）
+
             lessonsService.CurrentTimeStateChanged -= OnTimeStateChanged;
             lessonsService.CurrentTimeStateChanged += OnTimeStateChanged;
-            // 立即检查当前状态（用户可能在打开时钟时已经在上课）
+
             Dispatcher.UIThread.Post(() => OnTimeStateChanged(null, EventArgs.Empty));
         }
         catch { }
@@ -911,11 +809,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         catch { }
     }
 
-    /// <summary>
-    /// 从课表里查出当前课程的开始时间（用 CI 虚拟时间定位，与实际打铃对齐）。
-    /// 传了科目 Id 就按 Id 匹配（同名不同绑定的课才分得开），否则按名字匹配。
-    /// 如果课表没加载或找不到，返回 null，调用方降级使用虚拟时间。
-    /// </summary>
     private DateTime? LookupActualClassStart(string subjectName, string? subjectId = null)
     {
         if (_todaySlots.Count == 0) return null;
@@ -935,7 +828,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         return null;
     }
 
-    /// <summary>课表里当前正在上的那节课的科目 Id（没有则 null）。</summary>
     private string? LookupCurrentClassSubjectId()
     {
         if (_todaySlots.Count == 0) return null;
@@ -951,12 +843,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         return null;
     }
 
-    /// <summary>
-    /// 从课表里查出「当前正在上的那节课」的实际开始时间（用 CI 虚拟时间定位，与实际打铃对齐）。
-    /// 大屏可能在上课中途才打开，此时 CI 的时段事件不会重发，保护期起点不能从打开那一刻重新算；
-    /// 用这个把起点纠正回课表里真正的上课时刻。
-    /// 课表没加载 / 当前不在上课时段时返回 null，调用方再退回 CI 事件给过的开始时间。
-    /// </summary>
     private DateTime? LookupCurrentClassStart()
     {
         if (_todaySlots.Count == 0) return null;
@@ -972,11 +858,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         return null;
     }
 
-    /// <summary>
-    /// 直接从 ClassIsland 的课程服务取「当前这节课」的开始时间。
-    /// 不依赖插件自己解析的 Profile JSON：大屏在上课中途才打开、或者课表文件结构变化导致
-    /// 自解析失败时，这条路径仍然拿得到准确的开始时刻，保护期就不会从打开大屏那一刻重算。
-    /// </summary>
     private DateTime? LookupCiClassStart()
     {
         try
@@ -988,8 +869,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             var item = lessons.CurrentTimeLayoutItem;
             if (item is null || item.TimeType != 0 || item.StartTime <= TimeSpan.Zero) return null;
 
-            // 课表里的时间点用「虚拟时间轴」表示，偏移由 CI 统一处理；
-            // 这里要和 NowVirtual 对比，所以两侧都不动偏移，偏移量自然抵消。
             return DateTime.Today + item.StartTime;
         }
         catch
@@ -1013,9 +892,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                     _currentClassName = subjectName;
                     _counter.SetBreak(false);
                     _counter.StartNewClass();
-                    // 起点优先级：课表里按科目匹配 → 课表里当前的课 → CI 当前时间点。
-                    // 全都拿不到就留 default（保护期按「没有依据就不保护」处理），绝不退回 NowVirtual，
-                    // 否则等于从「打开大屏」那一刻开始算，正是用户反馈的 bug。
+
                     var subjectId = LookupCurrentClassSubjectId();
                     _classStartTime = LookupActualClassStart(subjectName, subjectId)
                                       ?? LookupCurrentClassStart()
@@ -1044,6 +921,6 @@ internal class TimeSlot
     public TimeSpan End { get; set; }
     public bool IsClass { get; set; }
     public string? SubjectName { get; set; }
-    /// <summary>科目 Id（CI 课表 Subjects 字典的键），用于区分同名不同绑定的课。</summary>
+
     public string? SubjectId { get; set; }
 }

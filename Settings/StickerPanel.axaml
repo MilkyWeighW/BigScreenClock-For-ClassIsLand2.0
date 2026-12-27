@@ -3,13 +3,9 @@
              xmlns:controls2="clr-namespace:FluentAvalonia.UI.Controls;assembly=FluentAvalonia"
              x:Class="LargeScreenClockRevived.Settings.StickerPanel">
 
-    <!-- 贴纸面板：管理 Plugin.Settings.ImageInstances（1.4.0.0 起自定义图片支持多个实例）。
-         每个实例在大屏上是一个独立的组件（id = image:实例id），位置/大小/不透明度在组件条里
-         选中「贴纸 N」后用上面那块「大小 / 位置 / 不透明度」调。
-         图片本身复制一份进插件配置目录（ComponentImageStore），原图挪走也不影响大屏。 -->
-    <controls2:SettingsExpander x:Name="PanelRoot"
+<controls2:SettingsExpander x:Name="PanelRoot"
                                 Header="贴纸（自定义图片）"
-                                Description="可以放多张图（班徽、logo……）。每张图在大屏上是一个独立组件，位置与大小在「组件」条里调。"
+                                Description="每张图都是独立组件"
                                 IsExpanded="False" Margin="0 12 0 0">
 
         <StackPanel Spacing="8">
@@ -23,7 +19,7 @@
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
             </StackPanel>
 
-            <TextBlock Text="还没有贴纸。点「＋ 添加贴纸」放一张图。"
+            <TextBlock Text="暂无贴纸。"
                        FontSize="12" TextWrapping="Wrap" IsVisible="{Binding IsEmpty}"
                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
 
@@ -63,9 +59,6 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <TextBlock Text="提示：贴纸太多又不想删，可以在组件页签里把对应「贴纸 N」关掉——关掉后大屏不显示也不占位。"
-                       FontSize="11" TextWrapping="Wrap"
-                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
         </StackPanel>
     </controls2:SettingsExpander>
 </UserControl>

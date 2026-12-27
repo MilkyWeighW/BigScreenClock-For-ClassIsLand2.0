@@ -11,22 +11,14 @@ using Microsoft.Extensions.Hosting;
 
 namespace LargeScreenClockRevived.Services;
 
-/// <summary>
-/// CI 托盘右键菜单加「进入大屏时钟」入口。
-///
-/// 扩展点说明：ITaskBarIconService.MoreOptionsMenuItems 只是普通内容列表，CI 很可能只在
-/// 启动构建菜单时读一次，插件之后（HostedService 阶段）往里面加不会反映到已建好的菜单上。
-/// 这里改为直接往真正会弹出的 NativeMenu 里加：托盘图标右键菜单 = MainTaskBarIcon.Menu。
-/// 并挂 NativeMenu.NeedsUpdate（Avalonia 官方在每次菜单弹出前触发的同步钩子）幂等补注册，
-/// 保证无论 CI 何时/以何种顺序重建菜单，打开右键菜单前我们的项都会在。
-/// </summary>
-public class TrayMenuService : IHostedService
+public class TrayMenuService : IHostedService, IDisposable
 {
     private readonly FullScreenClockViewModel _viewModel;
     private readonly IServiceProvider _serviceProvider;
     private readonly PluginSettings _settings;
     private NativeMenuItem? _menuItem;
-    private bool _hooked;
+    private NativeMenu? _menu;
+    private bool _disposed;
 
     public TrayMenuService(
         FullScreenClockViewModel viewModel,
@@ -40,13 +32,13 @@ public class TrayMenuService : IHostedService
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        // 不阻塞启动：等一小段让 CI 托盘就绪，再在 UI 线程注册（Avalonia 对象要贴 UI 线程）
+
         _ = Task.Run(async () =>
         {
             try
             {
                 await Task.Delay(2000, cancellationToken);
-                Dispatcher.UIThread.Post(() => EnsureRegistered());
+                if (!_disposed) Dispatcher.UIThread.Post(EnsureRegistered);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
@@ -57,28 +49,28 @@ public class TrayMenuService : IHostedService
         return Task.CompletedTask;
     }
 
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        if (Dispatcher.UIThread.CheckAccess()) DetachMenu();
+        else await Dispatcher.UIThread.InvokeAsync(DetachMenu);
+    }
 
-    /// <summary>
-    /// 幂等注册：把「进入大屏时钟」放进真正弹出的托盘菜单（缺哪个就补哪个）。
-    /// 每次菜单弹出前（NeedsUpdate）会再走一遍，防止被 CI 重建冲掉。
-    /// </summary>
     public void EnsureRegistered()
     {
         try
         {
             var tray = _serviceProvider.GetService<ITaskBarIconService>();
             if (tray is null) return;
-            var menu = tray.MainTaskBarIcon?.Menu;   // 托盘右键真正弹出的菜单
+            var menu = tray.MainTaskBarIcon?.Menu;
             if (menu is null) return;
 
-            if (!_hooked)
+            if (!ReferenceEquals(_menu, menu))
             {
-                menu.NeedsUpdate += (_, _) => EnsureRegistered();
-                _hooked = true;
+                DetachMenu();
+                _menu = menu;
+                menu.NeedsUpdate += OnMenuNeedsUpdate;
             }
 
-            // 开关关闭：把入口从菜单里撤掉（每次弹出前都会走一遍，设置改完下次打开菜单即生效）
             if (!_settings.ShowTrayMenuEntry)
             {
                 if (_menuItem is not null && menu.Items.Contains(_menuItem))
@@ -101,5 +93,34 @@ public class TrayMenuService : IHostedService
         {
             System.Diagnostics.Debug.WriteLine($"[TrayMenu] 添加托盘菜单项失败: {ex}");
         }
+    }
+
+    private void OnMenuNeedsUpdate(object? sender, EventArgs e)
+    {
+        if (!_disposed) EnsureRegistered();
+    }
+
+    private void DetachMenu()
+    {
+        if (_menu is not null)
+        {
+            _menu.NeedsUpdate -= OnMenuNeedsUpdate;
+            if (_menuItem is not null && _menu.Items.Contains(_menuItem))
+                _menu.Items.Remove(_menuItem);
+        }
+
+        _menu = null;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        if (Dispatcher.UIThread.CheckAccess()) DetachMenu();
+        else Dispatcher.UIThread.Post(() =>
+        {
+            DetachMenu();
+            _menuItem = null;
+        });
     }
 }

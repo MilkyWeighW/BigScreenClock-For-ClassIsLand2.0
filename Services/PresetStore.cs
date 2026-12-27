@@ -7,12 +7,10 @@ using LargeScreenClockRevived.Models;
 
 namespace LargeScreenClockRevived.Services;
 
-/// <summary>
-/// 预设的序列化（1.4.3.0）：与 <see cref="SettingsStore"/> 用同一套 JSON 规则
-/// （camelCase + 不写 null + 中文不转义），这样预设字符串直接可读、可手改。
-/// </summary>
 public static class PresetStore
 {
+    private const string FileFormat = "LargeScreenClockRevived.Preset";
+
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -21,19 +19,17 @@ public static class PresetStore
         Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
     };
 
-    /// <summary>
-    /// 把整份设置压成一个预设字符串。
-    ///
-    /// **必须排除预设列表本身**：<see cref="PluginSettings.Presets"/> 里每一项都存着一份完整设置的 JSON，
-    /// 若把列表也一起序列化，第 n 个预设就会包含前 n-1 个预设的全部内容（近似指数增长），
-    /// Settings.json 也会跟着膨胀到几十 MB 乃至 GB。快照只描述「设置」，不描述「预设清单」。
-    /// </summary>
+    private static readonly JsonSerializerOptions FileOptions = new(Options)
+    {
+        WriteIndented = true,
+    };
+
     public static string Capture(PluginSettings settings)
     {
         var node = JsonSerializer.SerializeToNode(settings, Options);
         if (node is JsonObject obj)
         {
-            // 键名随全局 camelCase 策略；两套都删一遍，容忍策略变化与手改过的旧数据。
+
             obj.Remove("presets");
             obj.Remove(nameof(PluginSettings.Presets));
         }
@@ -41,12 +37,6 @@ public static class PresetStore
         return node?.ToJsonString(Options) ?? "{}";
     }
 
-    /// <summary>
-    /// 清理历史遗留的「自包含预设」：旧版本的快照把 presets 列表也写了进去，
-    /// 第 n 个预设里嵌着前 n-1 个的完整 JSON（转义后体积极大）。这里就地剥掉内嵌的 presets，
-    /// 超过上限或无法解析的条目直接丢弃——它们已经无法作为可用快照还原。
-    /// 返回被清理/丢弃的条目数。
-    /// </summary>
     public static int TrimInflatedPresets(PluginSettings settings, long maxBytes = 2L * 1024 * 1024)
     {
         var touched = 0;
@@ -94,11 +84,128 @@ public static class PresetStore
         return touched;
     }
 
-    /// <summary>把预设字符串还原成一份独立的设置实例；坏数据返回 null（绝不让设置页崩）。</summary>
     public static PluginSettings? Restore(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
         try { return JsonSerializer.Deserialize<PluginSettings>(json, Options); }
         catch { return null; }
+    }
+
+    public static string Export(SettingsPreset preset)
+    {
+        JsonNode settings;
+        try { settings = JsonNode.Parse(preset.Json) ?? new JsonObject(); }
+        catch { settings = new JsonObject(); }
+
+        var root = new JsonObject
+        {
+            ["format"] = FileFormat,
+            ["version"] = 1,
+            ["name"] = string.IsNullOrWhiteSpace(preset.Name) ? "预设" : preset.Name.Trim(),
+            ["createdAt"] = string.IsNullOrWhiteSpace(preset.CreatedAt)
+                ? DateTime.Now.ToString("s")
+                : preset.CreatedAt,
+            ["settings"] = settings,
+        };
+        return root.ToJsonString(FileOptions);
+    }
+
+    public static IReadOnlyList<SettingsPreset> Import(string? json, string? fallbackName = null)
+    {
+        var result = new List<SettingsPreset>();
+        if (string.IsNullOrWhiteSpace(json)) return result;
+
+        JsonNode? root;
+        try { root = JsonNode.Parse(json.TrimStart('\uFEFF')); }
+        catch { return result; }
+        if (root is null) return result;
+
+        var fallback = CleanName(fallbackName) ?? "导入预设";
+        if (root is JsonArray array)
+        {
+            AddImported(array, fallback, result);
+            return result;
+        }
+
+        if (root is not JsonObject obj) return result;
+        var nested = Find(obj, "presets");
+        if (nested is JsonArray presets)
+        {
+            AddImported(presets, fallback, result);
+            return result;
+        }
+
+        var preset = ReadPreset(obj, fallback);
+        if (preset is not null) result.Add(preset);
+        return result;
+    }
+
+    private static void AddImported(JsonArray items, string fallback, List<SettingsPreset> result)
+    {
+        var index = 1;
+        foreach (var item in items)
+        {
+            var name = items.Count > 1 ? $"{fallback} {index++}" : fallback;
+            if (item is JsonObject obj && ReadPreset(obj, name) is { } preset)
+                result.Add(preset);
+        }
+    }
+
+    private static SettingsPreset? ReadPreset(JsonObject obj, string fallback)
+    {
+        var name = CleanName(AsString(Find(obj, "name"))) ?? fallback;
+        var created = AsString(Find(obj, "createdAt")) ?? DateTime.Now.ToString("s");
+
+        JsonNode? settingsNode = null;
+        if (Find(obj, "settings") is { } settings)
+            settingsNode = settings is JsonValue value && value.TryGetValue<string>(out var text)
+                ? ParseNode(text)
+                : settings.DeepClone();
+        else if (Find(obj, "json") is JsonValue jsonValue && jsonValue.TryGetValue<string>(out var presetJson))
+            settingsNode = ParseNode(presetJson);
+        else if (Find(obj, "preset") is JsonObject presetObject)
+            return ReadPreset(presetObject, name);
+        else
+            settingsNode = obj.DeepClone();
+
+        if (settingsNode is not JsonObject settingsObject) return null;
+        Remove(settingsObject, "presets");
+
+        var normalized = settingsObject.ToJsonString(Options);
+        if (Restore(normalized) is null) return null;
+
+        return new SettingsPreset { Name = name, Json = normalized, CreatedAt = created };
+    }
+
+    private static JsonNode? ParseNode(string text)
+    {
+        try { return JsonNode.Parse(text); }
+        catch { return null; }
+    }
+
+    private static JsonNode? Find(JsonObject obj, string name)
+    {
+        if (obj.TryGetPropertyValue(name, out var exact)) return exact;
+        foreach (var pair in obj)
+            if (string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase))
+                return pair.Value;
+        return null;
+    }
+
+    private static void Remove(JsonObject obj, string name)
+    {
+        foreach (var key in obj.Select(pair => pair.Key)
+                     .Where(key => string.Equals(key, name, StringComparison.OrdinalIgnoreCase)).ToList())
+            obj.Remove(key);
+    }
+
+    private static string? AsString(JsonNode? node)
+        => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    private static string? CleanName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        var clean = name.Trim();
+        return clean.Length > 60 ? clean[..60] : clean;
     }
 }

@@ -7,16 +7,6 @@ using Microsoft.Extensions.Hosting;
 
 namespace LargeScreenClockRevived.Services;
 
-/// <summary>
-/// 自动触发服务：监听课程事件，在目标课程（如晚自习）时自动显示全屏时钟窗口。
-///
-/// 触发逻辑：
-/// - OnClass 事件 + 当前课程匹配目标 → 显示时钟（幂等）
-/// - OnClass 事件 + 当前不匹配 + 时钟正在显示 → 隐藏时钟
-/// - AfterSchool → 隐藏时钟
-/// - Breaking 课间不做操作（连堂自然保持显示）
-/// - 窗口被手动关闭后，下一节目标课程 OnClass 会自动重新打开（天然幂等）
-/// </summary>
 public class AutoTriggerService : BackgroundService
 {
     private readonly PluginSettings _settings;
@@ -33,13 +23,12 @@ public class AutoTriggerService : BackgroundService
         _viewModel = viewModel;
         _serviceProvider = serviceProvider;
 
-        // 捕获 ServiceProvider 供 SettingsPage 使用
         Plugin.ServiceProvider = serviceProvider;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // 等待应用启动完成
+
         await Task.Delay(1000, stoppingToken);
 
         try
@@ -58,12 +47,10 @@ public class AutoTriggerService : BackgroundService
             return;
         }
 
-        // 监听关键事件
         _lessonsService.OnClass += OnClassOrStateChanged;
         _lessonsService.OnAfterSchool += OnAfterSchool;
         _lessonsService.CurrentTimeStateChanged += OnClassOrStateChanged;
 
-        // 初始检查
         DoCheck();
 
         try
@@ -72,7 +59,7 @@ public class AutoTriggerService : BackgroundService
         }
         catch (OperationCanceledException)
         {
-            // 正常取消
+
         }
         finally
         {
@@ -102,17 +89,16 @@ public class AutoTriggerService : BackgroundService
         if (currentState == TimeState.OnClass)
         {
             string? subjectName = currentSubject?.Name;
-            // 同名但绑定了不同科目的课，只靠名字区分不开：优先按科目 Id 匹配，
-            // 拿不到 Id（老版本/课表未加载）时 IsTargetCourse 内部会退回名字匹配。
+
             var subjectId = CiCourseIdentity.TryGetCurrentClassSubjectId(_lessonsService);
             if (_settings.IsTargetCourse(subjectName, subjectId))
             {
-                // 进入目标课程 → 显示时钟（Show 幂等，已显示时无操作）
+
                 _viewModel.Show();
             }
             else if (_viewModel.IsWindowVisible)
             {
-                // 进入非目标课程且时钟开着 → 关闭
+
                 _viewModel.Hide();
             }
         }

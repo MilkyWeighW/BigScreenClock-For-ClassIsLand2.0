@@ -4,7 +4,6 @@ using System.Text;
 
 namespace LargeScreenClockRevived.Helpers;
 
-/// <summary>有界诊断日志，采集方不等待磁盘。只记录插件的显示、耗时和内存数据。</summary>
 public static class BackgroundDiagnostics
 {
     private const int LogLimit = 512 * 1024;
@@ -21,7 +20,7 @@ public static class BackgroundDiagnostics
     public static void Write(string operation, string detail, Exception? error = null)
     {
         if (string.IsNullOrEmpty(DestinationFolder)) return;
-        // 异常正文可能带本地路径，诊断只记录异常类型。
+
         var line = $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff zzz} {operation} {detail}";
         if (error is not null) line += $" error={error.GetType().Name}";
         lock (QueueGate)
@@ -69,7 +68,7 @@ public static class BackgroundDiagnostics
                 File.Move(file, Path.Combine(folder, PreviousFile), overwrite: true);
             File.AppendAllText(file, batch);
         }
-        catch { /* 磁盘诊断失败不能影响显示。 */ }
+        catch { }
     }
 
     internal static byte[] CreateArchive(string summary)

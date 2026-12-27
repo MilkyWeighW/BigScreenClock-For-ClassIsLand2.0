@@ -2,38 +2,14 @@ using System.Buffers;
 
 namespace LargeScreenClockRevived.Helpers;
 
-/// <summary>
-/// Stack Blur —— 用三角形权重 + 滑动窗口逼近高斯模糊，每像素 O(1)，一遍就够（不用多遍叠加）。
-/// 移植自 Mario Klingemann 的 Stack Blur 的 C 版实现（<c>blur_ARGB_8888</c>），
-/// 来源 https://github.com/781015928/BlurLib 的 <c>Library/src/main/jni/stackblur.c</c>。
-///
-/// 本项目用它把用户选的壁纸烘成一张模糊底图：
-/// 不能挂 Avalonia 的 <c>BlurEffect</c>，因为那是合成器效果（ClassIsland 有可能是软件渲染后端），
-/// 而且每处都挂一张全屏大小的位图反而更重。CPU 路径与渲染后端无关，产出一张共享底图，
-/// 绘制时只是普通的贴图。
-///
-/// 像素格式为 32 位 BGRA（走小端时就是 <c>0xAARRGGBB</c>），与 Avalonia 的 <c>Bgra8888</c> 一致；
-/// alpha 通道原样保留。
-/// </summary>
 public static unsafe class StackBlur
 {
-    /// <summary>
-    /// 模糊半径的硬上限。
-    ///
-    /// 下面那张除法查找表是 <c>256 × (radius+1)²</c> 个 <c>short</c>，**随半径平方涨**：
-    /// 半径 88 时约 4 MB，半径 625 时 200 MB，半径 1667 时 1.4 GB —— 单个数组就能顶爆
-    /// CI 那条 1.40 GiB 的内存看门狗。而半径一放大几十倍，恰恰是「极长条图片」能干出来的事
-    /// （底图按它自己的像素烘，屏幕上一屏才多少个像素）。所以这里兜一道底。
-    /// </summary>
+
     public const int MaxRadius = 88;
 
-    /// <summary>
-    /// 就地模糊。<paramref name="pixels"/> 是行优先、连续排布的 BGRA 像素。
-    /// </summary>
-    /// <param name="radius">模糊半径（像素）。小于 1 直接返回；大于 <see cref="MaxRadius"/> 按上限算。</param>
     public static void Apply(uint[] pixels, int width, int height, int radius)
     {
-        if (radius > MaxRadius) radius = MaxRadius;   // 见 MaxRadius：防的是查找表按平方涨
+        if (radius > MaxRadius) radius = MaxRadius;
         if (radius < 1 || width < 2 || height < 2) return;
         if (pixels.Length < width * height) return;
 
@@ -42,9 +18,6 @@ public static unsafe class StackBlur
         var divsum = (div + 1) >> 1;
         divsum *= divsum;
 
-        // 缓冲区走 ArrayPool：4K 图一次模糊要 3×wh 的 short（约 50MB）加查表，
-        // 每次 new 都落在 LOH 上，连续换半径/开屏时 GC 压力很大。池化后复用同一批数组；
-        // 这些数组在算法里都是「先写满再读」，不需要清零。
         var dv = ArrayPool<short>.Shared.Rent(256 * divsum);
         var r = ArrayPool<short>.Shared.Rent(wh);
         var g = ArrayPool<short>.Shared.Rent(wh);
@@ -54,7 +27,7 @@ public static unsafe class StackBlur
 
         try
         {
-            // 查表代替除法：dv[加权和] = 加权和 / divsum
+
             for (var i = 0; i < 256 * divsum; i++)
                 dv[i] = (short)(i / divsum);
 
@@ -79,10 +52,9 @@ public static unsafe class StackBlur
         var hm = height - 1;
 
         var r1 = radius + 1;
-        var yi = 0;   // 当前像素在线性缓冲里的下标
-        var yw = 0;   // 当前行行首的下标
+        var yi = 0;
+        var yw = 0;
 
-        // ===== 横向 =====
         for (var y = 0; y < height; y++)
         {
             int rsum = 0, gsum = 0, bsum = 0;
@@ -91,12 +63,12 @@ public static unsafe class StackBlur
 
             for (var i = -radius; i <= radius; i++)
             {
-                // 越界按边缘像素钳制，否则画面边缘会渗出黑边
+
                 var p = pix[yi + Math.Min(wm, Math.Max(i, 0))];
                 var sir = (i + radius) * 3;
-                stack[sir] = (int)((p & 0xff0000) >> 16);   // R
-                stack[sir + 1] = (int)((p & 0x00ff00) >> 8); // G
-                stack[sir + 2] = (int)(p & 0x0000ff);        // B
+                stack[sir] = (int)((p & 0xff0000) >> 16);
+                stack[sir + 1] = (int)((p & 0x00ff00) >> 8);
+                stack[sir + 2] = (int)(p & 0x0000ff);
 
                 var rbs = r1 - Math.Abs(i);
                 rsum += stack[sir] * rbs;
@@ -169,7 +141,6 @@ public static unsafe class StackBlur
             yw += width;
         }
 
-        // ===== 纵向（读上面存下的 r/g/b，直接写回 pix）=====
         for (var x = 0; x < width; x++)
         {
             int rsum = 0, gsum = 0, bsum = 0;
@@ -213,7 +184,7 @@ public static unsafe class StackBlur
 
             for (var y = 0; y < height; y++)
             {
-                // 保留原 alpha（模糊只作用于颜色），其余位换成模糊结果
+
                 var red = (uint)dv[rsum];
                 var green = (uint)dv[gsum];
                 var blue = (uint)dv[bsum];

@@ -14,7 +14,7 @@
         FontFamily="Microsoft YaHei,SimHei,sans-serif">
 
     <Window.Styles>
-        <!-- 两个链接：下划线 + 手型，颜色由 code-behind 按背景明暗给 -->
+
         <Style Selector="TextBlock.link">
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -23,8 +23,7 @@
         </Style>
     </Window.Styles>
 
-    <!-- 窗口本身透明，圆角与底色都画在这个 Border 上（底色、描边由 code-behind 按背景图明暗给） -->
-    <Border x:Name="PanelBorder" CornerRadius="16" BorderThickness="1">
+<Border x:Name="PanelBorder" CornerRadius="16" BorderThickness="1">
         <StackPanel Margin="24,20" Spacing="10" VerticalAlignment="Center" HorizontalAlignment="Center">
             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
                 <controls1:FluentIcon x:Name="TitleIcon" Glyph="&#xF361;" FontSize="22" Foreground="#ffffff"
@@ -41,14 +40,13 @@
                            VerticalAlignment="Center"/>
             </StackPanel>
 
-            <!-- 两个链接同一行，中间一条竖线隔开 -->
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="12">
+<StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="12">
                 <TextBlock x:Name="RepoLinkText" Classes="link" Text="项目仓库"/>
                 <Rectangle x:Name="DividerLine" Width="1" Height="12" Fill="#40ffffff" VerticalAlignment="Center"/>
                 <TextBlock x:Name="VideoLinkText" Classes="link" Text="演示视频"/>
             </StackPanel>
 
-            <TextBlock x:Name="HintText" Text="点击名称打开链接，点击窗口外关闭" FontSize="11" Foreground="#66ffffff"
+            <TextBlock x:Name="HintText" Text="点击打开 · 点外部关闭" FontSize="11" Foreground="#66ffffff"
                        HorizontalAlignment="Center"/>
         </StackPanel>
     </Border>

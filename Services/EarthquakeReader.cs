@@ -7,40 +7,19 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace LargeScreenClockRevived.Services;
 
-/// <summary>
-/// 从「地震预警」插件（denglihong.EarthquakeWarning）的实时状态里读地震数据。
-///
-/// 该插件是个 CI 提醒提供方（NotificationProvider），实时状态都存在它的设置对象
-/// <c>EarthquakeNotificationSettings</c> 里（震中、震级、震源深度、发震时刻、本地经纬度、预警门槛），
-/// 插件的轮询线程每秒往里写。插件实例由 CI 的提醒主机服务持有，这里顺着
-/// INotificationHostService.NotificationProviders[].ProviderInstance 反射拿到它。
-///
-/// 全部走反射、不引用对方的程序集：对方没装 / 没启用 / 改了内部结构时，这里读不到就安静地不显示，
-/// 不影响大屏时钟其它功能。
-/// </summary>
-/// <summary>一次读取的结果，见 <see cref="EarthquakeReader.Read"/>。</summary>
-/// <param name="Alert">这场地震的提醒；够不上提醒门槛（本地烈度不超阈值、横波已到）时为 null。</param>
-/// <param name="EventKey">对方当前盯的那场地震的标识；读不到对方状态时为 null。</param>
 public readonly record struct EarthquakeReading(EarthquakeAlert? Alert, string? EventKey);
 
 public sealed class EarthquakeReader
 {
-    /// <summary>地震预警插件的提醒提供方 GUID（其 EarthquakeNotificationProvider 上的 NotificationProviderInfo）。</summary>
+
     private const string ProviderGuid = "B27C0AF3-C917-44DE-A61D-8010C3F3FB92";
 
-    /// <summary>按类型名兜底找（万一以后换了 GUID）。</summary>
     private const string ProviderTypeName = "EarthquakeNotificationProvider";
 
-    /// <summary>对方算距离/烈度/横波到达秒数的计算器（public static，与其设置类型同程序集）。</summary>
     private const string CalculatorTypeName = "EarthquakeWarning.Calculators.HuaniaEarthQuakeCalculator";
 
     private readonly IServiceProvider _serviceProvider;
 
-    // ===== 反射缓存 =====
-    // 大屏每秒 Read 一次（横波倒计时每秒都在变）。每次都 GetProperty / GetMethod /
-    // GetType().Assembly.GetType 会在 UI 线程上固定烧掉几十次反射调用；这里按
-    // 「类型 + 名称（+ 参数个数）」缓存成员，provider 设置对象本身也缓存一小段时间
-    // （对方换档 / 重载插件时最多延迟这么久才发现）。
     private const int ProviderCacheSeconds = 30;
 
     private static readonly string[] EventKeyProperties = { "E2Id", "EventId" };
@@ -56,10 +35,6 @@ public sealed class EarthquakeReader
 
     public EarthquakeReader(IServiceProvider serviceProvider) => _serviceProvider = serviceProvider;
 
-    /// <summary>
-    /// 「地震预警」插件装了没（能不能在 CI 的提醒主机里找到它的提醒提供方）。
-    /// 设置页拿它决定地震提醒那一项是否可用。
-    /// </summary>
     public bool IsAvailable()
     {
         try
@@ -72,11 +47,6 @@ public sealed class EarthquakeReader
         }
     }
 
-    /// <summary>
-    /// 读一次：<see cref="EarthquakeReading.Alert"/> 是这场地震的提醒（够不上提醒门槛时为 null），
-    /// <see cref="EarthquakeReading.EventKey"/> 是对方「现在盯的是哪一场」的标识。
-    /// 调用方拿后者分辨「换了一场地震」和「这一拍没读到」（见 ViewModel 的地震提醒）。
-    /// </summary>
     public EarthquakeReading Read(DateTime now)
     {
         try
@@ -99,7 +69,6 @@ public sealed class EarthquakeReader
             var myLon = GetDouble(settings, "Longitude") ?? 0;
             var threshold = GetDouble(settings, "Threshold") ?? 0;
 
-            // 本地坐标没配（默认 0）时算出来的距离/烈度没有意义，直接不显示
             if (Math.Abs(myLat) < 0.01 && Math.Abs(myLon) < 0.01) return new EarthquakeReading(null, eventKey);
             if (quakeLat is null || quakeLon is null) return new EarthquakeReading(null, eventKey);
 
@@ -107,15 +76,11 @@ public sealed class EarthquakeReader
             var distance = Calc(calculator, "GetDistance", myLat, myLon, quakeLat.Value, quakeLon.Value)
                            ?? HaversineKm(myLat, myLon, quakeLat.Value, quakeLon.Value);
 
-            // 深度缺失或为 0 时按 10 km 处理，与对方 DataMonitor 里的写法一致
             var depthKm = depth is > 0 ? depth.Value : 10.0;
 
-            // 对方有两个 GetIntensity 重载：4 个参数的（汪素云分区衰减，带深度与震中经度）才是
-            // 它自己判断「要不要弹」用的那个，2 个参数那个是中西部通用兜底。先按它自己的算法算，
-            // 拿不到再退 2 参数版，最后才用本地经验公式。
             var intensity = Calc(calculator, "GetIntensity", magnitude, distance, depthKm, quakeLon.Value)
-                            ?? Calc(calculator, "GetIntensity", magnitude, distance)
-                            ?? FallbackIntensity(magnitude, distance);
+                                        ?? Calc(calculator, "GetIntensity", magnitude, distance)
+                                        ?? FallbackIntensity(magnitude, distance);
 
             var countdown = Calc(calculator, "GetCountDownSeconds", depthKm, distance)
                             ?? FallbackCountdownSeconds(depthKm, distance);
@@ -126,15 +91,11 @@ public sealed class EarthquakeReader
         }
         catch
         {
-            // 对方改了结构/程序集还没加载完等，一律当「没有地震」处理，不要去打扰大屏
+
             return default;
         }
     }
 
-    /// <summary>
-    /// 这场地震的标识：优先用对方的事件编号（E2Id / EventId），没有就退回「震中 + 发震时刻」。
-    /// 同一场地震这几样都不会变，换了一场就会变——正是调用方要的。
-    /// </summary>
     private string? EventKeyOf(object info)
     {
         foreach (var name in EventKeyProperties)
@@ -148,7 +109,6 @@ public sealed class EarthquakeReader
         return $"{place}|{GetProp(info, "ShockTime")}";
     }
 
-    /// <summary>从 CI 提醒主机服务里找到地震预警插件的设置对象（结果缓存 30 秒）。</summary>
     private object? FindProviderSettings()
     {
         var now = DateTime.UtcNow;
@@ -164,7 +124,7 @@ public sealed class EarthquakeReader
         }
         catch
         {
-            // 对方正在重载 / 服务暂时不可用：沿用上一次找到的实例，别在大屏上表现为「地震消失」
+
             return _cachedSettings;
         }
     }
@@ -174,9 +134,8 @@ public sealed class EarthquakeReader
         var host = _serviceProvider.GetService<INotificationHostService>();
         if (host is null) return null;
 
-        // NotificationProviders 是 internal 的，只能反射读
         var providersProp = host.GetType().GetProperty("NotificationProviders",
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
         if (providersProp?.GetValue(host) is not IEnumerable providers) return null;
 
         foreach (var registerInfo in providers)
@@ -189,21 +148,12 @@ public sealed class EarthquakeReader
                            || provider.GetType().Name == ProviderTypeName;
             if (!isTarget) continue;
 
-            // 基类 NotificationProviderBase<TSettings> 上的 Settings；拿不到就退内部字段
             return GetProp(provider, "Settings") ?? GetProp(provider, "SettingsInternal", isPublic: false);
         }
 
         return null;
     }
 
-    /// <summary>
-    /// 调用对方计算器上的静态方法；找不到就返回 null（由调用方走兜底算法）。
-    ///
-    /// **按参数个数挑重载**：对方后来给 GetIntensity 加了一个 4 参数的重载，
-    /// 原来的 GetMethod(名字) 一碰上重载就抛 AmbiguousMatchException。那个异常被 Read 的外层
-    /// catch 吞成了「没有地震」，于是大屏上永远不弹——连它自己的「测试预警」也弹不出来
-    /// （2026-10-30 用户反馈：本地演练时大屏毫无反应）。
-    /// </summary>
     private double? Calc(Type? calculator, string methodName, params double[] args)
     {
         if (calculator is null) return null;
@@ -228,7 +178,6 @@ public sealed class EarthquakeReader
         }
     }
 
-    /// <summary>对方计算器所在的类型：按程序集缓存一次（每次 Read 都查 Assembly.GetType 也是白费）。</summary>
     private Type? GetCalculatorType(Type settingsType)
     {
         if (_calculatorResolved && _calculatorType?.Assembly == settingsType.Assembly)
@@ -239,11 +188,9 @@ public sealed class EarthquakeReader
         return _calculatorType;
     }
 
-    /// <summary>在类型上找「名字对、参数个数对、参数都是 double/double?、返回值是 double」的静态方法。</summary>
     internal static MethodInfo? FindOverload(Type? calculator, string methodName, int arity)
-        => StaticOverloadFinder.Find(calculator, methodName, arity, typeof(double), typeof(double));
+            => StaticOverloadFinder.Find(calculator, methodName, arity, typeof(double), typeof(double));
 
-    /// <summary>读属性值。默认只找公开属性；<paramref name="isPublic"/> 为 false 时也允许 internal。</summary>
     private object? GetProp(object? target, string name, bool isPublic = true)
     {
         if (target is null) return null;
@@ -267,9 +214,6 @@ public sealed class EarthquakeReader
         return value is null ? null : Convert.ToDouble(value);
     }
 
-    // ===== 兜底算法：万一对方计算器改名/取不到（正常情况下用不到）=====
-
-    /// <summary>两点间大圆距离（km），与对方 GetDistance 同公式。</summary>
     private static double HaversineKm(double lat1, double lon1, double lat2, double lon2)
     {
         const double earthRadius = 6378.137;
@@ -284,14 +228,12 @@ public sealed class EarthquakeReader
                * earthRadius;
     }
 
-    /// <summary>本地烈度经验公式（与对方 GetIntensity 同公式）。</summary>
     private static double FallbackIntensity(double magnitude, double distance)
     {
         var value = magnitude * 1.363 + 2.941 - Math.Log(distance + 7.0) * 1.494;
         return value < 0 ? 0 : value;
     }
 
-    /// <summary>横波到达秒数兜底：按横波速度 3.5 km/s 估，深度算进震源距离。</summary>
     private static double FallbackCountdownSeconds(double depth, double distance)
-        => Math.Sqrt(distance * distance + depth * depth) / 3.5;
+            => Math.Sqrt(distance * distance + depth * depth) / 3.5;
 }

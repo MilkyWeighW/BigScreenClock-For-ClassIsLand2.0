@@ -3,17 +3,9 @@ using System.Globalization;
 
 namespace LargeScreenClockRevived.Helpers;
 
-/// <summary>
-/// 农历文字（1.4.3.0）：把 <see cref="ChineseLunisolarCalendar"/> 给出的年/月/日翻成中文，
-/// 并支持「文言」模板渲染。
-///
-/// 只做展示用的一小层，不参与任何日期计算 —— 闰月、大小月都由框架的农历算法决定：
-/// <see cref="ChineseLunisolarCalendar.GetMonth(DateTime)"/> 在闰年闰月后会把月份整体后移一位，
-/// 所以这里先用 <see cref="ChineseLunisolarCalendar.GetLeapMonth(int)"/> 换算回「真实的第几个月」。
-/// </summary>
 public static class LunarDateText
 {
-    /// <summary>默认文言模板。改这里等于改新装用户的默认值，老配置照旧读自己存的那份。</summary>
+
     public const string DefaultTemplate = "{干支}年{月}{日}";
 
     private static readonly ChineseLunisolarCalendar Calendar = new();
@@ -35,14 +27,12 @@ public static class LunarDateText
     private static readonly string[] EarthlyBranches = { "子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥" };
     private static readonly string[] Animals = { "鼠", "牛", "虎", "兔", "龙", "蛇", "马", "羊", "猴", "鸡", "狗", "猪" };
 
-    /// <summary>农历分解结果：干支年（如「甲辰」）、生肖（如「龙」）、月名（含「闰」）、日名。</summary>
     public readonly record struct Parts(string StemBranch, string Animal, string Month, string Day, bool IsLeapMonth)
     {
-        /// <summary>不带「闰」的月份文字，用于「农历冬月廿三」这种短写。</summary>
+
         public string ShortMonth => Month.TrimStart('闰');
     }
 
-    /// <summary>取某个公历日期对应的农历文字；超出农历支持范围（1901–2100 之外）时返回 false。</summary>
     public static bool TryGet(DateTime date, out Parts parts)
     {
         parts = default;
@@ -57,12 +47,11 @@ public static class LunarDateText
             if (leapMonth > 0 && month >= leapMonth)
             {
                 if (month == leapMonth) isLeap = true;
-                month -= 1;             // 闰月之后整体后移了一位，换算回真实月份
+                month -= 1;
             }
 
             if (month < 1 || month > 12 || day < 1 || day > 30) return false;
 
-            // 干支按农历年算（以立春/春节为界的差别这里不追，展示用足够稳定）
             var stem = HeavenlyStems[((year - 4) % 10 + 10) % 10];
             var branch = EarthlyBranches[((year - 4) % 12 + 12) % 12];
 
@@ -76,19 +65,14 @@ public static class LunarDateText
         }
         catch
         {
-            // 日期超出农历范围（历法只覆盖 1901-02-19 ~ 2100-12-31）
+
             return false;
         }
     }
 
-    /// <summary>「农历冬月廿三」这种短写（不带干支），用于公历 + 农历并排显示。</summary>
     public static string? ShortText(DateTime date)
-        => TryGet(date, out var parts) ? "农历" + parts.ShortMonth + parts.Day : null;
+            => TryGet(date, out var parts) ? "农历" + parts.ShortMonth + parts.Day : null;
 
-    /// <summary>
-    /// 按模板渲染文言日期。模板里的占位符：{干支} {年} {月} {日} {生肖} {农历}。
-    /// 模板为空或渲染后什么都不剩时回退到 <see cref="DefaultTemplate"/>，保证永远有一行字。
-    /// </summary>
     public static string? ClassicalText(DateTime date, string? template)
     {
         if (!TryGet(date, out var parts)) return null;

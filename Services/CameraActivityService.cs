@@ -1,33 +1,17 @@
 using System.Diagnostics;
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 using LargeScreenClockRevived.Models;
-using Windows.Win32;
-using Windows.Win32.Foundation;
-using Windows.Win32.Media.MediaFoundation;
 
 namespace LargeScreenClockRevived.Services;
 
-/// <summary>
-/// 摄像头占用检测（Media Foundation 传感器活动接口，Windows 10 1703+）。
-///
-/// 原理：<c>IMFSensorActivityMonitor</c> 把「哪个进程正在用哪个摄像头」的变化实时回调过来
-/// （系统相机、微信/QQ 通话、浏览器网页调用摄像头都算），不用轮询。相机有关的进程与服务
-/// 都集中在 mfsensorgroup.dll，不需要额外驱动或管理员权限。
-///
-/// 用法：大屏时钟显示时 <see cref="StartMonitoring"/>，收起时 <see cref="StopMonitoring"/>；
-/// 期间随时读 <see cref="Occupancy"/> 取当前快照。系统不支持（老系统/接口失败）时
-/// <see cref="IsSupported"/> 为 false，功能静默关闭，不影响其它提醒。
-/// </summary>
 public sealed class CameraActivityService : IDisposable
 {
-    /// <summary>MF_VERSION：MFStartup 要求的最低版本号（0x0002 主版本 + 0x0070 次版本）。</summary>
+
     private const uint MfVersion = 0x00020070;
 
-    /// <summary>MFSTARTUP_LITE：只起 MF 平台的核心部分，够传感器接口用。</summary>
     private const uint MfStartupLite = 1;
 
-    /// <summary>空的占用快照（未监控/无占用时用）。</summary>
     private static readonly IReadOnlyList<CameraActivity> Empty = Array.Empty<CameraActivity>();
 
     private IMFSensorActivitiesReportCallback? _callback;
@@ -35,26 +19,18 @@ public sealed class CameraActivityService : IDisposable
     private bool _mfStarted;
     private bool _started;
 
-    /// <summary>当前占用快照。MF 回调在后台线程整体替换这个引用，读方（UI 线程）拿到的一直是完整快照。</summary>
     private volatile IReadOnlyList<CameraActivity> _occupancy = Empty;
+    private static readonly ConcurrentDictionary<uint, (string Name, DateTime At)> ProcessCache = new();
 
-    /// <summary>
-    /// 当前有进程在用的设备。名字与接口路径都带着：设备名不保证唯一（两个摄像头可能同名），
-    /// 认设备得靠路径，见 <see cref="MonitoredCamera.Matches"/>。
-    /// </summary>
     public IReadOnlyList<CameraActivity> Occupancy => _occupancy;
 
-    /// <summary>摄像头检测是否可用（MF 平台起得来、监视器建得出来）。</summary>
     public bool IsSupported { get; private set; }
 
-    /// <summary>不可用时的原因（设置页提示用），可用时为空。</summary>
     public string? LastError { get; private set; }
 
-    /// <summary>开始监控（大屏时钟显示时调用）。重复调用无副作用。</summary>
     public void StartMonitoring()
     {
-        // MF 传感器活动接口是 Windows 10 1703（10.0.15063）才有的，老系统直接静默关闭。
-        // 这个运行时判断同时让 CA1416 分析器确认下面调用的新 API 有平台守卫。
+
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 15063))
         {
             IsSupported = false;
@@ -70,8 +46,8 @@ public sealed class CameraActivityService : IDisposable
             if (_monitor == null)
             {
                 _callback = new ReportCallback(OnActivitiesReport);
-                var hr = PInvoke.MFCreateSensorActivityMonitor(_callback, out var monitor);
-                if (hr.Failed)
+                var hr = MfCreateSensorActivityMonitor(_callback, out var monitor);
+                if (hr < 0)
                 {
                     LastError = $"创建摄像头监视器失败（0x{(uint)hr:X8}）";
                     _callback = null;
@@ -95,7 +71,6 @@ public sealed class CameraActivityService : IDisposable
         }
     }
 
-    /// <summary>停止监控（收起大屏时钟时调用）。停止后占用快照会清空，避免留下上次的状态。</summary>
     public void StopMonitoring()
     {
         if (!_started) return;
@@ -103,16 +78,13 @@ public sealed class CameraActivityService : IDisposable
         {
             if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 15063)) _monitor?.Stop();
         }
-        catch { /* 监视器已失效，忽略 */ }
+        catch { }
 
         _started = false;
         _occupancy = Empty;
         System.Diagnostics.Debug.WriteLine("[摄像头] 停止监控");
     }
 
-    /// <summary>
-    /// 枚举本机摄像头（设置页的设备列表用）。枚举失败返回空表，调用方按「没找到设备」提示。
-    /// </summary>
     public List<CameraDevice> EnumerateDevices()
     {
         var devices = new List<CameraDevice>();
@@ -120,46 +92,51 @@ public sealed class CameraActivityService : IDisposable
         {
             EnsureMediaFoundation();
 
-            var hr = PInvoke.MFCreateAttributes(out var attributes, 1);
-            if (hr.Failed) return devices;
-
-            attributes.SetGUID(PInvoke.MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
-                               PInvoke.MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID);
-
-            // MFEnumDeviceSources 返回的是「接口指针数组」，CsWin32 生成的托管签名把数组当成了
-            // 单个 out 接口，这里用原始声明按真实 ABI 取（调用后数组与各接口都要自己释放）。
-            var enumerateHr = MFEnumDeviceSourcesRaw(attributes, out var array, out var count);
-            if (enumerateHr < 0) return devices;
+            var hr = MfCreateAttributes(out var attributes, 1);
+            if (hr < 0) return devices;
 
             try
             {
-                for (var i = 0; i < count; i++)
-                {
-                    var ptr = Marshal.ReadIntPtr(array, i * IntPtr.Size);
-                    if (ptr == IntPtr.Zero) continue;
+                var sourceTypeKey = MfSourceType;
+                var sourceType = MfSourceTypeVideoCapture;
+                attributes.SetGUID(ref sourceTypeKey, ref sourceType);
 
-                    var activate = (IMFActivate)Marshal.GetObjectForIUnknown(ptr);
-                    try
+                var enumerateHr = MfEnumDeviceSources(attributes, out var array, out var count);
+                if (enumerateHr < 0) return devices;
+
+                try
+                {
+                    for (var i = 0; i < count; i++)
                     {
-                        var name = AttrString(activate, PInvoke.MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME).Trim();
-                        var link = AttrString(activate, PInvoke.MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK).Trim();
-                        if (name.Length > 0) devices.Add(new CameraDevice(name, link));
+                        var ptr = Marshal.ReadIntPtr(array, i * IntPtr.Size);
+                        if (ptr == IntPtr.Zero) continue;
+
+                        var activate = (IMFAttributes)Marshal.GetObjectForIUnknown(ptr);
+                        try
+                        {
+                            var name = AttrString(activate, MfFriendlyName).Trim();
+                            var link = AttrString(activate, MfSymbolicLink).Trim();
+                            if (name.Length > 0) devices.Add(new CameraDevice(name, link));
+                        }
+                        finally
+                        {
+                            ReleaseCom(activate);
+                        }
                     }
-                    finally
+                }
+                finally
+                {
+                    for (var i = 0; i < count; i++)
                     {
-                        // 上面 GetObjectForIUnknown 拿到的 RCW 由我们持有，用完放掉
-                        ReleaseCom(activate);
+                        var ptr = Marshal.ReadIntPtr(array, i * IntPtr.Size);
+                        if (ptr != IntPtr.Zero) Marshal.Release(ptr);
                     }
+                    CoTaskMemFreeRaw(array);
                 }
             }
             finally
             {
-                for (var i = 0; i < count; i++)
-                {
-                    var ptr = Marshal.ReadIntPtr(array, i * IntPtr.Size);
-                    if (ptr != IntPtr.Zero) Marshal.Release(ptr);
-                }
-                CoTaskMemFreeRaw(array);
+                ReleaseCom(attributes);
             }
         }
         catch (Exception ex)
@@ -170,12 +147,9 @@ public sealed class CameraActivityService : IDisposable
         return devices;
     }
 
-    /// <summary>MF 活动上报回调（MF 的后台线程调用）：把上报整理解成占用快照。</summary>
-    [SupportedOSPlatform("windows10.0.15063")]
     private void OnActivitiesReport(IMFSensorActivitiesReport report)
     {
-        // 与 StartMonitoring 同一个平台要求；这条路径是 MF 后台线程回调，正常只有 1703+ 才会调到，
-        // 这里的守卫只是让分析器与「误回调」两种情况都安全。
+
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 15063)) return;
 
         var list = new List<CameraActivity>();
@@ -187,15 +161,12 @@ public sealed class CameraActivityService : IDisposable
                 report.GetActivityReport(i, out var device);
                 if (device == null) continue;
 
-                // 每台设备/每条进程活动都是 COM 接口：回调频率不低，用完必须放，
-                // 否则长期开着大屏时钟会一直累积 RCW（1.4 清理项）。
                 try
                 {
-                    var name = ReadString(device.GetFriendlyName).Trim();
-                    var link = ReadString(device.GetSymbolicLink).Trim();
+                    var name = ReadString(device, false).Trim();
+                    var link = ReadString(device, true).Trim();
                     if (name.Length == 0 && link.Length == 0) continue;
 
-                    // 一个设备可能被多个进程用（如相机 App + 后台预览）；优先记「正在推流」的那个
                     string? process = null;
                     device.GetProcessCount(out var processCount);
                     for (uint j = 0; j < processCount; j++)
@@ -208,12 +179,12 @@ public sealed class CameraActivityService : IDisposable
                             activity.GetProcessId(out var pid);
                             var processName = ProcessName(pid);
                             activity.GetStreamingState(out var streaming);
-                            if (streaming)
+                            if (streaming != 0)
                             {
                                 process = processName;
                                 break;
                             }
-                            process ??= processName;   // 只打开没推流（暂停预览等）也算占用
+                            process ??= processName;
                         }
                         finally
                         {
@@ -237,58 +208,59 @@ public sealed class CameraActivityService : IDisposable
         _occupancy = list;
     }
 
-    /// <summary>起 MF 平台。传感器接口属于 Media Foundation，没初始化直接返回 0xC00D3E85。</summary>
     private void EnsureMediaFoundation()
     {
         if (_mfStarted) return;
 
-        var hr = PInvoke.MFStartup(MfVersion, MfStartupLite);
-        if (hr.Failed) throw new InvalidOperationException($"MFStartup 失败（0x{(uint)hr:X8}）");
+        var hr = MfStartup(MfVersion, MfStartupLite);
+        if (hr < 0) throw new InvalidOperationException($"MFStartup 失败（0x{(uint)hr:X8}）");
 
         _mfStarted = true;
     }
 
     private static string ProcessName(uint pid)
     {
-        // 用 using：Process 占着本机进程句柄，这个回调每上报一次就查一次进程名。
-        // 不释放的话句柄会随「开大屏时钟 → 关 → 再开」一路涨（1.4 清理项）。
+        var now = DateTime.UtcNow;
+        if (ProcessCache.TryGetValue(pid, out var cached) && (now - cached.At).TotalSeconds < 30)
+            return cached.Name;
+
         try
         {
             using var process = Process.GetProcessById((int)pid);
-            return process.ProcessName;
+            var name = process.ProcessName;
+            if (ProcessCache.Count > 256) ProcessCache.Clear();
+            ProcessCache[pid] = (name, now);
+            return name;
         }
-        catch { return "未知程序"; }   // 进程已退出/受保护进程读不到名字
+        catch { return "未知程序"; }
     }
 
-    /// <summary>释放 COM RCW（已释放/非 COM 对象时静默忽略）：MF 的接口不手动放会一直挂在进程里。</summary>
     private static void ReleaseCom(object? com)
     {
         try { if (com is not null && Marshal.IsComObject(com)) Marshal.ReleaseComObject(com); }
-        catch { /* 已释放 / 生命周期由别人持有，忽略 */ }
+        catch { }
     }
 
-    /// <summary>读 IMFActivate 上的字符串属性（MF 分配的内存要自己释放）。</summary>
-    private static unsafe string AttrString(IMFActivate activate, Guid key)
+    private static string AttrString(IMFAttributes attributes, Guid key)
     {
         try
         {
-            activate.GetAllocatedString(key, out var value, out _);
-            if (value.Value == null) return "";
-            var text = value.ToString();
-            PInvoke.CoTaskMemFree(value.Value);
+            attributes.GetAllocatedString(ref key, out var value, out _);
+            if (value == IntPtr.Zero) return "";
+            var text = Marshal.PtrToStringUni(value) ?? "";
+            CoTaskMemFreeRaw(value);
             return text;
         }
         catch { return ""; }
     }
 
-    private unsafe delegate void StringGetter(PWSTR buffer, uint cch, out uint written);
-
-    /// <summary>MF 的字符串 getter 都是「传缓冲区 + 传出写入长度」，写入长度含结尾 0。</summary>
-    private static unsafe string ReadString(StringGetter getter)
+    private static unsafe string ReadString(IMFSensorActivityReport device, bool symbolicLink)
     {
         const int Size = 256;
         var buffer = stackalloc char[Size];
-        getter(buffer, Size, out var written);
+        uint written;
+        if (symbolicLink) device.GetSymbolicLink(buffer, Size, out written);
+        else device.GetFriendlyName(buffer, Size, out written);
 
         var length = Math.Min((int)written, Size);
         if (length <= 0) return "";
@@ -302,28 +274,122 @@ public sealed class CameraActivityService : IDisposable
     }
 
     [DllImport("mf.dll", ExactSpelling = true, EntryPoint = "MFEnumDeviceSources")]
-    private static extern unsafe int MFEnumDeviceSourcesRaw(
+    private static extern int MfEnumDeviceSources(
         IMFAttributes attributes, out IntPtr sourceActivate, out uint count);
 
     [DllImport("ole32.dll", ExactSpelling = true, EntryPoint = "CoTaskMemFree")]
     private static extern void CoTaskMemFreeRaw(IntPtr memory);
 
+    [DllImport("MFPlat.dll", ExactSpelling = true, EntryPoint = "MFStartup")]
+    private static extern int MfStartup(uint version, uint flags);
+
+    [DllImport("MFPlat.dll", ExactSpelling = true, EntryPoint = "MFShutdown")]
+    private static extern int MfShutdown();
+
+    [DllImport("MFPlat.dll", ExactSpelling = true, EntryPoint = "MFCreateAttributes")]
+    private static extern int MfCreateAttributes(out IMFAttributes attributes, uint initialSize);
+
+    [DllImport("MFSENSORGROUP.dll", ExactSpelling = true, EntryPoint = "MFCreateSensorActivityMonitor")]
+    private static extern int MfCreateSensorActivityMonitor(
+        IMFSensorActivitiesReportCallback callback, out IMFSensorActivityMonitor monitor);
+
+    private static readonly Guid MfFriendlyName =
+        new("60D0E559-52F8-4FA2-BBCE-ACDB34A8EC01");
+    private static readonly Guid MfSourceType =
+        new("C60AC5FE-252A-478F-A0EF-BC8FA5F7CAD3");
+    private static readonly Guid MfSourceTypeVideoCapture =
+        new("8AC3587A-4AE7-42D8-99E0-0A6013EEF90F");
+    private static readonly Guid MfSymbolicLink =
+        new("58F0AAD8-22BF-4F8A-BB3D-D2C4978C6E2F");
+
     public void Dispose()
     {
         StopMonitoring();
 
-        // 监视器是真正的 COM 接口，只置 null 不会减少引用计数：反复进出大屏时钟时
-        // MF 会一直以为监视器还在（1.4 清理项）。回调是托管对象（CCW），由 GC 回收，不在此列。
         ReleaseCom(_monitor);
         _monitor = null;
         _callback = null;
 
         if (!_mfStarted) return;
-        try { PInvoke.MFShutdown(); } catch { }
+        try { MfShutdown(); } catch { }
         _mfStarted = false;
     }
 
-    /// <summary>MF 的上报回调。实现为托管类，交给 COM 时会自动生成 CCW。</summary>
+    [ComImport]
+    [Guid("2CD2D921-C447-44A7-A13C-4ADABFC247E3")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMFAttributes
+    {
+        void Slot0();
+        void Slot1();
+        void Slot2();
+        void Slot3();
+        void Slot4();
+        void Slot5();
+        void Slot6();
+        void Slot7();
+        void Slot8();
+        void Slot9();
+        void GetAllocatedString(ref Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
+        void Slot11();
+        void Slot12();
+        void Slot13();
+        void Slot14();
+        void Slot15();
+        void Slot16();
+        void Slot17();
+        void Slot18();
+        void Slot19();
+        void Slot20();
+        void SetGUID(ref Guid guidKey, ref Guid guidValue);
+    }
+
+    [ComImport]
+    [Guid("D0CEF145-B3F4-4340-A2E5-7A5080CA05CB")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMFSensorActivityMonitor
+    {
+        void Start();
+        void Stop();
+    }
+
+    [ComImport]
+    [Guid("DE5072EE-DBE3-46DC-8A87-B6F631194751")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMFSensorActivitiesReportCallback
+    {
+        void OnActivitiesReport(IMFSensorActivitiesReport report);
+    }
+
+    [ComImport]
+    [Guid("683F7A5E-4A19-43CD-B1A9-DBF4AB3F7777")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMFSensorActivitiesReport
+    {
+        void GetCount(out uint count);
+        void GetActivityReport(uint index, out IMFSensorActivityReport report);
+    }
+
+    [ComImport]
+    [Guid("3E8C4BE1-A8C2-4528-90DE-2851BDE5FEAD")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private unsafe interface IMFSensorActivityReport
+    {
+        void GetFriendlyName(char* buffer, uint cch, out uint written);
+        void GetSymbolicLink(char* buffer, uint cch, out uint written);
+        void GetProcessCount(out uint count);
+        void GetProcessActivity(uint index, out IMFSensorProcessActivity activity);
+    }
+
+    [ComImport]
+    [Guid("39DC7F4A-B141-4719-813C-A7F46162A2B8")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMFSensorProcessActivity
+    {
+        void GetProcessId(out uint pid);
+        void GetStreamingState(out int streaming);
+    }
+
     private sealed class ReportCallback : IMFSensorActivitiesReportCallback
     {
         private readonly Action<IMFSensorActivitiesReport> _onReport;
@@ -334,7 +400,7 @@ public sealed class CameraActivityService : IDisposable
         {
             if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 15063)) return;
             try { _onReport(report); }
-            catch { /* 回调里不能再抛出去 */ }
+            catch { }
         }
     }
 }

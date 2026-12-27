@@ -6,57 +6,34 @@
              xmlns:sys="using:System"
              FontFamily="Microsoft YaHei,SimHei,sans-serif">
 
-    <!-- 除时钟与音量条外，其余组件默认分两级字号：
-         ComponentFontSize（主信息：日期/天气/降雨/倒计时/文本/预警详情/课程/计数）
-         ComponentSecondaryFontSize（辅助信息：各块正下方的颜文字）。
-         统一在这里改，避免各个组件各写一个数、看着不齐。 -->
-    <UserControl.Resources>
-        <!-- 1.5.1：除时钟外所有组件统一这套默认样式——
-             字号 ComponentFontSize（主信息）/ ComponentSecondaryFontSize（辅助信息），
-             颜色白色，字重不加粗；各组件仍各自持有字号设置，不继承、不联动。 -->
+<UserControl.Resources>
+
         <sys:Double x:Key="ComponentFontSize">20</sys:Double>
         <sys:Double x:Key="ComponentSecondaryFontSize">16</sys:Double>
     </UserControl.Resources>
 
-    <!-- 大屏时钟的全部内容。独立成一个 UserControl 是为了让设置页的预览能直接放一份同样的布局：
-         预览不再是照着重画一遍的小样，而是这份布局本身等比缩到预览框里，
-         字号、颜色、位置必然和大屏一致（不用两处同步改）。 -->
-    <Grid>
+<Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
-            <!-- 底部全宽课程进度带 -->
+
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- 背景层：壁纸 / 纯色 / 自定义图片三种类型都在这一层里画，含开屏过渡与明暗遮罩。
-             压在全部内容下面、跨越两行，不参与布局（组件的 Margin / 实测尺寸一个都没动，
-             ApplyBodyPositions 那套定位与写回不受影响）。 -->
-        <views:BackgroundLayer x:Name="BackLayer" Grid.RowSpan="2"/>
+<views:BackgroundLayer x:Name="BackLayer" Grid.RowSpan="2"/>
 
-
-        <!-- 内容层：开屏时整层淡入（背景先出来、文字随后浮上来）。
-             包在外面的这一层只做透明度动画，里面的布局与绑定与原来完全一致。 -->
-        <Grid x:Name="ContentLayer" Grid.RowSpan="2">
+<Grid x:Name="ContentLayer" Grid.RowSpan="2">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- 主内容：上下边距对称（30），底部那行元素与顶部留一样的呼吸空间 -->
-        <Grid Grid.Row="0" RowDefinitions="Auto,*,Auto"
+<Grid Grid.Row="0" RowDefinitions="Auto,*,Auto"
               Margin="40,30,40,30">
 
-            <!-- 顶部第一行：主位提醒块（天气 + 可并入的降雨/倒计时/文本，颜文字在各块正下方）+ 预警详情弹幕（自适应）+ 日期。
-                 合并规则（VM 的 UpdateReminderMerge）：
-                 - 天气固定第一行主位，与弹幕同行；
-                 - 与天气合并优先级 降雨提醒 > 倒计时 > 文本，总宽 ≤ 屏幕 1/3 才并入，放不下该项留提醒面板；
-                 - 无天气时主位由倒计时顶替，再无就文本框；
-                 - 天气预警始终单开一行/多行（面板），不在顶部行。 -->
-            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
-                <!-- Spacing 与 VM 里 UpdateReminderMerge 的 spacing 常量必须一致：
-                     玻璃底比文字左右各多占 12，间距不够的话相邻两块玻璃会贴在一起连成一条 -->
+<Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
+
                 <StackPanel x:Name="TopMergeFlow" Grid.Column="0" Orientation="Horizontal" Spacing="36" VerticalAlignment="Center">
-                    <!-- 天气块（含正下方颜文字）：当前天气是雨雪时整块转成降水色（默认蓝） -->
+
                     <views:ComponentHost x:Name="WeatherHost" ComponentId="weather" VerticalAlignment="Center">
                     <StackPanel x:Name="WeatherBlock" Spacing="2">
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -69,7 +46,7 @@
                                    IsVisible="{Binding HasWeatherSubtitle}" Margin="2,0,0,0"/>
                     </StackPanel>
                     </views:ComponentHost>
-                    <!-- 降雨块（并入第一行时；含正下方颜文字）：用降水色 -->
+
                     <views:ComponentHost x:Name="RainHost" ComponentId="rainMerge" VerticalAlignment="Center">
                     <StackPanel x:Name="RainBlock" Spacing="2">
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -82,7 +59,7 @@
                                    IsVisible="{Binding HasRainSubtitle}" Margin="2,0,0,0"/>
                     </StackPanel>
                     </views:ComponentHost>
-                    <!-- 倒计时块（并入第一行时；无天气时作主位；含正下方颜文字） -->
+
                     <views:ComponentHost x:Name="CountdownHost" ComponentId="countdownMerge" VerticalAlignment="Center">
                     <StackPanel x:Name="CountdownBlock" Spacing="2">
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -95,7 +72,7 @@
                                    IsVisible="{Binding HasCountdownSubtitle}" Margin="2,0,0,0"/>
                     </StackPanel>
                     </views:ComponentHost>
-                    <!-- 文本块（并入第一行时；无天气且无倒计时时作主位） -->
+
                     <views:ComponentHost x:Name="TextHost" ComponentId="textMerge" VerticalAlignment="Center">
                     <StackPanel x:Name="ReminderTextBlock" Orientation="Horizontal" Spacing="6">
                         <TextBlock Text="{Binding ReminderText}" FontSize="{StaticResource ComponentFontSize}"
@@ -123,20 +100,11 @@
                 </views:ComponentHost>
             </Grid>
 
-            <!-- 主体：只有时钟与音量条两件，课程时间已挪到底部（见 Grid.Row=4）。
-                 两块叠在同一个格子里、各自按设置里的「时钟位置 / 音量条位置」上下摆
-                 （数值 = 该块中心在主体区高度的百分之几），像素值由 code-behind 按主体区实测高度算，
-                 见 ClockSurface.ApplyBodyPositions()。 -->
-            <Grid Grid.Row="1" x:Name="BodyArea">
-                <!-- 时钟（1.4.10 拆成四段独立组件：时 / 分 / 秒 / 毫秒）：
-                     每段一个 ComponentHost，各自读自己的布局、各自一套 RenderTransform，缩放/拉伸/位移互不影响；
-                     分隔符是普通 TextBlock，不参与组件布局（没有布局项、不能单独调），字号与字体随时钟走。
-                     整条用 ClockStrip 横向排开、水平居中，垂直位置仍由 ApplyBodyPositions 按 ClockPositionPercent 定。
-                     四个 Host 的 RenderTransform 原点都在各自中心；Avalonia 不对 RenderTransform 做裁剪，
-                     所以放大/位移后可以压到相邻段或音量条上 —— 这正是「组件独立、允许重叠」要的效果。 -->
+<Grid Grid.Row="1" x:Name="BodyArea">
+
                 <StackPanel x:Name="ClockStrip" Orientation="Horizontal" Spacing="0"
                             HorizontalAlignment="Center" VerticalAlignment="Top">
-                    <!-- 字体跟随 CI 主界面字体，数字用表格宽度（tnum）免得秒数跳动时整行抖 -->
+
                     <views:ComponentHost x:Name="HourHost" ComponentId="clockHour" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="HourText" Text="{Binding HourText}"
@@ -204,17 +172,11 @@
                     </views:ComponentHost>
                 </StackPanel>
 
-                <!-- 教室音量：标题行 + 一条无底色的五档细线（高 7），两者间距 20px，让细线明显离标题行远一点。
-                     宽度 = 时钟条宽 × VolumeBarWidthRatio（见 ClockSurface.ApplyBodyPositions；比时间短一截，不横贯半屏）。
-                     面板本身不定高，由标题行 + 间距 + 7px 细线自适应，细线下面不留空白。 -->
-                <views:ComponentHost x:Name="VolumeHost" ComponentId="volume"
+<views:ComponentHost x:Name="VolumeHost" ComponentId="volume"
                                      HorizontalAlignment="Center" VerticalAlignment="Top">
                 <StackPanel x:Name="VolumePanel" Spacing="20" Width="600"
                             HorizontalAlignment="Center" VerticalAlignment="Top">
-                    <!-- 标题行：左「教室音量」，右当前档位文字（档位色；不配强度图标——
-                         安静时只有一格反而像颗像素点），中间留给「正在记录」。
-                         放这一行而不另起一行：出现/消失都不改这块玻璃的尺寸，一次都不用重烘，
-                         也就没有以前那种「没有过渡、直接闪一下」的突兀感。 -->
+
                     <Grid ColumnDefinitions="Auto,*,Auto">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <controls1:FluentIcon Glyph="&#xEB70;" FontSize="{StaticResource ComponentFontSize}"
@@ -228,7 +190,7 @@
                                    FontSize="{StaticResource ComponentFontSize}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                    TextWrapping="NoWrap"/>
-                        <!-- 设置页预览专用：没在上课时假装正在记录，好让这一行在预览里也看得见 -->
+
                         <TextBlock x:Name="PreviewRecordingPlaceholder" Grid.Column="1"
                                    Text="正在记录：一般" Foreground="White"
                                    IsVisible="False"
@@ -239,26 +201,14 @@
                                    Foreground="White"
                                    HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
-                    <!-- 五档音量细线：一条高 7、圆角 3.5（= 高/2）的胶囊细线，5 段依次对应「安静/良好/一般/吵闹/嘈杂」。
-                         整条没有底色/轨道底色：未到的段只画 20% 透明度的灰（#333b3b5c，像一根极淡的延长线），
-                         已到（含当前）档位的段才填该档位色；段内不放任何文字。
-                         段与段直接相接（不留缝），宽度权重 / 圆角由 VM 的 VolumeSegments 给出，
-                         宽度与颜色的变化交给 VolumeSegmentBorder 上的 Transitions（350ms + SplineEasing）。 -->
+
                     <Grid Height="7">
                         <views:VolumeSegmentPanel x:Name="VolumeSegmentBar"/>
                     </Grid>
                 </StackPanel>
                 </views:ComponentHost>
 
-                <!-- 贴纸层（自定义图片，1.4.0.0 起支持多个实例）：每个贴纸实例一个 ComponentHost，
-                     由 code-behind 按 Plugin.Settings.ImageInstances 动态生成/移除（见 SyncStickerHosts）。
-                     为什么不再是一个固定的 ImageHost：多贴纸要各自有独立的布局键（image:实例id），
-                     而 ComponentHost 是按 ComponentId 读布局的，所以只能一实例一壳。
-                     这一层本身不吃鼠标（贴纸只是装饰），每个壳仍按老规矩贴在主体区右侧居中、
-                     位置/大小用组件页里的「位置偏移 / 大小倍率」调。 -->
-                <!-- 一言（1.4.3.0）：主体区底部居中一行。字号/字重与音量条标题一致（20 / Bold），
-                     取不到时显示占位「—」。位置、大小照样由组件页里 quote 那一份布局调。 -->
-                <views:ComponentHost x:Name="QuoteHost" ComponentId="quote"
+<views:ComponentHost x:Name="QuoteHost" ComponentId="quote"
                                      HorizontalAlignment="Center" VerticalAlignment="Bottom"
                                      Margin="0,0,0,10">
                     <TextBlock Text="{Binding QuoteText}" FontSize="{StaticResource ComponentFontSize}"
@@ -267,41 +217,27 @@
                                TextWrapping="NoWrap"/>
                 </views:ComponentHost>
 
-                <!-- Panel.ZIndex：贴纸压在所有内容之上（组件之间允许重叠，贴纸层永远最上）。 -->
-                <Panel x:Name="StickerLayer" IsHitTestVisible="False" ZIndex="1000"/>
+<Panel x:Name="StickerLayer" IsHitTestVisible="False" ZIndex="1000"/>
             </Grid>
 
-            <!-- 底部：计数（左）/ 课程信息（正中）/ 按钮（右）同一行、同一高度。
-                 中间列 Auto、左右两列都是 * —— 两边星列平分剩余空间，课程信息才落在屏幕正中，
-                 否则会被更宽的左边计数推歪。两边星列放不下各自那份内容时，由 Viewbox 等比缩字
-                 （只缩不放大），既不越界压到邻居上，也不会被列宽裁掉。 -->
-            <Grid Grid.Row="2" ColumnDefinitions="*,Auto,*" Margin="0,5,0,0">
-                <!-- 吵闹计数（分段着色：一般=琥珀，吵闹=红）+ 实时「正在记录」提示。
-                     鼠标靠近时在计数片段后补一行小字（第 9 条），不再弹记录规则浮层。 -->
+<Grid Grid.Row="2" ColumnDefinitions="*,Auto,*" Margin="0,5,0,0">
+
                 <views:ComponentHost x:Name="CounterHost" ComponentId="counter" Grid.Column="0" HorizontalAlignment="Left"
                                      VerticalAlignment="Center">
-                <!-- 不给这一块加 ClipToBounds：组件之间允许重叠，外壳的 RenderTransform 本来就画在自然边界外，
-                     自己再裁一刀会让放大后的计数/提示被切掉。内容本身由 Viewbox「只缩不放大」兜住宽度。 -->
+
                 <Border VerticalAlignment="Center"
                         TextElement.FontSize="{StaticResource ComponentFontSize}"
                         x:Name="CounterAreaBorder">
                     <StackPanel VerticalAlignment="Center">
-                    <!-- 左对齐、宽度贴合内容：它是玻璃目标，Stretch 的话玻璃会盖满整列。
-                         用 DockPanel 而不是 StackPanel：横向 StackPanel 量子项时给的是**无限宽**，
-                         Viewbox 永远量不出「放不下」，长句就只会被右边裁掉。
-                         DockPanel 先把右边「正在记录」的宽度扣掉，剩下的有限宽度交给 Viewbox，
-                         放不下时它才会照着「只缩不放大」的老规矩把字缩下来。 -->
+
                     <DockPanel x:Name="CounterStrip" HorizontalAlignment="Left">
-                        <!-- 注意顺序：DockPanel 只有**最后一个**子项拿来填剩余空间，
-                             右边那条必须写在前面。 -->
+
                         <TextBlock DockPanel.Dock="Right" Text="{Binding RecordingText}"
                                    Foreground="White"
                                    IsVisible="{Binding RecordingInCounter}"
                                    Margin="16,0,0,0"
                                    VerticalAlignment="Center"/>
-                        <!-- 设置页预览专用：没在上课时假装有计数，好让计数字号在预览里也调得动。
-                             放在 DockPanel 里面而不是外面：它撑起来的宽度就是 CounterStrip 的宽度。
-                             分段着色跟真实计数一致（一般=黄、吵闹=红），字号在预览里才看得出效果。 -->
+
                         <StackPanel x:Name="PreviewCounterPlaceholder" DockPanel.Dock="Left"
                                     Orientation="Horizontal" IsVisible="False" VerticalAlignment="Center">
                             <TextBlock Text="一般 3 次"
@@ -320,7 +256,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <StackPanel Orientation="Horizontal">
-                                            <!-- 图标（如 ⏳/✅ 位置）：无图标的片段自动不占位 -->
+
                                             <controls1:FluentIcon Glyph="{Binding Icon}"
                                                                   IsVisible="{Binding HasIcon}"
                                                                   Foreground="White"
@@ -336,9 +272,7 @@
                     </StackPanel>
                 </Border>
                 </views:ComponentHost>
-                <!-- 课程信息：与计数、按钮同处一行，居中对齐到屏幕正中。
-                     最多占整行一半宽（CourseInfoMaxWidth，窗口按尺寸算），比这还长就由 Viewbox 等比缩字
-                     （只缩不放大）——开了「显示精确打铃时间」把文字拉长也不会被列宽裁掉。 -->
+
                 <views:ComponentHost x:Name="CourseHost" ComponentId="course" Grid.Column="1" Margin="24,0"
                                      HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Viewbox x:Name="CourseInfoBox"
@@ -349,8 +283,7 @@
                         <TextBlock Text="{Binding CourseInfoText}"
                                    FontSize="{StaticResource ComponentFontSize}"
                                    Foreground="White"/>
-                        <!-- 设置页预览专用：没在上课时假装有课程信息，
-                             否则「课程信息字号」在预览里根本看不出效果 -->
+
                         <TextBlock x:Name="PreviewCoursePlaceholder" IsVisible="False"
                                    Text="晚自习（1）"
                                    FontSize="{StaticResource ComponentFontSize}"
@@ -361,7 +294,7 @@
 
                 <StackPanel x:Name="ButtonBar" Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
                             HorizontalAlignment="Right">
-                    <!-- 右下角两个操作只留图标：图标本身就是最简说明，悬停有 Tooltip 兜底 -->
+
                     <Button x:Name="MinimizeButton"
                             Foreground="{Binding Chrome.ButtonForeground}"
                             Cursor="Hand"
@@ -395,11 +328,7 @@
                 </StackPanel>
             </Grid>
 
-            <!-- 左上角提醒面板（无边框无背景纯文字：未并入第一行的 降雨/倒计时/文本 + 预警。天气在顶部行主位，预警始终单开）
-                 上边距是给玻璃留的：这一块与上面第一行各垫一块玻璃，玻璃各往外探 6px，
-                 而这两行原本严丝合缝地贴着，两块玻璃就会叠出 12px 的错位边。
-                 Margin 加在这一块上（面板是 VerticalAlignment=Top，所在行是 *，不影响任何别的东西的位置） -->
-            <views:ComponentHost x:Name="ReminderPanelHost" ComponentId="reminderPanel" Grid.Row="1" Grid.RowSpan="2"
+<views:ComponentHost x:Name="ReminderPanelHost" ComponentId="reminderPanel" Grid.Row="1" Grid.RowSpan="2"
                                  HorizontalAlignment="Left" VerticalAlignment="Top"
                                  Margin="0,16,0,0">
             <Border x:Name="ReminderPanel"
@@ -407,7 +336,7 @@
                     IsHitTestVisible="True">
                 <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Spacing="8">
-                        <!-- 降雨提醒（未并入第一行才在面板显示）：☔ + 主标题 + 小字号副标题，用降水色 -->
+
                         <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowRainReminderPanel}">
                             <controls1:FluentIcon Glyph="&#xF453;" FontSize="{StaticResource ComponentFontSize}" VerticalAlignment="Center"
                                        Foreground="White"/>
@@ -416,7 +345,7 @@
                             <TextBlock Text="{Binding RainSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White" VerticalAlignment="Center"
                                        IsVisible="{Binding HasRainSubtitle}"/>
                         </StackPanel>
-                        <!-- 倒计时（未并入第一行才在面板显示） -->
+
                         <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowCountdownPanel}">
                             <controls1:FluentIcon Glyph="&#xF361;" FontSize="{StaticResource ComponentFontSize}" VerticalAlignment="Center"
                                        Foreground="White"/>
@@ -425,16 +354,15 @@
                             <TextBlock Text="{Binding CountdownSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White" VerticalAlignment="Center"
                                        IsVisible="{Binding HasCountdownSubtitle}"/>
                         </StackPanel>
-                        <!-- 文本（未并入第一行才在面板显示；跟随 CI 主界面文本组件） -->
+
                         <TextBlock Text="{Binding ReminderText}" FontSize="{StaticResource ComponentFontSize}" Foreground="White"
                                    TextWrapping="Wrap" IsVisible="{Binding ShowTextPanel}"/>
-                        <!-- 预警（排最下，区级统一发布按等级着色；点击标题右侧「>」在标题同一行右侧横向展开详情全文） -->
+
                         <StackPanel Spacing="3" IsVisible="{Binding ShowAlertsRow}">
                             <ItemsControl ItemsSource="{Binding AlertItems}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <!-- 悬停该条预警即在顶部弹幕带循环滚动其详情、移开即消失；
-                                             点击则滚一整遍后自动收起（没滚完时重复点击不生效） -->
+
                                         <StackPanel Orientation="Horizontal" Spacing="5"
                                                     Cursor="Hand"
                                                     PointerEntered="AlertPointerEntered" PointerExited="AlertPointerExited"
@@ -455,8 +383,7 @@
 
         </Grid>
 
-        <!-- 底部全宽「底边进度带」：固定贴窗口最底部、横向铺满全屏，亮色已完成 + 深蓝低饱和剩余 -->
-        <views:ComponentHost x:Name="ProgressHost" ComponentId="progress" Grid.Row="1">
+<views:ComponentHost x:Name="ProgressHost" ComponentId="progress" Grid.Row="1">
         <ProgressBar Minimum="0" Maximum="100" Value="{Binding CourseProgress}"
                      Height="7"
                      Foreground="{Binding ProgressFillBrush}" Background="{Binding ProgressTrackBrush}">
@@ -471,21 +398,12 @@
         </ProgressBar>
         </views:ComponentHost>
         </Grid>
-        <!-- /ContentLayer -->
 
-        <!-- 地震提醒：整屏正中弹出（内容读自「地震预警」插件，见 EarthquakeReader）。
-             这一层压在全部内容上面、跨两行、不吃鼠标事件。
-             弹出时整块屏幕先被一层半透明底色蒙住（QuakeSheet），别的什么都看不清，只剩正中这张卡片——
-             预警的最高重要性就是这么来的。
-             压色只是一条半透明底色，不再对整屏做任何实时模糊：
-             4K 上实时模糊每次重绘几十毫秒，这里只是一层颜色，几乎不花时间。
-             第一行是横波倒计时、第二行是震中和震级，等级色（本地烈度分档）用在文字、描边和底色上；
-             字号随时钟字号缩放，再长由 Viewbox 等比缩，保证整屏塞得下。 -->
-        <Grid x:Name="EarthquakeAlertLayer" Grid.RowSpan="2"
+<Grid x:Name="EarthquakeAlertLayer" Grid.RowSpan="2"
               IsHitTestVisible="False" IsVisible="{Binding ShowEarthquakeAlert}">
-            <!-- 兜底：近乎不透明的底色，把别的都盖掉 -->
+
             <Border x:Name="QuakeVeil"/>
-            <!-- 整屏压色层（颜色与透明度在 ApplyQuakeFrost 里按亮/暗主题给） -->
+
             <Border x:Name="QuakeSheet"/>
             <views:ComponentHost x:Name="EarthquakeHost" ComponentId="earthquake"
                                  HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -494,7 +412,7 @@
                     BorderBrush="{Binding EarthquakeAlertBorder}"
                     BorderThickness="2" CornerRadius="14">
                 <Panel>
-                    <!-- 卡片自己的底色（半透明，压在整屏压色层上） -->
+
                     <Border x:Name="EqFrost" CornerRadius="12"/>
                     <Viewbox Margin="30,18" Stretch="Uniform" StretchDirection="DownOnly"
                              MaxWidth="{Binding EarthquakeAlertMaxWidth}"

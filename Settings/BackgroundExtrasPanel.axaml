@@ -3,19 +3,9 @@
              x:Class="LargeScreenClockRevived.Settings.BackgroundExtrasPanel"
              IsVisible="False">
 
-    <!-- 背景页签的补充面板：背景获取（启动 / CI 换主题色 / 手动刷新）+ 「当前画面」的显示参数。
-         做成自包含控件（自己从 Plugin.Settings 取数据），设置页只需把它插进「背景」分组，
-         不用为它的内部逻辑再写任何代码。整块按背景类型显隐，其它类型保持原本的设置页布局。
+<StackPanel Spacing="10">
 
-         1.4.10 修订：第 3 档从「实时模糊」改成静态的「当前画面」，
-         原先的「模糊方式」下拉与「当前用的是丙烯/DWM」小字整套删除；
-         这一档只留三个显示参数：景深放大、压暗、模糊半径（都不重新截屏，只重绘）。 -->
-    <StackPanel Spacing="10">
-
-        <!-- 背景获取：壁纸与「当前画面」共用同一个入口，按钮文案按当前档位变。
-             第 10 条要求「获取」只有启动、CI 换主题色、用户手动刷新三种触发，
-             所以这里只放一个手动入口，并写清楚另外两种是自动的。 -->
-        <StackPanel x:Name="WallpaperSection" Spacing="4" IsVisible="False">
+<StackPanel x:Name="WallpaperSection" Spacing="4" IsVisible="False">
             <TextBlock Text="背景获取" FontSize="13" FontWeight="SemiBold"/>
             <TextBlock x:Name="WallpaperHint" FontSize="12" TextWrapping="Wrap"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
@@ -28,14 +18,12 @@
             </StackPanel>
         </StackPanel>
 
-        <!-- 当前画面：截屏做成的固定模糊底图，只在取图那三种时机更新；下面三项都只影响显示 -->
-        <StackPanel x:Name="CurrentScreenSection" Spacing="6" IsVisible="False">
+<StackPanel x:Name="CurrentScreenSection" Spacing="6" IsVisible="False">
             <TextBlock Text="当前画面" FontSize="13" FontWeight="SemiBold"/>
             <TextBlock x:Name="CurrentScreenHint" FontSize="12" TextWrapping="Wrap"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
 
-            <!-- 景深放大：把固定底图放大一圈，边缘裁掉，画面才有「镜头在屏幕外一层」的纵深 -->
-            <StackPanel Spacing="4">
+<StackPanel Spacing="4">
                 <TextBlock Text="景深放大" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -47,8 +35,7 @@
                 </StackPanel>
             </StackPanel>
 
-            <!-- 压暗：负值压暗、正值提亮；与壁纸的「背景明暗」分开存，改这一档不会顺带改壁纸 -->
-            <StackPanel Spacing="4">
+<StackPanel Spacing="4">
                 <TextBlock Text="压暗" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -60,9 +47,7 @@
                 </StackPanel>
             </StackPanel>
 
-            <!-- 模糊半径与壁纸共用设置项（WallpaperBlurRadius，0~64 屏幕像素）。
-                 半径变化只在已取到的截屏上重新模糊，不会重新截屏。 -->
-            <StackPanel x:Name="BlurRadiusRow" Spacing="4">
+<StackPanel x:Name="BlurRadiusRow" Spacing="4">
                 <TextBlock Text="模糊半径" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                 <StackPanel Orientation="Horizontal" Spacing="8">
