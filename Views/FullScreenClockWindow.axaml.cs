@@ -37,6 +37,9 @@ public partial class FullScreenClockWindow : Window
     {
         InitializeComponent();
         HookBackgroundModes();
+#if DEBUG
+        HookDebugWindowMode();
+#endif
         KeyDown += OnKeyDown;
         PointerMoved += OnPointerMoved;
 
@@ -49,7 +52,8 @@ public partial class FullScreenClockWindow : Window
                     }
                     else if (e.Property == WindowStateProperty)
                     {
-                        if (IsVisible && WindowState == WindowState.Normal) ReassertFullScreenSoon();
+                        if (IsVisible && WindowState == WindowState.Normal && !IsWindowedMode)
+                            ReassertFullScreenSoon();
                         UpdateTopmostGuardTimer();
                     }
                 };
@@ -70,26 +74,33 @@ public partial class FullScreenClockWindow : Window
 
         Opened += (_, _) =>
                 {
-
-                    if (WindowState is not (WindowState.FullScreen or WindowState.Minimized))
+                    if (!IsWindowedMode &&
+                        WindowState is not (WindowState.FullScreen or WindowState.Minimized))
                     {
                         WindowState = WindowState.FullScreen;
                     }
 
-                    ArrangeClassIslandTopmost();
+                    if (!IsWindowedMode) ArrangeClassIslandTopmost();
                     UpdateTopmostGuardTimer();
                 };
         Activated += (_, _) =>
         {
-            EnsureFullScreenState();
-            ArrangeClassIslandTopmost();
+            if (!IsWindowedMode)
+            {
+                EnsureFullScreenState();
+                ArrangeClassIslandTopmost();
+            }
             UpdateTopmostGuardTimer();
         };
     }
 
+#if !DEBUG
+    private bool IsWindowedMode => false;
+#endif
+
     private void UpdateTopmostGuardTimer()
     {
-        if (IsVisible && WindowState != WindowState.Minimized)
+        if (IsVisible && WindowState != WindowState.Minimized && !IsWindowedMode)
         {
             if (!_topmostGuardTimer.IsEnabled) _topmostGuardTimer.Start();
             if (!_fullTimer.IsEnabled) _fullTimer.Start();
@@ -103,7 +114,7 @@ public partial class FullScreenClockWindow : Window
 
     private void EnsureFullScreenState()
     {
-        if (!IsVisible || WindowState == WindowState.Minimized) return;
+        if (IsWindowedMode || !IsVisible || WindowState == WindowState.Minimized) return;
 
         if (WindowState != WindowState.FullScreen)
             WindowState = WindowState.FullScreen;
@@ -128,7 +139,7 @@ public partial class FullScreenClockWindow : Window
 
     private void ReassertFullScreenSoon()
     {
-        if (_reassertPosted) return;
+        if (_reassertPosted || IsWindowedMode) return;
         _reassertPosted = true;
         Dispatcher.UIThread.Post(() =>
         {
@@ -167,6 +178,34 @@ public partial class FullScreenClockWindow : Window
     {
         _topmostGuardTimer.Stop();
         _fullTimer.Stop();
+    }
+
+    public void ShowInDisplayMode()
+    {
+        if (IsWindowedMode)
+        {
+            if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+            Show();
+            return;
+        }
+
+        WindowState = WindowState.FullScreen;
+        Show();
+        WindowState = WindowState.FullScreen;
+    }
+
+    public void RestoreDisplayMode()
+    {
+        if (IsWindowedMode)
+        {
+            WindowState = WindowState.Normal;
+            Show();
+            return;
+        }
+
+        WindowState = WindowState.Normal;
+        Show();
+        WindowState = WindowState.FullScreen;
     }
 
     public void PrepareForIntro(Bitmap? priorScreenshot = null)
@@ -275,6 +314,14 @@ public partial class FullScreenClockWindow : Window
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
 #if DEBUG
+        if (e.Key == Key.F8)
+        {
+            if (Plugin.Settings is { } settings)
+                settings.DebugWindowedMode = !settings.DebugWindowedMode;
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.F9)
         {
             Surface.ToggleDebugOutlines();

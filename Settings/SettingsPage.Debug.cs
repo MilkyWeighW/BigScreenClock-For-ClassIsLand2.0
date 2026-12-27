@@ -19,6 +19,16 @@ public partial class SettingsPage
         }
     }
 
+    public bool DebugWindowedMode
+    {
+        get => _settings.DebugWindowedMode;
+        set
+        {
+            _settings.DebugWindowedMode = value;
+            OnPropertyChanged(nameof(DebugWindowedMode));
+        }
+    }
+
     private void InstallDebugSettings()
     {
         var panel = new StackPanel { Spacing = 8, Margin = new Thickness(0, 12, 0, 0) };
@@ -32,6 +42,10 @@ public partial class SettingsPage
             "组件渲染区域标记",
             "显示名称与实际尺寸，全屏中可按 F9 切换",
             nameof(DebugShowComponentOutlines)));
+        panel.Children.Add(CreateDebugToggle(
+            "窗口化显示",
+            "可移动、可缩放窗口，全屏中可按 F8 切换",
+            nameof(DebugWindowedMode)));
         RunSettingsPanel.Children.Insert(0, panel);
     }
 

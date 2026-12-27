@@ -128,9 +128,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                     if (showSeq != _showSeq || _window is null) return;
 
                     _window.PrepareForIntro(restoreShot);
-                    _window.WindowState = WindowState.Normal;
-                    _window.Show();
-                    _window.WindowState = WindowState.FullScreen;
+                    _window.RestoreDisplayMode();
 
                     _window.BeginBackgroundIntro(restoreShot);
                     _window.ReassertFullScreen();
@@ -163,10 +161,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             if (showSeq != _showSeq || _window is null) return;
 
             _window.PrepareForIntro(introShot);
-            _window.WindowState = WindowState.FullScreen;
-            _window.Show();
-
-            _window.WindowState = WindowState.FullScreen;
+            _window.ShowInDisplayMode();
             _window.BeginBackgroundIntro(introShot);
 
             _window.ReassertFullScreen();
@@ -265,8 +260,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         if (_window == null || !IsWindowVisible || !_window.IsVisible) return;
         if (_window.WindowState is WindowState.FullScreen or WindowState.Minimized) return;
         ResumeFromMinimizePause();
-        _window.Show();
-        _window.WindowState = WindowState.FullScreen;
+        _window.ShowInDisplayMode();
 
     }
 

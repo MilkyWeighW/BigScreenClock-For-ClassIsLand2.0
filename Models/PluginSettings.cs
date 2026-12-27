@@ -77,6 +77,7 @@ public class PluginSettings : INotifyPropertyChanged
 
 #if DEBUG
     private bool _debugShowComponentOutlines;
+    private bool _debugWindowedMode;
 #endif
 
     private ObservableCollection<string> _targetCourseIds = new();
@@ -94,6 +95,12 @@ public class PluginSettings : INotifyPropertyChanged
     {
         get => _debugShowComponentOutlines;
         set { _debugShowComponentOutlines = value; OnPropertyChanged(); }
+    }
+
+    public bool DebugWindowedMode
+    {
+        get => _debugWindowedMode;
+        set { _debugWindowedMode = value; OnPropertyChanged(); }
     }
 #endif
 
