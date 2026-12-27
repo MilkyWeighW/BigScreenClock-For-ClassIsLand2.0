@@ -1,7 +1,5 @@
 using System;
 using System.ComponentModel;
-using System.Diagnostics;
-using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Animation;
@@ -45,18 +43,8 @@ public partial class BackgroundLayer : UserControl
     private bool _appliedOnce;
     private bool _disposed;
 
-    private CancellationTokenSource? _introCts;
-
-    private bool _introActive;
-
-    private bool _pendingApply;
-
-    private int _introGeneration;
-
     private Bitmap? _targetBitmap;
     private Bitmap? _fadingBitmap;
-
-    private Bitmap? _introBitmap;
 
     private int _lastKind = -1;
     private string? _appliedToken;
@@ -94,25 +82,12 @@ public partial class BackgroundLayer : UserControl
     public void Apply(PluginSettings settings, bool isPreview)
     {
         if (_disposed) return;
-
-        if (_introActive)
-        {
-            ApplyCore(settings, isPreview, introPass: true);
-            return;
-        }
-
-        StopIntroTimeline();
-        ApplyCore(settings, isPreview, introPass: false);
+        ApplyCore(settings, isPreview);
     }
 
     public async Task PrepareForFadeInAsync(PluginSettings settings)
     {
         if (_disposed) return;
-
-        _introActive = false;
-        _pendingApply = false;
-        _introGeneration++;
-        StopIntroTimeline();
 
         _wallpaperRequestId++;
         _pendingImageToken = null;
@@ -140,10 +115,10 @@ public partial class BackgroundLayer : UserControl
                              _targetBitmap is null ? 0 : 1;
     }
 
-    private void ApplyCore(PluginSettings settings, bool isPreview, bool introPass)
+    private void ApplyCore(PluginSettings settings, bool isPreview)
     {
         var kind = (BackgroundKind)settings.BackgroundKind;
-        var animate = !introPass && _appliedOnce && !isPreview && _attached;
+        var animate = _appliedOnce && !isPreview && _attached;
         var oldSource = TargetImage.Source as Bitmap;
 
         _appliedIsPreview = isPreview;
@@ -152,29 +127,22 @@ public partial class BackgroundLayer : UserControl
         {
             case BackgroundKind.Wallpaper:
 
-                ApplyImageBackground(settings, isPreview, Math.Clamp(settings.WallpaperZoom, 1.0, 1.6) * BaseScaleFactor(settings), kind, introPass);
+                ApplyImageBackground(settings, isPreview, Math.Clamp(settings.WallpaperZoom, 1.0, 1.6) * BaseScaleFactor(settings), kind);
                 break;
             case BackgroundKind.CustomImage:
-                ApplyCustomImage(settings, introPass);
+                ApplyCustomImage(settings);
                 break;
             case BackgroundKind.CurrentScreen:
-                ApplyImageBackground(settings, isPreview, Math.Clamp(settings.CurrentScreenZoom, 1.0, 1.8) * BaseScaleFactor(settings), kind, introPass);
+                ApplyImageBackground(settings, isPreview, Math.Clamp(settings.CurrentScreenZoom, 1.0, 1.8) * BaseScaleFactor(settings), kind);
                 break;
             default:
-                ApplySolidColor(settings, introPass);
+                ApplySolidColor(settings);
                 break;
         }
 
-        ApplyLayerDecorations(settings, introPass);
+        ApplyLayerDecorations(settings);
 
         ApplyVeil(0, animate: false);
-
-        if (introPass)
-        {
-            _lastKind = (int)kind;
-            _appliedOnce = true;
-            return;
-        }
 
         var sourceChanged = !ReferenceEquals(oldSource, TargetImage.Source)
             || kind != (BackgroundKind)_lastKind;
@@ -187,286 +155,7 @@ public partial class BackgroundLayer : UserControl
         _appliedOnce = true;
     }
 
-    public void PrepareForIntro(Bitmap? priorScreenshot = null)
-    {
-
-        _introActive = false;
-        _pendingApply = false;
-
-        _introGeneration++;
-        StopIntroTimeline();
-
-        _wallpaperRequestId++;
-        _pendingImageToken = null;
-
-        ClearImageSource(TargetImage);
-        ClearImageSource(PriorImage);
-        ClearImageSource(IntroCover);
-        _targetBitmap = null;
-        _fadingBitmap = null;
-        _introBitmap = null;
-
-        TargetImage.Transitions = null;
-        SolidFill.Transitions = null;
-
-        SolidFill.Background = GetSolidBrush(Plugin.Settings?.BackgroundColor);
-        TargetImage.Opacity = 0;
-        SolidFill.Opacity = 1;
-        FilterGroup.Opacity = 0;
-
-        _targetScale.ScaleX = 1;
-        _targetScale.ScaleY = 1;
-
-        if (priorScreenshot is not null)
-        {
-            _introBitmap = priorScreenshot;
-            IntroCover.Source = priorScreenshot;
-            IntroCover.Opacity = 1;
-        }
-        else
-        {
-            IntroCover.Opacity = 0;
-        }
-    }
-
-    private void HideLayersForIntro()
-    {
-        TargetImage.Transitions = null;
-        SolidFill.Transitions = null;
-        TargetImage.Opacity = 0;
-
-        FilterGroup.Opacity = 0;
-    }
-
-    public async Task PlayIntroAsync(PluginSettings settings, Action? onTargetReveal,
-            Bitmap? priorScreenshot = null, Action<double>? onIntroFrame = null)
-    {
-        _ = priorScreenshot;
-        if (_disposed) return;
-
-        _introActive = true;
-        _pendingApply = false;
-
-        var generation = ++_introGeneration;
-
-        try
-        {
-            await PlayIntroCoreAsync(settings, generation, onTargetReveal, onIntroFrame);
-        }
-        catch (Exception ex)
-        {
-
-            BackgroundDiagnostics.Write("intro-error", "play-intro", ex);
-            if (generation == _introGeneration)
-                RecoverFromFailedIntro();
-        }
-        finally
-        {
-
-            if (generation == _introGeneration && _introActive)
-                StopIntroTimeline();
-        }
-    }
-
-    private async Task PlayIntroCoreAsync(PluginSettings settings, int generation, Action? onTargetReveal,
-            Action<double>? onIntroFrame)
-    {
-
-        HideLayersForIntro();
-
-        for (var i = 0; i < 90 && !_attached && !_disposed; i++)
-            await Task.Delay(16);
-
-        if (generation != _introGeneration) return;
-        if (_disposed) return;
-
-        var kind = (BackgroundKind)settings.BackgroundKind;
-        var speed = Math.Clamp(settings.AnimationSpeed, 0.5, 2.0);
-        var fadeMs = Scaled(FadeMs, speed);
-
-        var zoom = kind switch
-        {
-            BackgroundKind.Wallpaper => Math.Clamp(settings.WallpaperZoom, 1.0, 1.6) * BaseScaleFactor(settings),
-            BackgroundKind.CurrentScreen => Math.Clamp(settings.CurrentScreenZoom, 1.0, 1.8) * BaseScaleFactor(settings),
-            _ => BaseScaleFactor(settings),
-        };
-
-        Apply(settings, isPreview: false);
-
-        StopIntroTimeline();
-        TargetImage.Transitions = null;
-        SolidFill.Transitions = null;
-        TargetImage.Opacity = 0;
-        SolidFill.Opacity = 0;
-
-        SolidFill.Opacity = 1;
-
-        RunIntroTimeline(kind, fadeMs, zoom, onTargetReveal, onIntroFrame);
-        await Task.Delay(fadeMs + 40);
-    }
-
-    private void RunIntroTimeline(BackgroundKind kind, int fadeMs, double zoom,
-            Action? onTargetReveal, Action<double>? onIntroFrame)
-    {
-        StopIntroTimeline();
-        _introActive = true;
-
-        var cts = new CancellationTokenSource();
-        _introCts = cts;
-
-        var fadeEase = new CubicEaseOut();
-        var bitmapBackground = kind is BackgroundKind.Wallpaper or BackgroundKind.CurrentScreen
-            or BackgroundKind.CustomImage;
-
-        var depth = Math.Clamp((Plugin.Settings?.BaseLayer?.DepthZoom ?? 100) / 100.0, 1.0, 1.8);
-        var fromZoom = bitmapBackground ? Math.Max(1.0, zoom * depth) : 1.0;
-        _targetScale.ScaleX = fromZoom;
-        _targetScale.ScaleY = fromZoom;
-
-        var revealed = false;
-        var total = Math.Max(16, fadeMs);
-        var sw = Stopwatch.StartNew();
-
-        DispatcherTimer? timer = null;
-        timer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) =>
-        {
-
-            try
-            {
-                if (cts.IsCancellationRequested)
-                {
-                    timer?.Stop();
-                    return;
-                }
-
-                var progress = Math.Clamp(sw.Elapsed.TotalMilliseconds / total, 0, 1);
-                var eased = fadeEase.Ease(progress);
-
-                if (!revealed)
-                {
-                    revealed = true;
-                    onTargetReveal?.Invoke();
-                }
-
-                if (bitmapBackground)
-                {
-                    var currentZoom = fromZoom + (zoom - fromZoom) * eased;
-                    _targetScale.ScaleX = currentZoom;
-                    _targetScale.ScaleY = currentZoom;
-                    TargetImage.Opacity = eased;
-                }
-                else
-                {
-                    SolidFill.Opacity = eased;
-                }
-
-                if (FilterGroup.IsVisible)
-                    FilterGroup.Opacity = _filterOpacity * eased;
-
-                IntroCover.Opacity = 1 - eased;
-
-                onIntroFrame?.Invoke(eased);
-
-                if (progress < 1) return;
-
-                timer?.Stop();
-                if (ReferenceEquals(_introCts, cts)) _introCts = null;
-                cts.Dispose();
-                CompleteIntro(kind, zoom);
-            }
-            catch (Exception ex)
-            {
-
-                BackgroundDiagnostics.Write("intro-error", "timeline-tick", ex);
-                timer?.Stop();
-                if (ReferenceEquals(_introCts, cts)) _introCts = null;
-                try { cts.Cancel(); } catch { }
-                try { cts.Dispose(); } catch { }
-                try
-                {
-                    CompleteIntro(kind, zoom);
-                }
-                catch (Exception completeEx)
-                {
-                    BackgroundDiagnostics.Write("intro-error", "complete-intro", completeEx);
-                    RecoverFromFailedIntro();
-                }
-            }
-        });
-
-        timer.Start();
-    }
-
-    private void CompleteIntro(BackgroundKind kind, double zoom)
-    {
-        TargetImage.Transitions = null;
-        SolidFill.Transitions = null;
-
-        ClearImageSource(IntroCover);
-        _introBitmap = null;
-
-        TargetImage.Opacity = kind == BackgroundKind.SolidColor ? 0 : 1;
-        SolidFill.Opacity = 1;
-
-        var finalZoom = kind == BackgroundKind.SolidColor ? 1 : zoom;
-        _targetScale.ScaleX = finalZoom;
-        _targetScale.ScaleY = finalZoom;
-
-        FilterGroup.Opacity = FilterGroup.IsVisible ? _filterOpacity : 0;
-
-        _introActive = false;
-        if (_pendingApply)
-        {
-            _pendingApply = false;
-            if (Plugin.Settings is { } settings)
-                Apply(settings, _appliedIsPreview);
-        }
-    }
-
-    private void StopIntroTimeline()
-    {
-
-        _introActive = false;
-        _pendingApply = false;
-
-        var cts = _introCts;
-        _introCts = null;
-        if (cts is null) return;
-        cts.Cancel();
-        cts.Dispose();
-    }
-
-    private void RecoverFromFailedIntro()
-    {
-
-        StopIntroTimeline();
-
-        try
-        {
-            TargetImage.Transitions = null;
-            SolidFill.Transitions = null;
-            ClearImageSource(IntroCover);
-            _introBitmap = null;
-
-            var kind = Plugin.Settings is { } settings
-                            ? (BackgroundKind)settings.BackgroundKind
-                            : BackgroundKind.SolidColor;
-            TargetImage.Opacity = kind == BackgroundKind.SolidColor
-                ? 0
-                : (_targetBitmap is not null ? 1 : 0);
-            SolidFill.Opacity = 1;
-        }
-        catch
-        {
-
-        }
-    }
-
-    private static int Scaled(int baseMs, double speed)
-            => Math.Max(16, (int)Math.Round(baseMs / Math.Clamp(speed, 0.5, 2.0)));
-
-    private void ApplyImageBackground(PluginSettings settings, bool isPreview, double zoom, BackgroundKind kind,
-            bool introPass)
+    private void ApplyImageBackground(PluginSettings settings, bool isPreview, double zoom, BackgroundKind kind)
     {
         var token = WallpaperService.SnapshotToken;
         var radius = settings.WallpaperBlurRadius;
@@ -486,7 +175,7 @@ public partial class BackgroundLayer : UserControl
         if (!reusable && !pending)
             _pendingImageLoad = LoadImageBackgroundAsync(settings, isPreview, token, modeKey, radius, (int)kind);
 
-        ApplyImagePresentation(settings, zoom, introPass);
+        ApplyImagePresentation(settings, zoom);
     }
 
     private async Task LoadImageBackgroundAsync(PluginSettings settings, bool isPreview, string token,
@@ -522,7 +211,7 @@ public partial class BackgroundLayer : UserControl
         if (bitmap is null)
         {
 
-            if (Plugin.Settings is { } fallback) ApplySolidColor(fallback, _introActive);
+            if (Plugin.Settings is { } fallback) ApplySolidColor(fallback);
             return;
         }
 
@@ -533,31 +222,23 @@ public partial class BackgroundLayer : UserControl
         _appliedImageFile = null;
         _lastKind = kind;
 
-        if (!_introActive && _introCts is null)
-        {
-            TargetImage.Opacity = 1;
-
-            PriorImage.Opacity = 0;
-            DisposeFadingFrame();
-        }
+        TargetImage.Opacity = 1;
+        PriorImage.Opacity = 0;
+        DisposeFadingFrame();
     }
 
-    private void ApplyImagePresentation(PluginSettings settings, double zoom, bool introPass)
+    private void ApplyImagePresentation(PluginSettings settings, double zoom)
     {
         _targetScale.ScaleX = zoom;
         _targetScale.ScaleY = zoom;
         TargetImage.Stretch = Stretch.UniformToFill;
         SolidFill.Background = GetSolidBrush(settings.BackgroundColor);
 
-        if (introPass) return;
-
         SolidFill.Opacity = 1;
-
-        if (_introCts is null)
-            TargetImage.Opacity = _targetBitmap is not null ? 1 : 0;
+        TargetImage.Opacity = _targetBitmap is not null ? 1 : 0;
     }
 
-    private void ApplyCustomImage(PluginSettings settings, bool introPass)
+    private void ApplyCustomImage(PluginSettings settings)
     {
         _wallpaperRequestId++;
         _pendingImageToken = null;
@@ -592,7 +273,7 @@ public partial class BackgroundLayer : UserControl
 
             if (bitmap is null)
             {
-                ApplySolidColor(settings, introPass);
+                ApplySolidColor(settings);
                 return;
             }
 
@@ -610,13 +291,11 @@ public partial class BackgroundLayer : UserControl
         };
 
         SolidFill.Background = GetSolidBrush(settings.BackgroundColor);
-        if (introPass) return;
-
         SolidFill.Opacity = 1;
         TargetImage.Opacity = 1;
     }
 
-    private void ApplySolidColor(PluginSettings settings, bool introPass)
+    private void ApplySolidColor(PluginSettings settings)
     {
         _wallpaperRequestId++;
         _pendingImageToken = null;
@@ -627,12 +306,8 @@ public partial class BackgroundLayer : UserControl
 
         ReplaceTarget(null);
         SolidFill.Background = GetSolidBrush(settings.BackgroundColor);
-        if (!introPass)
-        {
-
-            TargetImage.Opacity = 0;
-            SolidFill.Opacity = 1;
-        }
+        TargetImage.Opacity = 0;
+        SolidFill.Opacity = 1;
 
         _targetScale.ScaleX = 1;
         _targetScale.ScaleY = 1;
@@ -642,7 +317,7 @@ public partial class BackgroundLayer : UserControl
     private static double BaseScaleFactor(PluginSettings settings)
             => Math.Clamp((settings.BaseLayer?.Scale ?? 100) / 100.0, 0.5, 2.0);
 
-    private void ApplyLayerDecorations(PluginSettings settings, bool introPass)
+    private void ApplyLayerDecorations(PluginSettings settings)
     {
         var baseLayer = settings.BaseLayer;
         if (baseLayer is not null)
@@ -652,10 +327,10 @@ public partial class BackgroundLayer : UserControl
             ApplyTintOverlay(BaseTint, baseLayer.TintColor, baseLayer.TintStrength);
         }
 
-        ApplyFilterLayer(settings, introPass);
+        ApplyFilterLayer(settings);
     }
 
-    private void ApplyFilterLayer(PluginSettings settings, bool introPass)
+    private void ApplyFilterLayer(PluginSettings settings)
     {
         var layer = settings.FilterLayer;
         if (layer is null || !layer.Enabled)
@@ -668,7 +343,7 @@ public partial class BackgroundLayer : UserControl
         FilterGroup.IsVisible = true;
         _filterOpacity = Math.Clamp(layer.Opacity / 100.0, 0, 1);
 
-        FilterGroup.Opacity = introPass ? 0 : _filterOpacity;
+        FilterGroup.Opacity = _filterOpacity;
 
         var scale = Math.Clamp(layer.Scale / 100.0, 0.5, 2.0);
         _filterScale.ScaleX = scale;
@@ -809,20 +484,11 @@ public partial class BackgroundLayer : UserControl
 
         if (previous is not null)
         {
-            if (_introActive)
-            {
-
-                DisposeBitmapLater(previous);
-            }
-            else
-            {
-
-                DisposeFadingFrame();
-                if (!ReferenceEquals(PriorImage.Source, previous)) ClearImageSource(PriorImage);
-                _fadingBitmap = previous;
-                PriorImage.Source = previous;
-                PriorImage.Opacity = 1;
-            }
+            DisposeFadingFrame();
+            if (!ReferenceEquals(PriorImage.Source, previous)) ClearImageSource(PriorImage);
+            _fadingBitmap = previous;
+            PriorImage.Source = previous;
+            PriorImage.Opacity = 1;
         }
 
         TargetImage.Source = next;
@@ -1025,24 +691,12 @@ public partial class BackgroundLayer : UserControl
     {
         if (_disposed || !_appliedOnce || Plugin.Settings is not { } settings) return;
 
-        if (_introActive)
-        {
-            _pendingApply = true;
-
-            Apply(settings, _appliedIsPreview);
-            return;
-        }
-
         Apply(settings, _appliedIsPreview);
     }
 
     public void ReleaseBitmaps()
     {
 
-        _introActive = false;
-        _pendingApply = false;
-        _introGeneration++;
-        StopIntroTimeline();
         _wallpaperRequestId++;
         _pendingImageToken = null;
         _pendingImageLoad = null;

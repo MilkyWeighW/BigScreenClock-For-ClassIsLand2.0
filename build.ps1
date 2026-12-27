@@ -152,7 +152,14 @@ function New-CipxPackage([string]$OutputDir) {
         if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
     }
 
-    $hash = (Get-FileHash -LiteralPath $package -Algorithm MD5).Hash
+    $md5 = [Security.Cryptography.MD5]::Create()
+    try {
+        $hash = -join ($md5.ComputeHash([IO.File]::ReadAllBytes($package)) |
+            ForEach-Object { $_.ToString('X2') })
+    }
+    finally {
+        $md5.Dispose()
+    }
     $json = '{"' + [IO.Path]::GetFileName($package) + '":"' + $hash + '"}'
     $summary = "`n<!-- CLASSISLAND_PKG_MD5 $json -->`r`n"
     $utf8 = New-Object System.Text.UTF8Encoding($false)

@@ -40,7 +40,8 @@ public partial class FullScreenClockViewModel
         _weekCoursesDate = now.Date;
         _weekCoursesHiddenMask = layout.CourseHiddenMask;
         _weekCoursesRefreshCountdown = 15;
-        WeekCoursesText = BuildWeekCoursesText(now, layout.CourseHiddenMask);
+        try { WeekCoursesText = BuildWeekCoursesText(now, layout.CourseHiddenMask); }
+        catch { WeekCoursesText = "暂无剩余课程"; }
     }
 
     private string BuildWeekCoursesText(DateTime now, int hiddenMask)
@@ -56,7 +57,7 @@ public partial class FullScreenClockViewModel
         var builder = new StringBuilder();
         for (var date = today.AddDays(1); date <= today.AddDays(daysUntilSunday); date = date.AddDays(1))
         {
-            var plan = ResolveWeekPlan(lessons, profile, date, now);
+            var plan = ResolveWeekPlan(lessons, profile, date);
             if (plan is null) continue;
 
             var lines = BuildWeekCourseDayLines(profile, plan, hiddenMask);
@@ -73,14 +74,13 @@ public partial class FullScreenClockViewModel
     private static ClassPlan? ResolveWeekPlan(
         ILessonsService? lessons,
         Profile? profile,
-        DateTime date,
-        DateTime now)
+        DateTime date)
     {
         if (profile is not null)
         {
             if (profile.IsTempClassPlanGroupEnabled &&
                 profile.TempClassPlanGroupId is { } groupId &&
-                profile.TempClassPlanGroupExpireTime > now)
+                profile.TempClassPlanGroupExpireTime > date)
             {
                 var tempGroupPlan = FindPlanInGroup(profile, groupId, date, lessons);
                 if (tempGroupPlan is not null) return tempGroupPlan;

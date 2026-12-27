@@ -34,8 +34,6 @@
 <Image x:Name="PriorImage" Stretch="UniformToFill" Opacity="0"
                    RenderTransformOrigin="0.5,0.5"/>
 
-<Image x:Name="IntroCover" Stretch="UniformToFill" Opacity="0"/>
-
 <Border x:Name="Veil"/>
         </Grid>
     </Border>
