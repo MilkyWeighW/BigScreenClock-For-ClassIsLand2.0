@@ -43,7 +43,6 @@ public partial class SettingsPage
     public bool IsDateSelected => IsComponentSelected("date");
     public bool IsWeatherSelected => IsComponentSelected("weather");
     public bool IsRainSelected => IsComponentSelected("rainMerge");
-    public bool IsCountdownSelected => IsComponentSelected("countdownMerge");
     public bool IsTextSelected => IsComponentSelected("textMerge");
     public bool IsAlertDetailSelected => IsComponentSelected("alertDetail");
     public bool IsReminderSelected => IsComponentSelected("reminderPanel");
@@ -62,7 +61,6 @@ public partial class SettingsPage
         OnPropertyChanged(nameof(IsDateSelected));
         OnPropertyChanged(nameof(IsWeatherSelected));
         OnPropertyChanged(nameof(IsRainSelected));
-        OnPropertyChanged(nameof(IsCountdownSelected));
         OnPropertyChanged(nameof(IsTextSelected));
         OnPropertyChanged(nameof(IsAlertDetailSelected));
         OnPropertyChanged(nameof(IsReminderSelected));

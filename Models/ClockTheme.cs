@@ -27,8 +27,6 @@ public sealed class ClockThemePalette
 
     public required string TextFaint { get; init; }
 
-    public required string Countdown { get; init; }
-
     public required string Divider { get; init; }
 
     public required string ButtonForeground { get; init; }
@@ -77,7 +75,6 @@ public static class ClockTheme
         TextSecondary = "#AAFFFFFF",
         TextMuted = "#66FFFFFF",
         TextFaint = "#40FFFFFF",
-        Countdown = "#FFFFDD",
         Divider = "#66FFFFFF",
 
         ButtonForeground = "#FFFFFF",
@@ -104,7 +101,6 @@ public static class ClockTheme
         TextSecondary = "#99000000",
         TextMuted = "#66000000",
         TextFaint = "#40000000",
-        Countdown = "#8A6D00",
         Divider = "#55000000",
 
         ButtonForeground = "#000000",

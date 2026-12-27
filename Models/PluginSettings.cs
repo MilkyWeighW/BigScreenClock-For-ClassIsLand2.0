@@ -946,7 +946,7 @@ public class PluginSettings : INotifyPropertyChanged
 
     private static readonly string[] OverlappingComponentIds =
         {
-        "weather", "date", "countdownMerge", "rainMerge", "textMerge", "reminderPanel",
+        "weather", "date", "rainMerge", "textMerge", "reminderPanel",
     };
 
     public void MigrateOverlappingComponentDefaults()

@@ -13,7 +13,6 @@ public sealed class ClockBrushes
     public IBrush TextSecondary { get; }
     public IBrush TextMuted { get; }
     public IBrush TextFaint { get; }
-    public IBrush Countdown { get; }
     public IBrush Divider { get; }
     public IBrush ButtonForeground { get; }
     public IBrush ButtonBackground { get; }
@@ -32,7 +31,6 @@ public sealed class ClockBrushes
         TextSecondary = Solid(p.TextSecondary);
         TextMuted = Solid(p.TextMuted);
         TextFaint = Solid(p.TextFaint);
-        Countdown = Solid(p.Countdown);
         Divider = Solid(p.Divider);
         ButtonForeground = Solid(p.ButtonForeground);
         ButtonBackground = Solid(p.ButtonBackground);
