@@ -45,22 +45,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         set => SetProperty(ref _courseInfoText, value);
     }
 
-    private double _courseProgress;
-
-    public double CourseProgress
-    {
-        get => _courseProgress;
-        set => SetProperty(ref _courseProgress, value);
-    }
-
-    private bool _showCourseProgress;
-
-    public bool ShowCourseProgress
-    {
-        get => _showCourseProgress;
-        set => SetProperty(ref _showCourseProgress, value);
-    }
-
     public int CourseInfoFontSize
     {
         get => _courseInfoFontSize;
@@ -763,16 +747,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             CourseInfoText = "";
         }
 
-        if (current != null)
-        {
-            CourseProgress = ProgressCalculator.Calc(time, current.Start, current.End);
-            ShowCourseProgress = true;
-        }
-        else
-        {
-            ShowCourseProgress = false;
-            CourseProgress = 0;
-        }
     }
 
     private string FormatBellTime(TimeSlot slot)

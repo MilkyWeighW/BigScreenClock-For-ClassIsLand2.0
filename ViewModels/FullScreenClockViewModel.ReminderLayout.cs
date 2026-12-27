@@ -34,7 +34,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
     private bool _showWeatherRow;
     private bool _mergeRain;
-    private bool _mergeCountdown;
     private bool _mergeText;
 
     public bool ShowWeatherInFirstRow
@@ -55,17 +54,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         {
             if (_mergeRain == value) return;
             _mergeRain = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public bool ShowCountdownMergedInFirstRow
-    {
-        get => _mergeCountdown;
-        private set
-        {
-            if (_mergeCountdown == value) return;
-            _mergeCountdown = value;
             OnPropertyChanged();
         }
     }
@@ -98,10 +86,9 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     {
         bool weather = ShowWeatherRow;
         bool rain = ShowRainReminder;
-        bool countdown = ShowCountdownRow;
         bool text = ShowTextRow;
 
-        bool rainMerged = false, countdownMerged = false, textMerged = false;
+        bool rainMerged = false, textMerged = false;
         const double spacing = 36;
         var threshold = MergeThreshold;
 
@@ -111,8 +98,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
             TryMerge(used, rain, rain ? IconWidth(ComponentFontSizeOf("rainMerge")) + 6 + TextWidthFor("rainMerge", RainReminderTitle) : 0,
                 spacing, threshold, ref used, ref rainMerged);
-            TryMerge(used, countdown, countdown ? IconWidth(ComponentFontSizeOf("countdownMerge")) + 6 + TextWidthFor("countdownMerge", CountdownText) : 0,
-                spacing, threshold, ref used, ref countdownMerged);
             TryMerge(used, text, text ? TextWidthFor("textMerge", ReminderText) : 0,
                 spacing, threshold, ref used, ref textMerged);
         }
@@ -121,10 +106,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
             rainMerged = true;
         }
-        else if (countdown)
-        {
-            countdownMerged = true;
-        }
         else if (text)
         {
             textMerged = true;
@@ -132,11 +113,9 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
         ShowWeatherInFirstRow = weather;
         ShowRainMergedInFirstRow = rainMerged;
-        ShowCountdownMergedInFirstRow = countdownMerged;
         ShowTextMergedInFirstRow = textMerged;
 
         OnPropertyChanged(nameof(ShowRainReminderPanel));
-        OnPropertyChanged(nameof(ShowCountdownPanel));
         OnPropertyChanged(nameof(ShowTextPanel));
         OnPropertyChanged(nameof(ShowReminderPanel));
     }
@@ -235,20 +214,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     }
     public bool HasDateSubtitle => !string.IsNullOrEmpty(_dateSubtitle);
 
-    private string? _countdownSubtitle;
-    public string? CountdownSubtitle
-    {
-        get => _countdownSubtitle;
-        private set
-        {
-            if (_countdownSubtitle == value) return;
-            _countdownSubtitle = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(HasCountdownSubtitle));
-        }
-    }
-    public bool HasCountdownSubtitle => !string.IsNullOrEmpty(_countdownSubtitle);
-
     private void UpdateWeatherSubtitle()
     {
         string? s = null;
@@ -281,18 +246,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             else if (now.Day == 1) s = "新的一个月，加油 (ง •̀_•́)ง";
         }
         DateSubtitle = s;
-    }
-
-    private void UpdateCountdownSubtitle()
-    {
-        string? s = null;
-        if (_settings.ShowEmojiSubtitles && _reminderData.CountdownRemaining is { } remaining)
-        {
-            var digits = new string(remaining.Where(char.IsDigit).ToArray());
-            if (int.TryParse(digits, out var days) && days is > 0 and <= 30)
-                s = "冲刺啦，冲鸭 (๑•̀ㅂ•́)و✧";
-        }
-        CountdownSubtitle = s;
     }
 
     private static double? ParseTemp(string? t)

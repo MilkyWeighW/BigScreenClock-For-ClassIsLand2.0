@@ -61,7 +61,6 @@ public class PluginSettings : INotifyPropertyChanged
     private bool _showReminderPanel = true;
     private bool _showWeatherReminder = true;
     private bool _showAlertsReminder = true;
-    private bool _showCountdown = true;
     private bool _showTextReminder = true;
     private bool _showRainReminder = true;
     private bool _showEmojiSubtitles = true;
@@ -687,12 +686,6 @@ public class PluginSettings : INotifyPropertyChanged
         set { _showAlertsReminder = value; OnPropertyChanged(); }
     }
 
-    public bool ShowCountdownReminder
-    {
-        get => _showCountdown;
-        set { _showCountdown = value; OnPropertyChanged(); }
-    }
-
     public bool ShowTextReminder
     {
         get => _showTextReminder;
@@ -1012,7 +1005,6 @@ public class PluginSettings : INotifyPropertyChanged
         Move("reminderPanel", ShowReminderPanel);
         Move("weather", ShowWeatherReminder);
         Move("alertDetail", ShowAlertsReminder);
-        Move("countdownMerge", ShowCountdownReminder);
         Move("textMerge", ShowTextReminder);
         Move("rainMerge", ShowRainReminder);
         Move("earthquake", ShowEarthquakeReminder);
@@ -1023,7 +1015,6 @@ public class PluginSettings : INotifyPropertyChanged
         ShowReminderPanel = true;
         ShowWeatherReminder = true;
         ShowAlertsReminder = true;
-        ShowCountdownReminder = true;
         ShowTextReminder = true;
         ShowRainReminder = true;
         ShowEarthquakeReminder = true;

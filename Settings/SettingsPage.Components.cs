@@ -50,7 +50,6 @@ public partial class SettingsPage
     public bool IsVolumeSelected => IsComponentSelected("volume");
     public bool IsCounterSelected => IsComponentSelected("counter");
     public bool IsCourseSelected => IsComponentSelected("course");
-    public bool IsProgressSelected => IsComponentSelected("progress");
     public bool IsEarthquakeSelected => IsComponentSelected("earthquake");
     public bool IsImageSelected => IsComponentSelected("image");
 
@@ -70,7 +69,6 @@ public partial class SettingsPage
         OnPropertyChanged(nameof(IsVolumeSelected));
         OnPropertyChanged(nameof(IsCounterSelected));
         OnPropertyChanged(nameof(IsCourseSelected));
-        OnPropertyChanged(nameof(IsProgressSelected));
         OnPropertyChanged(nameof(IsEarthquakeSelected));
         OnPropertyChanged(nameof(IsImageSelected));
     }

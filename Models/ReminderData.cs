@@ -3,10 +3,6 @@ namespace LargeScreenClockRevived.Models;
 public class ReminderData
 {
 
-    public string? CountdownTitle { get; set; }
-
-    public string? CountdownRemaining { get; set; }
-
     public string? TextContent { get; set; }
 
     public string? WeatherIcon { get; set; }
@@ -15,7 +11,6 @@ public class ReminderData
 
     public List<AlertInfo> Alerts { get; } = new();
 
-    public bool HasCountdown => !string.IsNullOrWhiteSpace(CountdownTitle) || !string.IsNullOrWhiteSpace(CountdownRemaining);
     public bool HasText => !string.IsNullOrWhiteSpace(TextContent);
     public bool HasWeather => !string.IsNullOrWhiteSpace(WeatherText);
     public bool HasAlerts => Alerts.Count > 0;

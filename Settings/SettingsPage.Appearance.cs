@@ -189,12 +189,6 @@ public partial class SettingsPage
         set { _settings.ShowAlertsReminder = value; OnPropertyChanged(nameof(ShowAlertsReminder)); }
     }
 
-    public bool ShowCountdownReminder
-    {
-        get => _settings.ShowCountdownReminder;
-        set { _settings.ShowCountdownReminder = value; OnPropertyChanged(nameof(ShowCountdownReminder)); }
-    }
-
     public bool ShowTextReminder
     {
         get => _settings.ShowTextReminder;

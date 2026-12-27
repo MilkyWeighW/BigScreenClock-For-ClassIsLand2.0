@@ -432,7 +432,6 @@ public partial class ClockSurface : UserControl
 
         Set(WeatherHost, v => v.ShowWeatherInFirstRow);
         Set(RainHost, v => v.ShowRainMergedInFirstRow);
-        Set(CountdownHost, v => v.ShowCountdownMergedInFirstRow);
         Set(TextHost, v => v.ShowTextMergedInFirstRow);
         Set(AlertDetailHost, v => v.HasExpandedAlert);
         Set(EarthquakeHost, v => v.ShowEarthquakeAlert);
@@ -440,7 +439,6 @@ public partial class ClockSurface : UserControl
         Set(VolumeHost, null);
         Set(CourseHost, null);
         Set(ReminderPanelHost, null);
-        Set(ProgressHost, null);
         Set(QuoteHost, null);
         Set(CustomTextHost, v => !string.IsNullOrWhiteSpace(v.CustomText));
 
@@ -733,7 +731,7 @@ public partial class ClockSurface : UserControl
     {
         if (Plugin.Settings is not { } settings) return;
 
-        var ordered = new[] { WeatherHost, RainHost, CountdownHost, TextHost }
+        var ordered = new[] { WeatherHost, RainHost, TextHost }
             .OrderBy(h => EffectiveOrder(settings, h.ComponentId))
             .ToArray();
 
@@ -763,13 +761,11 @@ public partial class ClockSurface : UserControl
 
         if (e.PropertyName is nameof(FullScreenClockViewModel.ShowWeatherInFirstRow)
                     or nameof(FullScreenClockViewModel.ShowRainMergedInFirstRow)
-                    or nameof(FullScreenClockViewModel.ShowCountdownMergedInFirstRow)
                     or nameof(FullScreenClockViewModel.ShowTextMergedInFirstRow)
                     or nameof(FullScreenClockViewModel.HasExpandedAlert)
                     or nameof(FullScreenClockViewModel.ShowDecibelMeter)
                     or nameof(FullScreenClockViewModel.ShowCourseInfo)
                     or nameof(FullScreenClockViewModel.ShowReminderPanel)
-                    or nameof(FullScreenClockViewModel.ShowCourseProgress)
                     or nameof(FullScreenClockViewModel.ShowEarthquakeAlert)
                     or nameof(FullScreenClockViewModel.CustomText))
         {

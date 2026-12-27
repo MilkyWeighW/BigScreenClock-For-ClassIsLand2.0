@@ -52,17 +52,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     public string WeatherText => _reminderData.WeatherText ?? "";
     public string ReminderText => _reminderData.TextContent ?? "";
 
-    public string CountdownText
-    {
-        get
-        {
-            var title = _reminderData.CountdownTitle;
-            var remaining = _reminderData.CountdownRemaining;
-            if (string.IsNullOrEmpty(title)) return remaining ?? "";
-            return string.IsNullOrEmpty(remaining) ? title : $"{title}   {remaining}";
-        }
-    }
-
     public ObservableCollection<AlertDisplayItem> AlertItems { get; } = new();
 
     private string? _expandedAlertDetail;
@@ -82,14 +71,12 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     public bool ShowWeatherRow => _settings.ShowWeatherReminder && _reminderData.HasWeather;
 
     public bool ShowAlertsRow => _reminderData.HasAlerts;
-    public bool ShowCountdownRow => _settings.ShowCountdownReminder && _reminderData.HasCountdown;
     public bool ShowTextRow => _settings.ShowTextReminder && _reminderData.HasText;
 
     public bool ShowRainReminderPanel => ShowRainReminder && !ShowRainMergedInFirstRow;
-    public bool ShowCountdownPanel => ShowCountdownRow && !ShowCountdownMergedInFirstRow;
     public bool ShowTextPanel => ShowTextRow && !ShowTextMergedInFirstRow;
     public bool ShowReminderPanel => _settings.ShowReminderPanel
-        && (ShowAlertsRow || ShowRainReminderPanel || ShowCountdownPanel || ShowTextPanel);
+        && (ShowAlertsRow || ShowRainReminderPanel || ShowTextPanel);
 
     private EarthquakeAlert? _earthquakeAlert;
 
@@ -194,34 +181,27 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             var profile = compService?.CurrentComponents;
             if (profile is null) return;
 
-            string? title = null, remaining = null;
             var texts = new List<string>();
             foreach (var line in profile.Lines)
                 foreach (var child in line.Children)
-                    CollectComponents(child, ref title, ref remaining, texts);
+                    CollectComponents(child, texts);
 
-            _reminderData.CountdownTitle = title;
-            _reminderData.CountdownRemaining = remaining;
             _reminderData.TextContent = texts.Count > 0 ? string.Join("\n", texts) : null;
             NotifyReminderChanged();
         }
         catch { }
     }
 
-    private void CollectComponents(
-            ComponentSettings c,
-            ref string? title, ref string? remaining, List<string> texts)
+    private void CollectComponents(ComponentSettings c, List<string> texts)
     {
         if (c.Settings is not null)
         {
-            var (t, r, txt) = CiComponentsReader.Extract(c.Settings, NowVirtual);
-            if (!string.IsNullOrEmpty(t)) title ??= t;
-            if (!string.IsNullOrEmpty(r)) remaining ??= r;
-            if (!string.IsNullOrEmpty(txt)) texts.Add(txt!);
+            var txt = CiComponentsReader.Extract(c.Settings);
+            if (!string.IsNullOrEmpty(txt)) texts.Add(txt);
         }
         if (c.Children is not null)
             foreach (var child in c.Children)
-                CollectComponents(child, ref title, ref remaining, texts);
+                CollectComponents(child, texts);
     }
 
     private async void RefreshWeather()
@@ -313,16 +293,13 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(RainReminderTitle));
         OnPropertyChanged(nameof(ShowRainReminder));
         OnPropertyChanged(nameof(ReminderText));
-        OnPropertyChanged(nameof(CountdownText));
         OnPropertyChanged(nameof(ShowWeatherRow));
         OnPropertyChanged(nameof(ShowAlertsRow));
-        OnPropertyChanged(nameof(ShowCountdownRow));
         OnPropertyChanged(nameof(ShowTextRow));
         OnPropertyChanged(nameof(ShowReminderPanel));
         OnPropertyChanged(nameof(RainSubtitle));
         OnPropertyChanged(nameof(HasRainSubtitle));
         UpdateWeatherSubtitle();
-        UpdateCountdownSubtitle();
         UpdateReminderMerge();
         OnPropertyChanged(nameof(ShowReminderPanel));
     }

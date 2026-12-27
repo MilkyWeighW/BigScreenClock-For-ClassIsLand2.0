@@ -67,7 +67,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     private static readonly IBrush[] SlotReachedBrushesDark = BuildReachedBrushes(false);
     private static readonly IBrush[] SlotReachedBrushesLight = BuildReachedBrushes(true);
 
-    private IBrush? _progressFillBrush;
     private IBrush? _rainColorBrush;
 
     private IThemeService? _ciThemeService;
@@ -161,7 +160,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         }
         else if (args.PropertyName is nameof(PluginSettings.ShowReminderPanel)
             or nameof(PluginSettings.ShowWeatherReminder)
-            or nameof(PluginSettings.ShowCountdownReminder)
             or nameof(PluginSettings.ShowTextReminder)
             or nameof(PluginSettings.ShowRainReminder))
         {
@@ -194,7 +192,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
             OnPropertyChanged(nameof(HasRainSubtitle));
             UpdateWeatherSubtitle();
             UpdateDateSubtitle();
-            UpdateCountdownSubtitle();
         }
         else if (args.PropertyName is nameof(PluginSettings.ShowBellTime))
         {
@@ -225,14 +222,9 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         {
 
             ClockThemeApplier.SyncAccent(_settings, _settings.FollowClassIslandAccent ? CiThemeReader.TryReadAccentColor() : null);
-            _progressFillBrush = null;
-            OnPropertyChanged(nameof(ProgressFillBrush));
         }
         else if (args.PropertyName is nameof(PluginSettings.ThemeAccentColor))
         {
-
-            _progressFillBrush = null;
-            OnPropertyChanged(nameof(ProgressFillBrush));
             OnPropertyChanged(nameof(NoiseLevelTextBrush));
             OnPropertyChanged(nameof(CountNormalForeground));
             OnPropertyChanged(nameof(CountNoisyForeground));
@@ -294,7 +286,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
 
     public string BackgroundColor => _settings.BackgroundColor;
     public string FontColor => _settings.FontColor;
-    public string ProgressColor => _settings.ProgressColor;
     public string CourseInfoColor => _settings.CourseInfoColor;
     public string NoiseTitleColor => _settings.NoiseTitleColor;
     public string RainColor => _settings.RainColor;
@@ -308,11 +299,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
 
     private const string DefaultClockFont = "Microsoft YaHei UI, SimHei, sans-serif";
 
-    public IBrush ProgressFillBrush
-            => _progressFillBrush ??= new SolidColorBrush(Color.Parse(ClockThemeApplier.ResolveProgressColor(_settings)));
-
-    public IBrush ProgressTrackBrush => Chrome.VolumeTrack;
-
     public IBrush RainColorBrush => _rainColorBrush ??= new SolidColorBrush(Color.Parse(RainColor));
 
     private bool IsPrecipitationWeather => _weatherCode is { } code && CiWeatherReader.RainCodes.Contains(code);
@@ -323,9 +309,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     {
         OnPropertyChanged(nameof(BackgroundColor));
         OnPropertyChanged(nameof(FontColor));
-        OnPropertyChanged(nameof(ProgressColor));
-        OnPropertyChanged(nameof(ProgressFillBrush));
-        OnPropertyChanged(nameof(ProgressTrackBrush));
         OnPropertyChanged(nameof(CourseInfoColor));
         OnPropertyChanged(nameof(NoiseTitleColor));
         OnPropertyChanged(nameof(RainColor));
@@ -344,12 +327,9 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     {
         Chrome = ClockBrushes.From(ClockThemeApplier.ResolvePalette(_settings, CiIsDark));
 
-        _progressFillBrush = null;
         _rainColorBrush = null;
         OnPropertyChanged(nameof(Chrome));
         OnPropertyChanged(nameof(NoiseLevelTrackBrush));
-        OnPropertyChanged(nameof(ProgressTrackBrush));
-        OnPropertyChanged(nameof(ProgressFillBrush));
         OnPropertyChanged(nameof(RainColorBrush));
         OnPropertyChanged(nameof(WeatherBrush));
         RefreshSemanticColors();

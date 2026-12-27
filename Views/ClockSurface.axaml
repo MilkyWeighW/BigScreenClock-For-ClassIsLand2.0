@@ -60,19 +60,6 @@
                     </StackPanel>
                     </views:ComponentHost>
 
-                    <views:ComponentHost x:Name="CountdownHost" ComponentId="countdownMerge" VerticalAlignment="Center">
-                    <StackPanel x:Name="CountdownBlock" Spacing="2">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <controls1:FluentIcon Glyph="&#xF361;" FontSize="{StaticResource ComponentFontSize}" VerticalAlignment="Center"
-                                       Foreground="White"/>
-                            <TextBlock Text="{Binding CountdownText}" FontSize="{StaticResource ComponentFontSize}"
-                                       Foreground="White" VerticalAlignment="Center" TextWrapping="NoWrap"/>
-                        </StackPanel>
-                        <TextBlock Text="{Binding CountdownSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White"
-                                   IsVisible="{Binding HasCountdownSubtitle}" Margin="2,0,0,0"/>
-                    </StackPanel>
-                    </views:ComponentHost>
-
                     <views:ComponentHost x:Name="TextHost" ComponentId="textMerge" VerticalAlignment="Center">
                     <StackPanel x:Name="ReminderTextBlock" Orientation="Horizontal" Spacing="6">
                         <TextBlock Text="{Binding ReminderText}" FontSize="{StaticResource ComponentFontSize}"
@@ -346,15 +333,6 @@
                                        IsVisible="{Binding HasRainSubtitle}"/>
                         </StackPanel>
 
-                        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowCountdownPanel}">
-                            <controls1:FluentIcon Glyph="&#xF361;" FontSize="{StaticResource ComponentFontSize}" VerticalAlignment="Center"
-                                       Foreground="White"/>
-                            <TextBlock Text="{Binding CountdownText}" FontSize="{StaticResource ComponentFontSize}"
-                                       Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                            <TextBlock Text="{Binding CountdownSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White" VerticalAlignment="Center"
-                                       IsVisible="{Binding HasCountdownSubtitle}"/>
-                        </StackPanel>
-
                         <TextBlock Text="{Binding ReminderText}" FontSize="{StaticResource ComponentFontSize}" Foreground="White"
                                    TextWrapping="Wrap" IsVisible="{Binding ShowTextPanel}"/>
 
@@ -393,20 +371,6 @@
                    MaxWidth="{Binding CustomTextMaxWidth}"/>
         </views:ComponentHost>
 
-<views:ComponentHost x:Name="ProgressHost" ComponentId="progress" Grid.Row="1">
-        <ProgressBar Minimum="0" Maximum="100" Value="{Binding CourseProgress}"
-                     Height="7"
-                     Foreground="{Binding ProgressFillBrush}" Background="{Binding ProgressTrackBrush}">
-            <ProgressBar.Template>
-                <ControlTemplate TargetType="ProgressBar">
-                    <Grid>
-                        <Border x:Name="PART_Track" Background="{TemplateBinding Background}"/>
-                        <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}"/>
-                    </Grid>
-                </ControlTemplate>
-            </ProgressBar.Template>
-        </ProgressBar>
-        </views:ComponentHost>
         </Grid>
 
 <Grid x:Name="EarthquakeAlertLayer" Grid.RowSpan="2"

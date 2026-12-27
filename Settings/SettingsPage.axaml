@@ -285,24 +285,6 @@
                                         </StackPanel>
                                     </controls2:SettingsExpanderItem.Footer>
                                 </controls2:SettingsExpanderItem>
-                                <controls2:SettingsExpanderItem Content="进度条颜色"
-                                    IsVisible="{Binding IsProgressSelected}">
-                                    <controls2:SettingsExpanderItem.Footer>
-                                        <StackPanel Orientation="Horizontal" Spacing="10">
-                                            <TextBlock Text="{Binding ProgressColorHex}" FontSize="12"
-                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                       VerticalAlignment="Center"/>
-                                            <cp:ColorPicker Color="{Binding ProgressColorValue}"
-                                                            IsAccentColorsVisible="False" Width="90" Height="28">
-                                                <cp:ColorPicker.Content>
-                                                    <Border Background="{Binding ProgressColorBrush}" CornerRadius="3"
-                                                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                                                            BorderThickness="1"/>
-                                                </cp:ColorPicker.Content>
-                                            </cp:ColorPicker>
-                                        </StackPanel>
-                                    </controls2:SettingsExpanderItem.Footer>
-                                </controls2:SettingsExpanderItem>
                                 <controls2:SettingsExpanderItem Content="降水提醒颜色"
                                     IsVisible="{Binding IsRainSelected}">
                                     <controls2:SettingsExpanderItem.Footer>
