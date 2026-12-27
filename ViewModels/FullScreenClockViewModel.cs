@@ -200,6 +200,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         {
 
             UpdateCourseInfo(NowVirtual);
+            RefreshCustomText(NowVirtual);
         }
         else if (args.PropertyName is nameof(PluginSettings.DateStyle)
                  or nameof(PluginSettings.ClassicalDateTemplate))
@@ -244,6 +245,10 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
                 ApplyThemePalette();
                 RefreshAppearanceBindings();
             });
+        }
+        else if (args.PropertyName is nameof(PluginSettings.ComponentLayouts))
+        {
+            RefreshCustomText(NowVirtual);
         }
     }
 
@@ -330,6 +335,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         OnPropertyChanged(nameof(CourseInfoFontSize));
         OnPropertyChanged(nameof(CountFontSize));
         OnPropertyChanged(nameof(WindowTitle));
+        RefreshCustomText(NowVirtual);
     }
 
     private static bool CiIsDark => Application.Current?.ActualThemeVariant != ThemeVariant.Light;
@@ -524,6 +530,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         RefreshClockFont();
 
         RefreshComponents();
+        RefreshCustomText(CiTimeService.Now);
     }
 
     public void Dispose()

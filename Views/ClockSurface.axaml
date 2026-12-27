@@ -383,6 +383,16 @@
 
         </Grid>
 
+<views:ComponentHost x:Name="CustomTextHost" ComponentId="customText" Grid.RowSpan="2"
+                     HorizontalAlignment="Center" VerticalAlignment="Center"
+                     IsHitTestVisible="False">
+        <TextBlock Text="{Binding CustomText}" Foreground="{Binding CustomTextBrush}"
+                   TextAlignment="{Binding CustomTextAlignment}"
+                   FontSize="{StaticResource ComponentFontSize}" FontWeight="SemiBold"
+                   TextWrapping="Wrap" MinWidth="{Binding CustomTextMinWidth}"
+                   MaxWidth="{Binding CustomTextMaxWidth}"/>
+        </views:ComponentHost>
+
 <views:ComponentHost x:Name="ProgressHost" ComponentId="progress" Grid.Row="1">
         <ProgressBar Minimum="0" Maximum="100" Value="{Binding CourseProgress}"
                      Height="7"

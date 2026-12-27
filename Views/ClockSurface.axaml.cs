@@ -442,6 +442,7 @@ public partial class ClockSurface : UserControl
         Set(ReminderPanelHost, null);
         Set(ProgressHost, null);
         Set(QuoteHost, null);
+        Set(CustomTextHost, v => !string.IsNullOrWhiteSpace(v.CustomText));
 
         SetStickerVisibility();
     }
@@ -769,7 +770,8 @@ public partial class ClockSurface : UserControl
                     or nameof(FullScreenClockViewModel.ShowCourseInfo)
                     or nameof(FullScreenClockViewModel.ShowReminderPanel)
                     or nameof(FullScreenClockViewModel.ShowCourseProgress)
-                    or nameof(FullScreenClockViewModel.ShowEarthquakeAlert))
+                    or nameof(FullScreenClockViewModel.ShowEarthquakeAlert)
+                    or nameof(FullScreenClockViewModel.CustomText))
         {
             ApplyComponentVisibility();
             ApplyBodyPositions();

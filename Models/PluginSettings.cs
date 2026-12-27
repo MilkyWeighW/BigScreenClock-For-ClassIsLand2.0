@@ -817,6 +817,13 @@ public class PluginSettings : INotifyPropertyChanged
                 layout.OffsetX = 1;
                 layout.OffsetY = -10;
                 break;
+            case "customText":
+                layout.TextContent = "自定义文本\n{date} {time}";
+                layout.FontSize = 32;
+                layout.FontWeight = 600;
+                layout.FontColor = "#ffffff";
+                layout.TextAlignment = 1;
+                break;
         }
     }
 

@@ -40,6 +40,11 @@ public sealed class ComponentLayout : INotifyPropertyChanged
     private int _fontWeight;
     private int _textMaterial;
     private string _materialTint = "";
+    private string _textContent = "";
+    private string _textCarousel = "";
+    private double _textCarouselSeconds;
+    private string _fontColor = "";
+    private int _textAlignment;
 
     public double StretchX
     {
@@ -86,6 +91,41 @@ public sealed class ComponentLayout : INotifyPropertyChanged
     {
         get => _materialTint;
         set => Set(ref _materialTint, value ?? "");
+    }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public string TextContent
+    {
+        get => _textContent;
+        set => Set(ref _textContent, value ?? "");
+    }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public string TextCarousel
+    {
+        get => _textCarousel;
+        set => Set(ref _textCarousel, value ?? "");
+    }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double TextCarouselSeconds
+    {
+        get => _textCarouselSeconds;
+        set => Set(ref _textCarouselSeconds, value <= 0 ? 0 : Math.Clamp(value, 2, 120));
+    }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public string FontColor
+    {
+        get => _fontColor;
+        set => Set(ref _fontColor, value ?? "");
+    }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int TextAlignment
+    {
+        get => _textAlignment;
+        set => Set(ref _textAlignment, Math.Clamp(value, 0, 2));
     }
 
     public double Scale
@@ -136,7 +176,12 @@ public sealed class ComponentLayout : INotifyPropertyChanged
             FontSize <= 0 &&
             FontWeight == 0 &&
             TextMaterial == 0 &&
-            string.IsNullOrEmpty(MaterialTint);
+            string.IsNullOrEmpty(MaterialTint) &&
+            string.IsNullOrEmpty(TextContent) &&
+            string.IsNullOrEmpty(TextCarousel) &&
+            TextCarouselSeconds <= 0 &&
+            string.IsNullOrEmpty(FontColor) &&
+            TextAlignment == 0;
 
     public void Reset()
     {
@@ -151,6 +196,11 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         FontWeight = 0;
         TextMaterial = 0;
         MaterialTint = "";
+        TextContent = "";
+        TextCarousel = "";
+        TextCarouselSeconds = 0;
+        FontColor = "";
+        TextAlignment = 0;
     }
 
     private void Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
@@ -182,6 +232,7 @@ new("date", "日期", "日期与星期", "\uE304"),
         new("rainMerge", "降雨提醒（顶部）", "顶部降雨提醒", "\uF453", DefaultEnabled: false),
         new("countdownMerge", "倒计时（顶部）", "顶部倒计时", "\uE161", DefaultEnabled: false),
         new("textMerge", "文本提醒（顶部）", "顶部文本", "\uE3E4", DefaultEnabled: false),
+        new("customText", "自定义文本", "多行文本、变量与轮播", "\uE8D2", DefaultEnabled: false),
         new("alertDetail", "预警详情", "顶部预警详情", "\uE9E4"),
         new("reminderPanel", "提醒面板", "左上提醒面板", "\uE025", DefaultEnabled: false),
         new("volume", "教室音量", "音量与分贝", "\uF00D"),

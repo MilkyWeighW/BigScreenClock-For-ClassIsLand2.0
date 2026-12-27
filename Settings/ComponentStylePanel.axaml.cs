@@ -2,8 +2,10 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using LargeScreenClockRevived.Models;
+using LargeScreenClockRevived.ViewModels;
 
 namespace LargeScreenClockRevived.Settings;
 
@@ -102,6 +104,9 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
 
     public bool IsSticker => !string.IsNullOrWhiteSpace(_componentId)
                                  && ComponentIds.TryGetImageInstanceId(_componentId, out _);
+
+    public bool IsCustomText => string.Equals(_componentId, FullScreenClockViewModel.CustomTextComponentId,
+        StringComparison.Ordinal);
 
     public void Reset()
     {
@@ -222,6 +227,85 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
         }
     }
 
+    public string TextContent
+    {
+        get => _layout?.TextContent ?? "";
+        set
+        {
+            if (_layout is null) return;
+            var next = value ?? "";
+            if (string.Equals(_layout.TextContent, next, StringComparison.Ordinal)) return;
+            _layout.TextContent = next;
+            OnPropertyChanged(nameof(TextContent));
+        }
+    }
+
+    public string TextCarousel
+    {
+        get => _layout?.TextCarousel ?? "";
+        set
+        {
+            if (_layout is null) return;
+            var next = value ?? "";
+            if (string.Equals(_layout.TextCarousel, next, StringComparison.Ordinal)) return;
+            _layout.TextCarousel = next;
+            OnPropertyChanged(nameof(TextCarousel));
+        }
+    }
+
+    public double TextCarouselSeconds
+    {
+        get => _layout is { TextCarouselSeconds: > 0 } ? _layout.TextCarouselSeconds : 6;
+        set
+        {
+            if (_layout is null) return;
+            var next = Math.Clamp(value, 2, 120);
+            if (Math.Abs(_layout.TextCarouselSeconds - next) < 1e-6) return;
+            _layout.TextCarouselSeconds = next;
+            OnPropertyChanged(nameof(TextCarouselSecondsText));
+        }
+    }
+
+    public string TextCarouselSecondsText => $"{TextCarouselSeconds:0.#} 秒";
+
+    public int TextAlignmentIndex
+    {
+        get => _layout?.TextAlignment ?? 0;
+        set
+        {
+            if (_layout is null) return;
+            var clamped = Math.Clamp(value, 0, 2);
+            if (_layout.TextAlignment == clamped) return;
+            _layout.TextAlignment = clamped;
+            OnPropertyChanged(nameof(TextAlignmentIndex));
+        }
+    }
+
+    public Color FontColorValue
+    {
+        get
+        {
+            var hex = string.IsNullOrWhiteSpace(_layout?.FontColor)
+                ? Plugin.Settings?.FontColor
+                : _layout.FontColor;
+            return Color.TryParse(hex, out var color) ? color : Colors.White;
+        }
+        set
+        {
+            if (_layout is null) return;
+            var hex = $"#{value.R:X2}{value.G:X2}{value.B:X2}";
+            if (string.Equals(_layout.FontColor, hex, StringComparison.OrdinalIgnoreCase)) return;
+            _layout.FontColor = hex;
+            OnPropertyChanged(nameof(FontColorValue));
+            OnPropertyChanged(nameof(FontColorHex));
+            OnPropertyChanged(nameof(FontColorBrush));
+        }
+    }
+
+    public string FontColorHex => $"#{FontColorValue.R:X2}{FontColorValue.G:X2}{FontColorValue.B:X2}";
+
+    public IBrush FontColorBrush => new SolidColorBrush(FontColorValue);
+
     private static string FormatRatio(double value)
         => value.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
 
@@ -246,6 +330,15 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(FontWeightIndex));
             OnPropertyChanged(nameof(TextMaterialIndex));
             OnPropertyChanged(nameof(IsSticker));
+            OnPropertyChanged(nameof(IsCustomText));
+            OnPropertyChanged(nameof(TextContent));
+            OnPropertyChanged(nameof(TextCarousel));
+            OnPropertyChanged(nameof(TextCarouselSeconds));
+            OnPropertyChanged(nameof(TextCarouselSecondsText));
+            OnPropertyChanged(nameof(TextAlignmentIndex));
+            OnPropertyChanged(nameof(FontColorValue));
+            OnPropertyChanged(nameof(FontColorHex));
+            OnPropertyChanged(nameof(FontColorBrush));
         }
         finally
         {
