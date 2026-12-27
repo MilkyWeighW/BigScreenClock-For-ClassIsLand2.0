@@ -54,6 +54,7 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
     public DecibelMeterService(PluginSettings settings)
     {
         _settings = settings;
+        if (WaveInCapture.DeviceCount == 0) _noiseLevelText = "×";
     }
 
     public event EventHandler<NoiseEventRaisedEventArgs>? NoiseEventRaised;
@@ -113,7 +114,9 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
             int count = WaveInCapture.DeviceCount;
             if (count == 0)
             {
-                NoiseLevelText = "未检测到麦克风";
+                IsMonitoring = false;
+                StatusMessage = "未检测到麦克风";
+                NoiseLevelText = "×";
                 return;
             }
 
@@ -130,6 +133,7 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
                     var deviceId = idx < 0 ? uint.MaxValue : (uint)idx;
                     wi.Start(deviceId, bufferMs, OnDataAvailable, ex => OnRecordingStopped(wi, ex));
 
+                    NoiseLevelText = "等待检测...";
                     IsMonitoring = true;
                     _lastDataReceived = DateTime.Now;
                     return;
@@ -141,12 +145,15 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
                 }
             }
 
-            NoiseLevelText = "无法打开任何麦克风";
+            IsMonitoring = false;
+            StatusMessage = "无法打开任何麦克风";
+            NoiseLevelText = "×";
         }
         catch (Exception ex)
         {
             IsMonitoring = false;
-            NoiseLevelText = $"麦克风错误: {ex.Message}";
+            StatusMessage = $"麦克风错误: {ex.Message}";
+            NoiseLevelText = "×";
         }
     }
 
@@ -238,7 +245,11 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
         Dispatcher.UIThread.Post(() => IsMonitoring = false);
         if (exception != null)
         {
-            Dispatcher.UIThread.Post(() => StatusMessage = $"录音异常: {exception.Message}");
+            Dispatcher.UIThread.Post(() =>
+            {
+                StatusMessage = $"录音异常: {exception.Message}";
+                NoiseLevelText = "×";
+            });
         }
     }
 

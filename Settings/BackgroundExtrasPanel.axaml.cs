@@ -15,7 +15,6 @@ public partial class BackgroundExtrasPanel : UserControl
     private bool _updatingZoom;
     private bool _updatingDim;
     private bool _updatingBlurRadius;
-    private bool _servicesHooked;
 
     public BackgroundExtrasPanel()
     {
@@ -39,13 +38,11 @@ public partial class BackgroundExtrasPanel : UserControl
         Loaded += (_, _) =>
         {
             HookSettings();
-            HookServiceEvents();
             Refresh();
         };
         Unloaded += (_, _) =>
         {
             UnhookSettings();
-            UnhookServiceEvents();
         };
     }
 
@@ -67,22 +64,6 @@ public partial class BackgroundExtrasPanel : UserControl
         _settings = null;
     }
 
-    private void HookServiceEvents()
-    {
-        if (_servicesHooked) return;
-        _servicesHooked = true;
-        WallpaperService.RefreshStateChanged += OnRefreshStateChanged;
-        WallpaperService.SnapshotChanged += OnSnapshotChanged;
-    }
-
-    private void UnhookServiceEvents()
-    {
-        if (!_servicesHooked) return;
-        _servicesHooked = false;
-        WallpaperService.RefreshStateChanged -= OnRefreshStateChanged;
-        WallpaperService.SnapshotChanged -= OnSnapshotChanged;
-    }
-
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(PluginSettings.BackgroundKind)
@@ -92,10 +73,6 @@ public partial class BackgroundExtrasPanel : UserControl
             or nameof(PluginSettings.WallpaperBlurRadius))
             Refresh();
     }
-
-    private void OnRefreshStateChanged(object? sender, EventArgs e) => UpdateWallpaperStatus();
-
-    private void OnSnapshotChanged(object? sender, EventArgs e) => UpdateWallpaperStatus();
 
     private void Refresh()
     {
