@@ -7,6 +7,7 @@ param(
     [switch]$NoRestore,
     [switch]$Clean,
     [switch]$NoPackage,
+    [switch]$Test,
     [switch]$Help
 )
 
@@ -15,6 +16,7 @@ $ErrorActionPreference = 'Stop'
 
 $root = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 $project = Join-Path $root 'LargeScreenClockRevived.csproj'
+$testProject = Join-Path $root 'tests\LargeScreenClockRevived.Tests\LargeScreenClockRevived.Tests.csproj'
 
 function Write-Step([string]$Text) {
     Write-Host "`n==> $Text" -ForegroundColor Cyan
@@ -68,6 +70,13 @@ function Resolve-SevenZip {
     return $null
 }
 
+function Test-DotNetRuntime([string]$DotNetRoot, [int]$MajorVersion) {
+    $runtimeDir = Join-Path $DotNetRoot 'shared\Microsoft.NETCore.App'
+    if (-not (Test-Path -LiteralPath $runtimeDir)) { return $false }
+    return [bool](Get-ChildItem -LiteralPath $runtimeDir -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match "^$MajorVersion\." })
+}
+
 function Read-ProjectValue([string]$Tag, [string]$Fallback) {
     $text = Get-Content -Raw -LiteralPath $project
     $match = [regex]::Match($text, "<$Tag>\s*([^<]+)\s*</$Tag>")
@@ -92,12 +101,16 @@ Usage: powershell -File ./build.ps1 [options]
   -NoRestore                      Skip restore and build with existing assets.
   -Clean                          Clean the selected configuration first.
   -NoPackage                      Build the DLL only; skip CIPX packaging.
+  -Test                           Run the test suite after building.
   -Help                           Show this help.
 '@ | Write-Host
     exit 0
 }
 
 if (-not (Test-Path -LiteralPath $project)) { Stop-Build "Project not found: $project" }
+if ($Test -and -not (Test-Path -LiteralPath $testProject)) {
+    Stop-Build "Test project not found: $testProject"
+}
 
 $sdk = Resolve-DotNet
 $dotnet = $sdk.Exe
@@ -181,7 +194,8 @@ try {
 
     if (-not $NoRestore) {
         Write-Step 'Restore'
-        & $dotnet restore $project -v:minimal
+        $restoreProject = if ($Test) { $testProject } else { $project }
+        & $dotnet restore $restoreProject -v:minimal
         if ($LASTEXITCODE -ne 0) { Stop-Build 'dotnet restore failed.' $LASTEXITCODE }
     }
 
@@ -191,6 +205,32 @@ try {
     if (-not $Dev) { $buildArgs += '-p:DevBuild=0' }
     & $dotnet @buildArgs
     if ($LASTEXITCODE -ne 0) { Stop-Build 'dotnet build failed.' $LASTEXITCODE }
+
+    if ($Test) {
+        Write-Step "Test $Configuration"
+        $testArgs = @('test', $testProject, '-c', $Configuration, '--no-restore', '-v:minimal',
+            '-p:UsedAvaloniaProducts=', '-p:CreateCipx=false')
+        if (-not $Dev) { $testArgs += '-p:DevBuild=0' }
+        $sdkRoot = Split-Path -Parent $dotnet
+        $rollForwardApplied = -not (Test-DotNetRuntime $sdkRoot 8)
+        $previousRollForward = $env:DOTNET_ROLL_FORWARD
+        try {
+            if ($rollForwardApplied) { $env:DOTNET_ROLL_FORWARD = 'Major' }
+            & $dotnet @testArgs
+            $testExitCode = $LASTEXITCODE
+        }
+        finally {
+            if ($rollForwardApplied) {
+                if ($null -eq $previousRollForward) {
+                    Remove-Item Env:DOTNET_ROLL_FORWARD -ErrorAction SilentlyContinue
+                }
+                else {
+                    $env:DOTNET_ROLL_FORWARD = $previousRollForward
+                }
+            }
+        }
+        if ($testExitCode -ne 0) { Stop-Build 'dotnet test failed.' $testExitCode }
+    }
 }
 finally {
     if ($mutexHeld) { try { $mutex.ReleaseMutex() } catch { } }

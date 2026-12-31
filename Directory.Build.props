@@ -1,0 +1,7 @@
+<Project>
+
+    <PropertyGroup Condition="'$(MSBuildProjectName)' == 'LargeScreenClockRevived'">
+        <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
+    </PropertyGroup>
+
+</Project>
