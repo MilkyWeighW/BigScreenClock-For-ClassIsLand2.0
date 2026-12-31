@@ -3,6 +3,7 @@ using ClassIsland.Core.Abstractions;
 using ClassIsland.Core.Attributes;
 using ClassIsland.Core.Extensions.Registry;
 using ClassIsland.Shared.Helpers;
+using Avalonia.Threading;
 using LargeScreenClockRevived.Helpers;
 using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.Services;
@@ -19,30 +20,34 @@ public class Plugin : PluginBase
     public static IServiceProvider? ServiceProvider { get; set; }
     public static string? ConfigFolder { get; private set; }
 
-    private static readonly System.Timers.Timer SettingsSaveDebouncer =
-            new(1000) { AutoReset = false };
-
-    private static bool _saveDebouncerHooked;
+    private static SettingsPersistence? _settingsPersistence;
     private static bool _processExitHooked;
 
     public static void SaveSettings()
-    {
-        if (Settings == null || ConfigFolder == null) return;
-        var path = Path.Combine(ConfigFolder, "Settings.json");
+        => RequestSettingsSave(_settingsPersistence);
 
-        _ = SettingsStore.SaveAsync(path, Settings);
+    private static void RequestSettingsSave(SettingsPersistence? persistence)
+    {
+        if (persistence is null) return;
+
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => RequestSettingsSaveOnUiThread(persistence));
+            return;
+        }
+
+        RequestSettingsSaveOnUiThread(persistence);
     }
 
-    private static void FlushSettingsNow()
+    private static void RequestSettingsSaveOnUiThread(SettingsPersistence persistence)
     {
         try
         {
-            if (Settings is null || ConfigFolder is null) return;
-            SettingsStore.SaveNow(Path.Combine(ConfigFolder, "Settings.json"), Settings);
+            persistence.RequestSave();
         }
-        catch
+        catch (Exception ex)
         {
-
+            System.Diagnostics.Debug.WriteLine($"[Plugin] 请求保存设置失败：{ex}");
         }
     }
 
@@ -82,31 +87,34 @@ public class Plugin : PluginBase
 
         if (Settings is { } loadedSettings)
         {
-            try { PresetStore.TrimInflatedPresets(loadedSettings); } catch { }
-        }
-
-        if (!_saveDebouncerHooked)
-        {
-            _saveDebouncerHooked = true;
-            SettingsSaveDebouncer.Elapsed += (_, _) =>
+            try { PresetStore.TrimInflatedPresets(loadedSettings); }
+            catch (Exception ex)
             {
-                try { SaveSettings(); } catch { }
-            };
+                System.Diagnostics.Debug.WriteLine($"[Plugin] 清理预设失败：{ex}");
+            }
         }
 
-        Settings.PropertyChanged += (_, _) =>
-        {
-            SettingsSaveDebouncer.Stop();
-            SettingsSaveDebouncer.Start();
-        };
+        var settingsPersistence = new SettingsPersistence(settingsPath, Settings);
+        _settingsPersistence = settingsPersistence;
+        Settings.PropertyChanged += (_, _) => RequestSettingsSave(settingsPersistence);
 
         if (!_processExitHooked)
         {
             _processExitHooked = true;
-            AppDomain.CurrentDomain.ProcessExit += (_, _) => FlushSettingsNow();
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                try { _settingsPersistence?.FlushForExit(); }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[Plugin] 退出前保存设置失败：{ex}");
+                }
+            };
         }
 
         services.AddSingleton(Settings);
+        services.AddSingleton(settingsPersistence);
+        services.AddHostedService<SettingsPersistence>(provider =>
+            provider.GetRequiredService<SettingsPersistence>());
 
         services.AddSingleton<DecibelMeterService>();
         services.AddSingleton<CameraActivityService>();

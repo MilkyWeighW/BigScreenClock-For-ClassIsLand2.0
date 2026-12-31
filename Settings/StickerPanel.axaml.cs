@@ -172,7 +172,7 @@ public sealed class StickerPanelViewModel : INotifyPropertyChanged
 
     private static void Persist()
     {
-        try { Plugin.SaveSettings(); } catch { }
+        Plugin.SaveSettings();
     }
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
