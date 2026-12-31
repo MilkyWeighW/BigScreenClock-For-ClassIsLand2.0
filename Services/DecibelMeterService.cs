@@ -20,24 +20,31 @@ public sealed class NoiseEventRaisedEventArgs : EventArgs
 public class DecibelMeterService : INotifyPropertyChanged, IDisposable
 {
     private readonly PluginSettings _settings;
+    private readonly object _audioGate = new();
+    private readonly object _processGate = new();
     private readonly NoiseEventDetector _detector = new();
     private WaveInCapture? _waveIn;
     private DateTime _lastDataReceived;
     private System.Timers.Timer? _watchdogTimer;
 
-    private bool _shouldMonitor;
+    private volatile bool _shouldMonitor;
+    private int _captureGeneration;
+    private int _restartScheduled;
 
     private int _restarting;
 
     private int _monitorGeneration;
     private string _noiseLevelText = "等待检测...";
     private double _noiseLevelProgress;
+    private bool _progressSeen;
 
     private double _lastPostedProgress = double.NaN;
     private bool _isMonitoring;
     private string _statusMessage = "";
     private NoiseLevel? _currentSegmentLevel;
     private NoiseLevel? _lastSegmentLevel;
+    private int _activeDeviceId = -1;
+    private string _activeDeviceName = "系统默认麦克风";
 
     private StreamWriter? _logWriter;
     private string? _logPath;
@@ -54,6 +61,7 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
     public DecibelMeterService(PluginSettings settings)
     {
         _settings = settings;
+        _settings.PropertyChanged += OnSettingsChanged;
         if (WaveInCapture.DeviceCount == 0) _noiseLevelText = "×";
     }
 
@@ -62,7 +70,12 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
     public string NoiseLevelText
     {
         get => _noiseLevelText;
-        private set { _noiseLevelText = value; OnPropertyChanged(); }
+        private set
+        {
+            if (string.Equals(_noiseLevelText, value, StringComparison.Ordinal)) return;
+            _noiseLevelText = value;
+            OnPropertyChanged();
+        }
     }
 
     public double NoiseLevelProgress
@@ -70,8 +83,8 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
         get => _noiseLevelProgress;
         private set
         {
-
-            if (Math.Abs(_noiseLevelProgress - value) < 1e-6) return;
+            if (_progressSeen && Math.Abs(_noiseLevelProgress - value) < 1e-6) return;
+            _progressSeen = true;
             _noiseLevelProgress = value;
             OnPropertyChanged();
         }
@@ -80,7 +93,12 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
     public bool IsMonitoring
     {
         get => _isMonitoring;
-        private set { _isMonitoring = value; OnPropertyChanged(); }
+        private set
+        {
+            if (_isMonitoring == value) return;
+            _isMonitoring = value;
+            OnPropertyChanged();
+        }
     }
 
     public string StatusMessage
@@ -95,6 +113,28 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
         private set { _currentSegmentLevel = value; OnPropertyChanged(); }
     }
 
+    public int ActiveDeviceId
+    {
+        get => _activeDeviceId;
+        private set
+        {
+            if (_activeDeviceId == value) return;
+            _activeDeviceId = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string ActiveDeviceName
+    {
+        get => _activeDeviceName;
+        private set
+        {
+            if (string.Equals(_activeDeviceName, value, StringComparison.Ordinal)) return;
+            _activeDeviceName = value;
+            OnPropertyChanged();
+        }
+    }
+
     public void StartMonitoring()
     {
         if (_isMonitoring) return;
@@ -107,35 +147,78 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
         StartWatchdog();
     }
 
+    public void RestartMonitoring()
+    {
+        if (!_shouldMonitor) return;
+
+        lock (_audioGate)
+        {
+            Interlocked.Increment(ref _monitorGeneration);
+            StopMonitoringInternal();
+            StartMonitoringInternal();
+        }
+    }
+
     private void StartMonitoringInternal()
+    {
+        lock (_audioGate)
+        {
+            StartMonitoringCore();
+        }
+    }
+
+    private void StartMonitoringCore()
     {
         try
         {
-            int count = WaveInCapture.DeviceCount;
-            if (count == 0)
+            var count = Math.Max(0, WaveInCapture.DeviceCount);
+            var bufferMs = (int)Math.Clamp(_settings.SamplingIntervalSeconds * 1000, 100, 1000);
+            var preferred = _settings.MicrophoneDeviceId;
+            var preferredName = _settings.MicrophoneDeviceName?.Trim();
+            var candidates = new List<int>();
+            void AddCandidate(int id)
             {
-                IsMonitoring = false;
-                StatusMessage = "未检测到麦克风";
-                NoiseLevelText = "×";
-                return;
+                if (!candidates.Contains(id)) candidates.Add(id);
             }
 
-            var bufferMs = (int)Math.Clamp(_settings.SamplingIntervalSeconds * 1000, 100, 1000);
-            var candidates = new List<int> { -1 };
-            candidates.AddRange(Enumerable.Range(0, count));
+            if (!string.IsNullOrWhiteSpace(preferredName))
+            {
+                if (preferred >= 0 && preferred < count
+                    && string.Equals(WaveInCapture.GetDeviceName(preferred), preferredName, StringComparison.Ordinal))
+                    AddCandidate(preferred);
+
+                for (var i = 0; i < count; i++)
+                    if (string.Equals(WaveInCapture.GetDeviceName(i), preferredName, StringComparison.Ordinal))
+                        AddCandidate(i);
+            }
+
+            if (preferred >= 0 && preferred < count) AddCandidate(preferred);
+            AddCandidate(-1);
+            for (var i = 0; i < count; i++) AddCandidate(i);
+
             foreach (var idx in candidates)
             {
                 WaveInCapture? wi = null;
                 try
                 {
+                    var captureGeneration = Interlocked.Increment(ref _captureGeneration);
                     wi = new WaveInCapture();
                     _waveIn = wi;
                     var deviceId = idx < 0 ? uint.MaxValue : (uint)idx;
-                    wi.Start(deviceId, bufferMs, OnDataAvailable, ex => OnRecordingStopped(wi, ex));
-
+                    var capture = wi;
+                    _lastPostedProgress = double.NaN;
+                    _progressSeen = false;
                     NoiseLevelText = "等待检测...";
                     IsMonitoring = true;
                     _lastDataReceived = DateTime.Now;
+                    ActiveDeviceId = idx;
+                    ActiveDeviceName = WaveInCapture.GetDeviceName(idx);
+                    wi.Start(deviceId, bufferMs,
+                        (buffer, bytes) =>
+                        {
+                            OnDataAvailable(capture, buffer, bytes, captureGeneration);
+                        },
+                        ex => OnRecordingStopped(capture, ex, captureGeneration));
                     return;
                 }
                 catch
@@ -148,6 +231,8 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
             IsMonitoring = false;
             StatusMessage = "无法打开任何麦克风";
             NoiseLevelText = "×";
+            ActiveDeviceId = -1;
+            ActiveDeviceName = "无法打开麦克风";
         }
         catch (Exception ex)
         {
@@ -221,12 +306,22 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
 
     private void StopMonitoringInternal()
     {
+        WaveInCapture? wi;
+        int generation;
 
-        var wi = _waveIn;
-        _waveIn = null;
+        lock (_audioGate)
+        {
+            generation = Interlocked.Increment(ref _captureGeneration);
+            wi = _waveIn;
+            _waveIn = null;
 
-        if (Dispatcher.UIThread.CheckAccess()) IsMonitoring = false;
-        else Dispatcher.UIThread.Post(() => IsMonitoring = false);
+            if (Dispatcher.UIThread.CheckAccess()) IsMonitoring = false;
+            else Dispatcher.UIThread.Post(() =>
+            {
+                if (generation == Volatile.Read(ref _captureGeneration))
+                    IsMonitoring = false;
+            });
+        }
 
         if (wi == null) return;
 
@@ -236,30 +331,71 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
         });
     }
 
-    private void OnRecordingStopped(WaveInCapture capture, Exception? exception)
+    private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (!ReferenceEquals(capture, _waveIn)) return;
+        if (e.PropertyName is nameof(PluginSettings.MicrophoneDeviceId)
+            or nameof(PluginSettings.MicrophoneDeviceName))
+            ScheduleRestartMonitoring();
+    }
 
-        _isMonitoring = false;
+    private void ScheduleRestartMonitoring()
+    {
+        if (!_shouldMonitor) return;
+        if (Interlocked.Exchange(ref _restartScheduled, 1) != 0) return;
 
-        Dispatcher.UIThread.Post(() => IsMonitoring = false);
-        if (exception != null)
+        try
         {
             Dispatcher.UIThread.Post(() =>
             {
-                StatusMessage = $"录音异常: {exception.Message}";
-                NoiseLevelText = "×";
+                Interlocked.Exchange(ref _restartScheduled, 0);
+                RestartMonitoring();
             });
+        }
+        catch
+        {
+            Interlocked.Exchange(ref _restartScheduled, 0);
         }
     }
 
-    private void OnDataAvailable(byte[] buffer, int bytesRecorded)
+    private void OnRecordingStopped(WaveInCapture capture, Exception? exception, int generation)
+    {
+        if (!ReferenceEquals(capture, Volatile.Read(ref _waveIn))) return;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(capture, Volatile.Read(ref _waveIn))
+                || generation != Volatile.Read(ref _captureGeneration))
+                return;
+
+            IsMonitoring = false;
+            if (exception != null)
+            {
+                StatusMessage = $"录音异常: {exception.Message}";
+                NoiseLevelText = "×";
+            }
+        });
+    }
+
+    private void OnDataAvailable(WaveInCapture capture, byte[] buffer, int bytesRecorded, int generation)
     {
         if (!_shouldMonitor) return;
 
-        _lastDataReceived = DateTime.Now;
-        if (bytesRecorded == 0) return;
+        lock (_processGate)
+        {
+            if (!_shouldMonitor
+                || generation != Volatile.Read(ref _captureGeneration)
+                || !ReferenceEquals(capture, Volatile.Read(ref _waveIn)))
+                return;
 
+            _lastDataReceived = DateTime.Now;
+            if (bytesRecorded == 0) return;
+
+            ProcessAudio(buffer, bytesRecorded);
+        }
+    }
+
+    private void ProcessAudio(byte[] buffer, int bytesRecorded)
+    {
         try
         {
             int samples = bytesRecorded / 2;
@@ -521,6 +657,7 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
 
     public void Dispose()
     {
+        _settings.PropertyChanged -= OnSettingsChanged;
         StopMonitoring();
         GC.SuppressFinalize(this);
     }

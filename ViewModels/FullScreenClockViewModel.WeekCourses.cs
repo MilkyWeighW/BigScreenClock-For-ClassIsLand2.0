@@ -99,14 +99,12 @@ public partial class FullScreenClockViewModel
                 return overlayPlan;
         }
 
-        ClassPlan? plan = null;
         if (lessons is not null)
         {
-            try { plan = lessons.GetClassPlanByDate(date, out _); }
+            try { return lessons.GetClassPlanByDate(date, out _); }
             catch { }
         }
 
-        if (plan is not null) return plan;
         return profile is null ? null : FindPlanInGroup(profile, profile.SelectedClassPlanGroupId, date, lessons);
     }
 
@@ -116,7 +114,6 @@ public partial class FullScreenClockViewModel
         DateTime date,
         ILessonsService? lessons)
     {
-        ClassPlan? fallback = null;
         foreach (var plan in profile.ClassPlans.Values)
         {
             if (!plan.IsEnabled || plan.IsOverlay) continue;
@@ -129,10 +126,9 @@ public partial class FullScreenClockViewModel
 
             if (rule.WeekCountDiv <= 0) return plan;
             if (MatchesWeekCycle(rule, date, lessons)) return plan;
-            fallback ??= plan;
         }
 
-        return fallback;
+        return null;
     }
 
     private static bool MatchesWeekCycle(TimeRule rule, DateTime date, ILessonsService? lessons)
@@ -145,13 +141,11 @@ public partial class FullScreenClockViewModel
             var positions = lessons.GetCyclePositionsByDate(date);
             if (positions is null || positions.Count == 0) return true;
 
-            var total = Math.Max(1, rule.WeekCountDivTotal);
-            foreach (var position in positions)
-            {
-                if (position == rule.WeekCountDiv) return true;
-                if ((position - 1) % total + 1 == rule.WeekCountDiv) return true;
-            }
-            return false;
+            // GetCyclePositionsByDate returns 1-based positions ordered from
+            // a 2-week cycle upwards, so index 0 corresponds to a 2-week cycle.
+            var cycleIndex = rule.WeekCountDivTotal - 2;
+            if (cycleIndex < 0 || cycleIndex >= positions.Count) return true;
+            return positions[cycleIndex] == rule.WeekCountDiv;
         }
         catch
         {

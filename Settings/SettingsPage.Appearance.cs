@@ -16,21 +16,6 @@ public partial class SettingsPage
 
     private string CiDataDir => Path.GetFullPath(Path.Combine(Plugin.ConfigFolder!, "..", "..", ".."));
 
-    public int ThemeModeIndex
-    {
-        get => _settings.ThemeMode;
-        set
-        {
-            if (_settings.ThemeMode == value) return;
-            _settings.ThemeMode = value;
-
-            ClockThemeApplier.Apply(_settings, CiIsDark);
-            OnPropertyChanged(nameof(ThemeModeIndex));
-            NotifyAllColorsChanged();
-            ApplyThemeFromSettings();
-        }
-    }
-
     public int DateStyleIndex
     {
         get => _settings.DateStyle;
@@ -83,26 +68,6 @@ public partial class SettingsPage
         }
     }
 
-    public bool IsAppearanceThemeEnabled => !_settings.BackgroundEnabled;
-
-    public bool BackgroundEnabled
-    {
-        get => _settings.BackgroundEnabled;
-        set
-        {
-            if (_settings.BackgroundEnabled == value) return;
-            _settings.BackgroundEnabled = value;
-            OnPropertyChanged(nameof(BackgroundEnabled));
-            OnPropertyChanged(nameof(IsAppearanceThemeEnabled));
-            OnPropertyChanged(nameof(BackgroundSectionOpacity));
-
-            if (value) IsBackgroundSectionExpanded = true;
-            RefreshThemeFromBackground();
-        }
-    }
-
-    public double BackgroundSectionOpacity => _settings.BackgroundEnabled ? 1.0 : 0.4;
-
     public bool IsBackgroundSectionExpanded
     {
         get => _settings.BackgroundSectionExpanded;
@@ -114,28 +79,7 @@ public partial class SettingsPage
         }
     }
 
-    public int BackgroundThemeModeIndex
-    {
-        get => _settings.BackgroundThemeMode;
-        set
-        {
-            if (_settings.BackgroundThemeMode == value) return;
-            _settings.BackgroundThemeMode = value;
-            OnPropertyChanged(nameof(BackgroundThemeModeIndex));
-            RefreshThemeFromBackground();
-        }
-    }
-
-    private void RefreshThemeFromBackground()
-    {
-        if (ClockThemeApplier.Apply(_settings, CiIsDark))
-        {
-            NotifyAllColorsChanged();
-            ApplyThemeFromSettings();
-            return;
-        }
-        SchedulePreviewSync();
-    }
+    private void RefreshBackgroundPreview() => SchedulePreviewSync();
 
     private void ApplyThemeFromSettings()
     {
@@ -154,21 +98,12 @@ public partial class SettingsPage
         OnPropertyChanged(nameof(ProgressColorValue));
         OnPropertyChanged(nameof(ProgressColorBrush));
         OnPropertyChanged(nameof(ProgressColorHex));
-        OnPropertyChanged(nameof(CourseInfoColorValue));
-        OnPropertyChanged(nameof(CourseInfoColorBrush));
-        OnPropertyChanged(nameof(CourseInfoColorHex));
         OnPropertyChanged(nameof(NoiseTitleColorValue));
         OnPropertyChanged(nameof(NoiseTitleColorBrush));
         OnPropertyChanged(nameof(NoiseTitleColorHex));
         OnPropertyChanged(nameof(RainColorValue));
         OnPropertyChanged(nameof(RainColorBrush));
         OnPropertyChanged(nameof(RainColorHex));
-    }
-
-    public bool ShowBellTime
-    {
-        get => _settings.ShowBellTime;
-        set { _settings.ShowBellTime = value; OnPropertyChanged(nameof(ShowBellTime)); }
     }
 
     public bool ShowReminderPanel
@@ -267,6 +202,51 @@ public partial class SettingsPage
         }
     }
 
+    public string HitokotoSeparator
+    {
+        get => _settings.HitokotoSeparator;
+        set
+        {
+            var next = value ?? "";
+            if (string.Equals(_settings.HitokotoSeparator, next, StringComparison.Ordinal)) return;
+            _settings.HitokotoSeparator = next;
+            OnPropertyChanged(nameof(HitokotoSeparator));
+            HitokotoService.Restart();
+        }
+    }
+
+    public int HitokotoOverflowMode
+    {
+        get => _settings.HitokotoOverflowMode;
+        set
+        {
+            var next = Math.Clamp(value, 0, 1);
+            if (_settings.HitokotoOverflowMode == next) return;
+            _settings.HitokotoOverflowMode = next;
+            OnPropertyChanged(nameof(HitokotoOverflowMode));
+            OnPropertyChanged(nameof(IsHitokotoRetryMode));
+            HitokotoService.Restart();
+        }
+    }
+
+    public bool IsHitokotoRetryMode => _settings.HitokotoOverflowMode == 1;
+
+    public double HitokotoMaxLength
+    {
+        get => _settings.HitokotoMaxLength;
+        set
+        {
+            var next = Math.Clamp((int)Math.Round(value), 10, 120);
+            if (_settings.HitokotoMaxLength == next) return;
+            _settings.HitokotoMaxLength = next;
+            OnPropertyChanged(nameof(HitokotoMaxLength));
+            OnPropertyChanged(nameof(HitokotoMaxLengthText));
+            HitokotoService.Restart();
+        }
+    }
+
+    public string HitokotoMaxLengthText => $"{_settings.HitokotoMaxLength} 字";
+
     public bool PauseWhenMinimized
     {
         get => _settings.PauseWhenMinimized;
@@ -286,34 +266,15 @@ public partial class SettingsPage
 
     public string MinimizePauseMinutesText => $"{_settings.MinimizePauseMinutes} 分钟";
 
-    public bool FollowClassIslandAccent
-    {
-        get => _settings.FollowClassIslandAccent;
-        set
-        {
-            if (_settings.FollowClassIslandAccent == value) return;
-            _settings.FollowClassIslandAccent = value;
-            NotifyThemeAccentChanged();
-            OnPropertyChanged(nameof(IsAccentEditable));
-        }
-    }
-
     private const string GlobalFontDefaultLabel = "默认（跟随 ClassIsland）";
+    private IReadOnlyList<string>? _globalFontOptions;
 
-    private static readonly string[] GlobalFontOptions =
-    {
-        GlobalFontDefaultLabel,
-        "Microsoft YaHei", "Microsoft YaHei UI", "SimHei", "SimSun", "KaiTi", "FangSong",
-        "DengXian", "Segoe UI", "Arial", "Times New Roman", "Consolas",
-    };
-
-    public IReadOnlyList<string> GlobalFontFamilyOptions => GlobalFontOptions;
+    public IReadOnlyList<string> GlobalFontFamilyOptions =>
+        _globalFontOptions ??= FontNameMatcher.GetOptions(GlobalFontDefaultLabel);
 
     public string GlobalFontFamilyOption
     {
-        get => string.IsNullOrWhiteSpace(_settings.GlobalFontFamily)
-            ? GlobalFontDefaultLabel
-            : _settings.GlobalFontFamily;
+        get => FontNameMatcher.MatchName(_settings.GlobalFontFamily) ?? GlobalFontDefaultLabel;
         set
         {
             var family = string.Equals(value, GlobalFontDefaultLabel, StringComparison.Ordinal)
@@ -323,54 +284,6 @@ public partial class SettingsPage
             _settings.GlobalFontFamily = family;
             OnPropertyChanged(nameof(GlobalFontFamilyOption));
         }
-    }
-
-    private static readonly Color DefaultAccent = Color.FromRgb(0x00, 0x78, 0xD4);
-
-    private Color AccentColorValue => string.IsNullOrWhiteSpace(_settings.ThemeAccentColor)
-        ? DefaultAccent
-        : DisplayColor(_settings.ThemeAccentColor);
-
-    public IBrush ThemeAccentBrush => new SolidColorBrush(AccentColorValue);
-
-    public Color ThemeAccentColorValue
-    {
-        get => AccentColorValue;
-        set
-        {
-            var hex = value.ToString();
-            if (string.Equals(_settings.ThemeAccentColor, hex, StringComparison.OrdinalIgnoreCase)) return;
-            _settings.ThemeAccentColor = hex;
-            NotifyThemeAccentChanged();
-            _clockViewModel?.RefreshForPreview();
-        }
-    }
-
-    public bool IsAccentEditable => !_settings.FollowClassIslandAccent;
-
-    public string ThemeAccentText
-    {
-        get
-        {
-            if (!string.IsNullOrWhiteSpace(_settings.ThemeAccentColor))
-                return ToHexRgb(AccentColorValue);
-
-            return _settings.FollowClassIslandAccent ? "自动" : "默认色";
-        }
-    }
-
-    public string ThemeAccentHint => _settings.FollowClassIslandAccent
-            ? "跟随 ClassIsland"
-            : "固定颜色";
-
-    private void NotifyThemeAccentChanged()
-    {
-        OnPropertyChanged(nameof(FollowClassIslandAccent));
-        OnPropertyChanged(nameof(ThemeAccentBrush));
-        OnPropertyChanged(nameof(ThemeAccentText));
-        OnPropertyChanged(nameof(ThemeAccentHint));
-        OnPropertyChanged(nameof(ThemeAccentColorValue));
-        OnPropertyChanged(nameof(IsAccentEditable));
     }
 
     public Color RainColorValue
@@ -427,18 +340,6 @@ public partial class SettingsPage
         }
     }
 
-    public Color CourseInfoColorValue
-    {
-        get => DisplayColor(_settings.CourseInfoColor);
-        set
-        {
-            _settings.CourseInfoColor = value.ToString();
-            OnPropertyChanged(nameof(CourseInfoColorValue));
-            OnPropertyChanged(nameof(CourseInfoColorBrush));
-            OnPropertyChanged(nameof(CourseInfoColorHex));
-        }
-    }
-
     public Color NoiseTitleColorValue
     {
         get => DisplayColor(_settings.NoiseTitleColor);
@@ -457,8 +358,6 @@ public partial class SettingsPage
     public string FontColorHex => ToHexRgb(FontColorValue);
     public IBrush ProgressColorBrush => new SolidColorBrush(ProgressColorValue);
     public string ProgressColorHex => ToHexRgb(ProgressColorValue);
-    public IBrush CourseInfoColorBrush => new SolidColorBrush(CourseInfoColorValue);
-    public string CourseInfoColorHex => ToHexRgb(CourseInfoColorValue);
     public IBrush NoiseTitleColorBrush => new SolidColorBrush(NoiseTitleColorValue);
     public string NoiseTitleColorHex => ToHexRgb(NoiseTitleColorValue);
 

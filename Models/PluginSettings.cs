@@ -10,7 +10,7 @@ namespace LargeScreenClockRevived.Models;
 public class PluginSettings : INotifyPropertyChanged
 {
     public const string DefaultHitokotoApiUrl = "https://v1.hitokoto.cn/?encode=json&charset=utf-8";
-    private ObservableCollection<string> _targetCourseNames = new() { "晚自习" };
+    public const double DefaultAnimationSpeed = 1.15;
     private double _quietThreshold = 0.005;
     private double _goodThreshold = 0.015;
     private double _normalThreshold = 0.04;
@@ -18,11 +18,9 @@ public class PluginSettings : INotifyPropertyChanged
     private string _backgroundColor = "#000000";
     private string _fontColor = "#ffffff";
     private string _progressColor = "#4FC3F7";
-    private string _courseInfoColor = "#88ccff";
     private string _noiseTitleColor = "#bbffffff";
     private string _rainColor = "#7FD4FF";
     private bool _showDecibelMeter = true;
-    private bool _showCourseInfo = true;
     private bool _showBellTime = true;
     private bool _showNoisyCounter = true;
     private bool _skipFirst3Min = true;
@@ -39,24 +37,20 @@ public class PluginSettings : INotifyPropertyChanged
     private double _clockPos = 50;
     private double _volumePos = 80;
 
-    private int _courseInfoFontSize = 20;
     private int _countFontSize = 20;
-    private int _themeMode;
 
     private int _paletteVariant = ClockTheme.VariantDark;
-    private bool _backgroundEnabled = false;
     private bool _bgExpanded = true;
     private int _backgroundKind = (int)LargeScreenClockRevived.Models.BackgroundKind.CurrentScreen;
     private double _currentScreenZoom = 1.24;
-    private double _currentScreenDim = -30;
-    private int _backgroundThemeMode;
+    private double _currentScreenDim;
     private string _backgroundImageFile = "";
     private int _bgStretch;
 
-    private double _backgroundDim = -30;
+    private double _backgroundDim;
     private double _wallpaperZoom = 1.15;
     private double _wallpaperBlurRadius = 24;
-    private double _animationSpeed = 1.0;
+    private double _animationSpeed = DefaultAnimationSpeed;
     private string _windowTitle = "大屏时钟";
     private bool _showReminderPanel = true;
     private bool _showWeatherReminder = true;
@@ -65,6 +59,11 @@ public class PluginSettings : INotifyPropertyChanged
     private bool _showRainReminder = true;
     private bool _showEmojiSubtitles = true;
     private string _hitokotoApiUrl = DefaultHitokotoApiUrl;
+    private string _hitokotoSeparator = " · ";
+    private int _hitokotoOverflowMode;
+    private int _hitokotoMaxLength = 48;
+    private int _microphoneDeviceId = -1;
+    private string _microphoneDeviceName = "";
     private bool _showTrayMenuEntry = true;
     private bool _pauseWhenMinimized = true;
     private int _pauseMinutes = 5;
@@ -79,12 +78,8 @@ public class PluginSettings : INotifyPropertyChanged
     private bool _debugWindowedMode;
 #endif
 
-    private ObservableCollection<string> _targetCourseIds = new();
-
     public PluginSettings()
     {
-        _targetCourseNames.CollectionChanged += OnStringCollectionChanged;
-        _targetCourseIds.CollectionChanged += OnStringCollectionChanged;
         _monitoredCameras.CollectionChanged += OnStringCollectionChanged;
         _imageInstances.CollectionChanged += OnImageInstancesChanged;
     }
@@ -102,18 +97,6 @@ public class PluginSettings : INotifyPropertyChanged
         set { _debugWindowedMode = value; OnPropertyChanged(); }
     }
 #endif
-
-    public ObservableCollection<string> TargetCourseNames
-    {
-        get => _targetCourseNames;
-        set => SetStringCollection(ref _targetCourseNames, value, nameof(TargetCourseNames));
-    }
-
-    public ObservableCollection<string> TargetCourseIds
-    {
-        get => _targetCourseIds;
-        set => SetStringCollection(ref _targetCourseIds, value, nameof(TargetCourseIds));
-    }
 
     public double DecibelQuietThreshold
     {
@@ -151,22 +134,10 @@ public class PluginSettings : INotifyPropertyChanged
         set { _fontColor = value; OnPropertyChanged(); }
     }
 
-    public int ThemeMode
-    {
-        get => _themeMode;
-        set { _themeMode = value; OnPropertyChanged(); }
-    }
-
     public int AppliedPaletteVariant
     {
         get => _paletteVariant;
         set { _paletteVariant = value; OnPropertyChanged(); }
-    }
-
-    public bool BackgroundEnabled
-    {
-        get => _backgroundEnabled;
-        set { _backgroundEnabled = value; OnPropertyChanged(); }
     }
 
     public bool BackgroundSectionExpanded
@@ -187,12 +158,6 @@ public class PluginSettings : INotifyPropertyChanged
             _adjustingLayout = value;
             OnPropertyChanged();
         }
-    }
-
-    public int BackgroundThemeMode
-    {
-        get => _backgroundThemeMode;
-        set { _backgroundThemeMode = Math.Clamp(value, 0, 2); OnPropertyChanged(); }
     }
 
     public string BackgroundImageFile
@@ -315,23 +280,7 @@ public class PluginSettings : INotifyPropertyChanged
         ComponentLayouts.Remove(instance.ComponentId);
     }
 
-    private bool _followAccent = true;
-
-    public bool FollowClassIslandAccent
-    {
-        get => _followAccent;
-        set { _followAccent = value; OnPropertyChanged(); }
-    }
-
-    private string _themeAccentColor = "#005A9E";
-
     private string _globalFontFamily = "";
-
-    public string ThemeAccentColor
-    {
-        get => _themeAccentColor;
-        set { _themeAccentColor = value ?? ""; OnPropertyChanged(); }
-    }
 
     public string GlobalFontFamily
     {
@@ -348,9 +297,7 @@ public class PluginSettings : INotifyPropertyChanged
         set { _backgroundDim = Math.Clamp(value, -100, 100); OnPropertyChanged(); }
     }
 
-    private BackdropLayerSettings _baseLayer = new() { Brightness = -46.83544303797469, DepthZoom = 132.40506329113924 };
-    private BackdropLayerSettings _filterLayer = new() { Enabled = false };
-    private BackdropLayerSettings _animeLayer = new() { Enabled = false };
+    private BackdropLayerSettings _baseLayer = new();
 
     public BackdropLayerSettings BaseLayer
     {
@@ -365,73 +312,16 @@ public class PluginSettings : INotifyPropertyChanged
         }
     }
 
-    public BackdropLayerSettings FilterLayer
-    {
-        get => _filterLayer;
-        set
-        {
-            if (ReferenceEquals(_filterLayer, value)) return;
-            _filterLayer.PropertyChanged -= OnBackdropLayerPropertyChanged;
-            _filterLayer = value ?? new BackdropLayerSettings();
-            _filterLayer.PropertyChanged += OnBackdropLayerPropertyChanged;
-            OnPropertyChanged();
-        }
-    }
-
-    public BackdropLayerSettings AnimeLayer
-    {
-        get => _animeLayer;
-        set
-        {
-            if (ReferenceEquals(_animeLayer, value)) return;
-            _animeLayer.PropertyChanged -= OnBackdropLayerPropertyChanged;
-            _animeLayer = value ?? new BackdropLayerSettings();
-            _animeLayer.PropertyChanged += OnBackdropLayerPropertyChanged;
-            OnPropertyChanged();
-        }
-    }
-
-    private int _layerMigrateVer = 1;
-
-    public int BackdropLayerMigrationVersion
-    {
-        get => _layerMigrateVer;
-        set { _layerMigrateVer = value; OnPropertyChanged(); }
-    }
-
     private void OnBackdropLayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-
         if (ReferenceEquals(sender, _baseLayer)) OnPropertyChanged(nameof(BaseLayer));
-        else if (ReferenceEquals(sender, _filterLayer)) OnPropertyChanged(nameof(FilterLayer));
-        else if (ReferenceEquals(sender, _animeLayer)) OnPropertyChanged(nameof(AnimeLayer));
     }
 
     public void EnsureBackdropLayers()
     {
         if (_baseLayer is null) _baseLayer = new BackdropLayerSettings();
-        if (_filterLayer is null) _filterLayer = new BackdropLayerSettings { Enabled = false };
-        if (_animeLayer is null) _animeLayer = new BackdropLayerSettings { Enabled = false };
-
-        if (BackdropLayerMigrationVersion < 1)
-        {
-            _baseLayer.SourceKind = Math.Clamp(BackgroundKind, 0, 4);
-            _baseLayer.Color = BackgroundColor;
-            _baseLayer.ImageFile = BackgroundImageFile;
-            _baseLayer.Brightness = BackgroundDim;
-            _baseLayer.BlurRadius = WallpaperBlurRadius;
-            _baseLayer.DepthZoom = CurrentScreenZoom * 100;
-            _baseLayer.Opacity = 100;
-            _baseLayer.Scale = 100;
-            BackdropLayerMigrationVersion = 1;
-        }
-
         _baseLayer.PropertyChanged -= OnBackdropLayerPropertyChanged;
         _baseLayer.PropertyChanged += OnBackdropLayerPropertyChanged;
-        _filterLayer.PropertyChanged -= OnBackdropLayerPropertyChanged;
-        _filterLayer.PropertyChanged += OnBackdropLayerPropertyChanged;
-        _animeLayer.PropertyChanged -= OnBackdropLayerPropertyChanged;
-        _animeLayer.PropertyChanged += OnBackdropLayerPropertyChanged;
     }
 
     public int BackgroundKind
@@ -462,7 +352,7 @@ public class PluginSettings : INotifyPropertyChanged
     public double WallpaperZoom
     {
         get => _wallpaperZoom;
-        set { _wallpaperZoom = Math.Clamp(value, 1.0, 1.6); OnPropertyChanged(); }
+        set { _wallpaperZoom = Math.Clamp(value, 1.0, 1.8); OnPropertyChanged(); }
     }
 
     public double WallpaperBlurRadius
@@ -481,12 +371,6 @@ public class PluginSettings : INotifyPropertyChanged
     {
         get => _progressColor;
         set { _progressColor = value; OnPropertyChanged(); }
-    }
-
-    public string CourseInfoColor
-    {
-        get => _courseInfoColor;
-        set { _courseInfoColor = value; OnPropertyChanged(); }
     }
 
     public string NoiseTitleColor
@@ -522,10 +406,34 @@ public class PluginSettings : INotifyPropertyChanged
         set { _showDecibelMeter = value; OnPropertyChanged(); }
     }
 
-    public bool ShowCourseInfo
+    public string HitokotoSeparator
     {
-        get => _showCourseInfo;
-        set { _showCourseInfo = value; OnPropertyChanged(); }
+        get => _hitokotoSeparator;
+        set { _hitokotoSeparator = value ?? ""; OnPropertyChanged(); }
+    }
+
+    public int HitokotoOverflowMode
+    {
+        get => _hitokotoOverflowMode;
+        set { _hitokotoOverflowMode = Math.Clamp(value, 0, 1); OnPropertyChanged(); }
+    }
+
+    public int HitokotoMaxLength
+    {
+        get => _hitokotoMaxLength;
+        set { _hitokotoMaxLength = Math.Clamp(value, 10, 120); OnPropertyChanged(); }
+    }
+
+    public int MicrophoneDeviceId
+    {
+        get => _microphoneDeviceId;
+        set { _microphoneDeviceId = value; OnPropertyChanged(); }
+    }
+
+    public string MicrophoneDeviceName
+    {
+        get => _microphoneDeviceName;
+        set { _microphoneDeviceName = value ?? ""; OnPropertyChanged(); }
     }
 
     public bool ShowBellTime
@@ -604,12 +512,6 @@ public class PluginSettings : INotifyPropertyChanged
     {
         get => _clockFontSize;
         set { _clockFontSize = value; OnPropertyChanged(); }
-    }
-
-    public int CourseInfoFontSize
-    {
-        get => _courseInfoFontSize;
-        set { _courseInfoFontSize = value; OnPropertyChanged(); }
     }
 
     public int CountFontSize
@@ -862,7 +764,6 @@ public class PluginSettings : INotifyPropertyChanged
                 case nameof(ComponentDefaultsMigrationVersion):
                 case nameof(ClockSplitMigrationVersion):
                 case nameof(StickerFontMigrationVersion):
-                case nameof(BackdropLayerMigrationVersion):
                     continue;
             }
 
@@ -899,9 +800,6 @@ public class PluginSettings : INotifyPropertyChanged
 
                 case nameof(ClockSplitMigrationVersion):
                 case nameof(StickerFontMigrationVersion):
-
-                case nameof(BackdropLayerMigrationVersion):
-
                 case nameof(Presets):
                     continue;
             }
@@ -996,9 +894,22 @@ public class PluginSettings : INotifyPropertyChanged
 
     public void MigrateBackgroundDimDefault()
     {
-        if (BackgroundDimMigrationVersion >= 1) return;
-        if (Math.Abs(BackgroundDim) < 0.01) BackgroundDim = -30;
-        BackgroundDimMigrationVersion = 1;
+        if (BackgroundDimMigrationVersion >= 2) return;
+
+        static bool Near(double value, double expected) => Math.Abs(value - expected) < 0.01;
+
+        var oldBase = _baseLayer?.Brightness ?? 0;
+        var oldBaseDefault = Near(oldBase, -46.83544303797469);
+        if (!oldBaseDefault && Near(BackgroundDim, -30) && Math.Abs(oldBase) > 0.5)
+            BackgroundDim = oldBase;
+        else if (Near(BackgroundDim, -30) || (Near(BackgroundDim, 0) && oldBaseDefault))
+            BackgroundDim = 0;
+
+        if (_baseLayer is not null && (oldBaseDefault || Near(oldBase, BackgroundDim)))
+            _baseLayer.Brightness = 0;
+        if (Near(CurrentScreenDim, -30)) CurrentScreenDim = 0;
+
+        BackgroundDimMigrationVersion = 2;
     }
 
     public void MigrateLegacyComponentVisibility()
@@ -1008,7 +919,6 @@ public class PluginSettings : INotifyPropertyChanged
         void Move(string componentId, bool visible) => GetComponentLayout(componentId).Enabled = visible;
 
         Move("volume", ShowDecibelMeter);
-        Move("course", ShowCourseInfo);
         Move("counter", ShowNoisyCounter);
         Move("reminderPanel", ShowReminderPanel);
         Move("weather", ShowWeatherReminder);
@@ -1018,7 +928,6 @@ public class PluginSettings : INotifyPropertyChanged
         Move("earthquake", ShowEarthquakeReminder);
 
         ShowDecibelMeter = true;
-        ShowCourseInfo = true;
         ShowNoisyCounter = true;
         ShowReminderPanel = true;
         ShowWeatherReminder = true;
@@ -1136,9 +1045,7 @@ public class PluginSettings : INotifyPropertyChanged
 
     private void OnStringCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
-        if (ReferenceEquals(sender, _targetCourseNames)) OnPropertyChanged(nameof(TargetCourseNames));
-        else if (ReferenceEquals(sender, _targetCourseIds)) OnPropertyChanged(nameof(TargetCourseIds));
-        else if (ReferenceEquals(sender, _monitoredCameras)) OnPropertyChanged(nameof(MonitoredCameras));
+        if (ReferenceEquals(sender, _monitoredCameras)) OnPropertyChanged(nameof(MonitoredCameras));
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -1148,10 +1055,4 @@ public class PluginSettings : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 
-    public bool IsTargetCourse(string? courseName, string? subjectId = null)
-    {
-        if (!string.IsNullOrWhiteSpace(subjectId) && TargetCourseIds.Count > 0)
-            return TargetCourseIds.Contains(subjectId);
-        return CourseMatch.IsMatch(courseName, TargetCourseNames);
-    }
 }

@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using LargeScreenClockRevived.Helpers;
 using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.ViewModels;
 
@@ -61,25 +62,13 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
 
     private const string DefaultFontLabel = "默认";
 
-    private static readonly string[] CommonFonts =
-        {
-        DefaultFontLabel,
-        "Microsoft YaHei", "Microsoft YaHei UI", "SimHei", "SimSun", "KaiTi", "FangSong",
-        "DengXian", "Segoe UI", "Arial", "Times New Roman", "Consolas",
-    };
-
     private static readonly int[] FontWeights = { 0, 300, 400, 500, 600, 700, 800, 900 };
 
     private ComponentLayout? _layout;
     private string? _componentId;
     private bool _refreshing;
 
-    public ComponentStyleViewModel()
-    {
-        FontFamilyOptions = CommonFonts;
-    }
-
-    public IReadOnlyList<string> FontFamilyOptions { get; }
+    public IReadOnlyList<string> FontFamilyOptions { get; } = FontNameMatcher.GetOptions(DefaultFontLabel);
 
     public void SelectComponent(string? componentId)
     {
@@ -189,7 +178,7 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
 
     public string FontFamilyOption
     {
-        get => string.IsNullOrWhiteSpace(_layout?.FontFamily) ? DefaultFontLabel : _layout!.FontFamily;
+        get => FontNameMatcher.MatchName(_layout?.FontFamily) ?? DefaultFontLabel;
         set
         {
             if (_layout is null) return;

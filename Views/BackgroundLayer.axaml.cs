@@ -18,8 +18,6 @@ public partial class BackgroundLayer : UserControl
 {
 
     private const int FadeMs = 520;
-    private const int VeilFadeMs = 360;
-
     public new CornerRadius CornerRadius
     {
         get => ClipBorder.CornerRadius;
@@ -28,22 +26,12 @@ public partial class BackgroundLayer : UserControl
 
     private readonly ScaleTransform _targetScale = new(1, 1);
 
-    private readonly ScaleTransform _filterScale = new(1, 1);
     private static readonly Easing DepthZoomEasing = new CubicEaseOut();
 
     private DispatcherTimer? _depthZoomTimer;
     private bool _depthZoomRunning;
     private double _depthZoomFrom = 1;
     private double _depthZoomTo = 1;
-
-    private Bitmap? _filterBitmap;
-    private string? _filterFile;
-
-    private double _filterBlurRadius = double.NaN;
-    private Bitmap? _textureBitmap;
-    private string? _textureFile;
-
-    private double _filterOpacity = 1;
 
     private bool _attached;
     private bool _appliedOnce;
@@ -68,9 +56,6 @@ public partial class BackgroundLayer : UserControl
 
     private SolidColorBrush? _solidBrush;
     private string? _solidBrushHex;
-    private SolidColorBrush? _veilBrush;
-    private Color _veilColor = Colors.Transparent;
-
     private bool _settingsHooked;
 
     public BackgroundLayer()
@@ -81,8 +66,6 @@ public partial class BackgroundLayer : UserControl
         TargetImage.RenderTransform = _targetScale;
         TargetImage.RenderTransformOrigin = RelativePoint.Center;
         PriorImage.RenderTransformOrigin = RelativePoint.Center;
-        FilterImage.RenderTransform = _filterScale;
-        FilterImage.RenderTransformOrigin = RelativePoint.Center;
     }
 
     public void Apply(PluginSettings settings, bool isPreview)
@@ -101,7 +84,6 @@ public partial class BackgroundLayer : UserControl
         TargetImage.Transitions = null;
         SolidFill.Transitions = null;
         PriorImage.Transitions = null;
-        FilterGroup.Transitions = null;
         PriorImage.Opacity = 0;
 
         Apply(settings, isPreview: false);
@@ -115,8 +97,6 @@ public partial class BackgroundLayer : UserControl
         TargetImage.Transitions = null;
         SolidFill.Transitions = null;
         PriorImage.Transitions = null;
-        FilterGroup.Transitions = null;
-        FilterGroup.Opacity = FilterGroup.IsVisible ? _filterOpacity : 0;
         TargetImage.Opacity = (BackgroundKind)settings.BackgroundKind == BackgroundKind.SolidColor ||
                              _targetBitmap is null ? 0 : 1;
 
@@ -125,7 +105,7 @@ public partial class BackgroundLayer : UserControl
         _depthZoomTo = target;
         var kind = (BackgroundKind)settings.BackgroundKind;
         if (_targetBitmap is not null &&
-            kind is BackgroundKind.Wallpaper or BackgroundKind.CurrentScreen &&
+            kind is BackgroundKind.Wallpaper or BackgroundKind.CurrentScreen or BackgroundKind.CustomImage &&
             target > 1.0001)
         {
             _depthZoomFrom = 1.0;
@@ -195,13 +175,13 @@ public partial class BackgroundLayer : UserControl
         {
             case BackgroundKind.Wallpaper:
 
-                ApplyImageBackground(settings, isPreview, Math.Clamp(settings.WallpaperZoom, 1.0, 1.6) * BaseScaleFactor(settings), kind);
+                ApplyImageBackground(settings, isPreview, Math.Clamp(settings.WallpaperZoom, 1.0, 1.8), kind);
                 break;
             case BackgroundKind.CustomImage:
                 ApplyCustomImage(settings);
                 break;
             case BackgroundKind.CurrentScreen:
-                ApplyImageBackground(settings, isPreview, Math.Clamp(settings.CurrentScreenZoom, 1.0, 1.8) * BaseScaleFactor(settings), kind);
+                ApplyImageBackground(settings, isPreview, Math.Clamp(settings.CurrentScreenZoom, 1.0, 1.8), kind);
                 break;
             default:
                 ApplySolidColor(settings);
@@ -209,8 +189,6 @@ public partial class BackgroundLayer : UserControl
         }
 
         ApplyLayerDecorations(settings);
-
-        ApplyVeil(0, animate: false);
 
         var sourceChanged = !ReferenceEquals(oldSource, TargetImage.Source)
             || kind != (BackgroundKind)_lastKind;
@@ -354,8 +332,8 @@ public partial class BackgroundLayer : UserControl
             _appliedImageFile = settings.BackgroundImageFile;
         }
 
-        _targetScale.ScaleX = BaseScaleFactor(settings);
-        _targetScale.ScaleY = BaseScaleFactor(settings);
+        _targetScale.ScaleX = Math.Clamp(settings.WallpaperZoom, 1.0, 1.8);
+        _targetScale.ScaleY = Math.Clamp(settings.WallpaperZoom, 1.0, 1.8);
         TargetImage.Stretch = settings.BackgroundImageStretch switch
         {
             1 => Stretch.Uniform,
@@ -389,118 +367,12 @@ public partial class BackgroundLayer : UserControl
         _appliedImageFile = null;
     }
 
-    private static double BaseScaleFactor(PluginSettings settings)
-            => Math.Clamp((settings.BaseLayer?.Scale ?? 100) / 100.0, 0.5, 2.0);
-
     private void ApplyLayerDecorations(PluginSettings settings)
     {
         var baseLayer = settings.BaseLayer;
-        if (baseLayer is not null)
-        {
-            BaseGroup.Opacity = baseLayer.Opacity / 100.0;
-            ApplyBrightnessOverlay(BaseBrightness, baseLayer.Brightness);
-            ApplyTintOverlay(BaseTint, baseLayer.TintColor, baseLayer.TintStrength);
-        }
-
-        ApplyFilterLayer(settings);
-    }
-
-    private void ApplyFilterLayer(PluginSettings settings)
-    {
-        var layer = settings.FilterLayer;
-        if (layer is null || !layer.Enabled)
-        {
-            FilterGroup.IsVisible = false;
-            FilterGroup.Opacity = 0;
-            return;
-        }
-
-        FilterGroup.IsVisible = true;
-        _filterOpacity = Math.Clamp(layer.Opacity / 100.0, 0, 1);
-
-        FilterGroup.Opacity = _filterOpacity;
-
-        var scale = Math.Clamp(layer.Scale / 100.0, 0.5, 2.0);
-        _filterScale.ScaleX = scale;
-        _filterScale.ScaleY = scale;
-
-        ApplyBrightnessOverlay(FilterBrightness, layer.Brightness);
-        ApplyTintOverlay(FilterTint, layer.TintColor, layer.TintStrength);
-
-        if ((BackdropSourceKind)layer.SourceKind == BackdropSourceKind.SolidColor)
-        {
-            FilterColor.Background = GetSolidBrush(layer.Color);
-            FilterColor.Opacity = 1;
-            ClearImageSource(FilterImage);
-            _filterBitmap = null;
-            _filterFile = null;
-        }
-        else
-        {
-            FilterColor.Opacity = 0;
-            EnsureFilterBitmap(layer);
-        }
-
-        EnsureTextureBitmap(layer.TextureFile, layer.TextureOpacity);
-    }
-
-    private void EnsureFilterBitmap(BackdropLayerSettings layer)
-    {
-        var file = layer.ImageFile;
-        var radius = Math.Clamp(layer.BlurRadius, 0, 64);
-        if (string.Equals(file, _filterFile, StringComparison.OrdinalIgnoreCase)
-            && Math.Abs(radius - _filterBlurRadius) < 0.5
-            && (string.IsNullOrWhiteSpace(file) || _filterBitmap is not null))
-            return;
-
-        _filterFile = file;
-        _filterBlurRadius = radius;
-        ClearImageSource(FilterImage);
-        var decoded = DecodeBackdropFile(file);
-        _filterBitmap = decoded;
-        if (decoded is not null && radius >= 0.5)
-        {
-
-            var blurred = ImageBlur.Blur(decoded, radius);
-            if (blurred is not null)
-            {
-                _filterBitmap = blurred;
-                decoded.Dispose();
-            }
-        }
-        FilterImage.Source = _filterBitmap;
-        FilterImage.Opacity = _filterBitmap is null ? 0 : 1;
-    }
-
-    private void EnsureTextureBitmap(string? file, double opacity)
-    {
-        if (!string.Equals(file, _textureFile, StringComparison.OrdinalIgnoreCase))
-        {
-            _textureFile = file;
-            ClearImageSource(FilterTexture);
-            _textureBitmap = DecodeBackdropFile(file);
-            FilterTexture.Source = _textureBitmap;
-        }
-
-        FilterTexture.Opacity = _textureBitmap is null
-            ? 0
-            : Math.Clamp(opacity / 100.0, 0, 1);
-    }
-
-    private Bitmap? DecodeBackdropFile(string? file)
-    {
-        var path = BackgroundImageStore.ResolvePath(file);
-        if (string.IsNullOrWhiteSpace(path)) return null;
-
-        try
-        {
-            using var stream = File.OpenRead(path);
-            return Bitmap.DecodeToWidth(stream, GetScreenPixelWidth(), BitmapInterpolationMode.HighQuality);
-        }
-        catch
-        {
-            return null;
-        }
+        BaseGroup.Opacity = 1;
+        ApplyBrightnessOverlay(BaseBrightness, settings.BackgroundDim);
+        ApplyTintOverlay(BaseTint, baseLayer?.TintColor, baseLayer?.TintStrength ?? 0);
     }
 
     private static void ApplyBrightnessOverlay(Border overlay, double brightness)
@@ -533,19 +405,6 @@ public partial class BackgroundLayer : UserControl
 
         overlay.Background = new SolidColorBrush(color);
         overlay.Opacity = Math.Clamp(strength / 100.0, 0, 1);
-    }
-
-    private void ApplyVeil(double dim, bool animate)
-    {
-        var (color, opacity) = dim switch
-        {
-            < -0.5 => (Colors.Black, Math.Min(0.85, -dim / 100.0 * 0.85)),
-            > 0.5 => (Colors.White, Math.Min(0.55, dim / 100.0 * 0.55)),
-            _ => (Colors.Transparent, 0.0),
-        };
-        Veil.Background = GetVeilBrush(color);
-        if (animate) SetFade(Veil, VeilFadeMs);
-        Veil.Opacity = opacity;
     }
 
     private void ReplaceTarget(Bitmap? next)
@@ -626,7 +485,6 @@ public partial class BackgroundLayer : UserControl
         PriorImage.Transitions = null;
         TargetImage.Transitions = null;
         SolidFill.Transitions = null;
-        Veil.Transitions = null;
 
         var prior = PriorImage.Source;
         if (prior is not null) ClearImageSource(PriorImage);
@@ -636,7 +494,6 @@ public partial class BackgroundLayer : UserControl
         if (fading is not null && !ReferenceEquals(fading, prior)) DisposeBitmapLater(fading);
 
         PriorImage.Opacity = 0;
-        FilterGroup.Opacity = FilterGroup.IsVisible ? _filterOpacity : 0;
     }
 
     private static void ClearImageSource(Image image)
@@ -698,14 +555,6 @@ public partial class BackgroundLayer : UserControl
         return _solidBrush;
     }
 
-    private SolidColorBrush GetVeilBrush(Color color)
-    {
-        if (_veilBrush is not null && _veilColor == color) return _veilBrush;
-        _veilColor = color;
-        _veilBrush = new SolidColorBrush(color);
-        return _veilBrush;
-    }
-
     private static Color ParseColorOrDefault(string? hex, Color fallback)
     {
         try { return string.IsNullOrWhiteSpace(hex) ? fallback : Color.Parse(hex); }
@@ -755,7 +604,14 @@ public partial class BackgroundLayer : UserControl
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if ((e.PropertyName is nameof(PluginSettings.CurrentScreenZoom)
-                or nameof(PluginSettings.CurrentScreenDim))
+                or nameof(PluginSettings.WallpaperZoom)
+                or nameof(PluginSettings.WallpaperBlurRadius)
+                or nameof(PluginSettings.BackgroundDim)
+                or nameof(PluginSettings.BackgroundKind)
+                or nameof(PluginSettings.BackgroundImageFile)
+                or nameof(PluginSettings.BackgroundImageStretch)
+                or nameof(PluginSettings.BackgroundColor)
+                or nameof(PluginSettings.BaseLayer))
             && Plugin.Settings is { } settings)
         {
             Dispatcher.UIThread.Post(() => Apply(settings, _appliedIsPreview), DispatcherPriority.Background);
@@ -780,14 +636,8 @@ public partial class BackgroundLayer : UserControl
 
         ClearImageSource(TargetImage);
         ClearImageSource(PriorImage);
-        ClearImageSource(FilterImage);
-        ClearImageSource(FilterTexture);
         _targetBitmap = null;
         _fadingBitmap = null;
-        _filterBitmap = null;
-        _textureBitmap = null;
-        _filterFile = null;
-        _textureFile = null;
 
         WallpaperCacheService.TrimMemoryCache();
     }

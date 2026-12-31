@@ -19,22 +19,9 @@
                 <Border x:Name="BaseTint" Opacity="0"/>
             </Panel>
 
-<Panel x:Name="FilterGroup" IsVisible="False" Opacity="0">
-
-                <Border x:Name="FilterColor" Opacity="0"/>
-
-                <Image x:Name="FilterImage" Stretch="UniformToFill" Opacity="0"
-                       RenderTransformOrigin="0.5,0.5"/>
-
-                <Image x:Name="FilterTexture" Stretch="UniformToFill" Opacity="0"/>
-                <Border x:Name="FilterBrightness" Opacity="0"/>
-                <Border x:Name="FilterTint" Opacity="0"/>
-            </Panel>
-
 <Image x:Name="PriorImage" Stretch="UniformToFill" Opacity="0"
                    RenderTransformOrigin="0.5,0.5"/>
 
-<Border x:Name="Veil"/>
         </Grid>
     </Border>
 </UserControl>

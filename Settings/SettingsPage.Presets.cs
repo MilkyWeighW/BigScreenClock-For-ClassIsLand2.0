@@ -83,7 +83,6 @@ public partial class SettingsPage
         _settings.ApplyPreset(SelectedPreset);
         Plugin.SaveSettings();
         RefreshComponentItemsAfterReset();
-        RestoreSelectedCourses();
         HitokotoService.Restart();
         OnPropertyChanged(string.Empty);
         PresetHint = "已套用";

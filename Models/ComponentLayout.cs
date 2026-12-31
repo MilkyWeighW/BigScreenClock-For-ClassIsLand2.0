@@ -205,8 +205,6 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         FontWeight = 0;
         TextMaterial = 0;
         MaterialTint = "";
-        TextContent = "";
-        TextCarousel = "";
         TextCarouselSeconds = 0;
         FontColor = "";
         TextAlignment = 0;
@@ -246,7 +244,6 @@ new("date", "日期", "日期与星期", "\uE304"),
         new("reminderPanel", "提醒面板", "左上提醒面板", "\uE025", DefaultEnabled: false),
         new("volume", "教室音量", "音量与分贝", "\uF00D"),
         new("counter", "吵闹计数", "吵闹次数", "\uE3E0"),
-        new("course", "课程信息", "当前课程与铃声", "\uE215"),
         new("weekCourses", "本周剩余课程", "明天起至本周结束", "\uE787", DefaultEnabled: false),
 
 new("quote", "一言", "每 10 分钟刷新", "\uE8BD"),

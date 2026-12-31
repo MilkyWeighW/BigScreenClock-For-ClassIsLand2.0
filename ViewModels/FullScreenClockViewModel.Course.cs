@@ -33,22 +33,10 @@ namespace LargeScreenClockRevived.ViewModels;
 
 public partial class FullScreenClockViewModel : INotifyPropertyChanged
 {
-    public bool ShowCourseInfo
-    {
-        get => _showCourseInfo;
-        set { _showCourseInfo = value; OnPropertyChanged(); }
-    }
-
     public string CourseInfoText
     {
         get => _courseInfoText;
         set => SetProperty(ref _courseInfoText, value);
-    }
-
-    public int CourseInfoFontSize
-    {
-        get => _courseInfoFontSize;
-        set { _courseInfoFontSize = value; OnPropertyChanged(); }
     }
 
     private void LoadTodaySchedule()

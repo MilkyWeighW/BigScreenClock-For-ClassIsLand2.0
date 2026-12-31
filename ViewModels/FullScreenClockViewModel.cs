@@ -150,12 +150,10 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName is nameof(PluginSettings.ClockFontSize)
-            or nameof(PluginSettings.CourseInfoFontSize)
             or nameof(PluginSettings.CountFontSize))
         {
 
             ClockFontSize = _settings.ClockFontSize;
-            CourseInfoFontSize = _settings.CourseInfoFontSize;
             CountFontSize = _settings.CountFontSize;
         }
         else if (args.PropertyName is nameof(PluginSettings.ShowReminderPanel)
@@ -204,39 +202,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         {
 
             CurrentDate = BuildDateText(CiTimeService.Now);
-        }
-        else if (args.PropertyName is nameof(PluginSettings.BackgroundEnabled)
-                 or nameof(PluginSettings.BackgroundThemeMode))
-        {
-
-            Dispatcher.UIThread.Post(ApplyThemePalette);
-        }
-        else if (args.PropertyName is nameof(PluginSettings.BackgroundImageFile)
-                 or nameof(PluginSettings.BackgroundDim))
-        {
-
-            if (_settings.BackgroundEnabled && _settings.BackgroundThemeMode == (int)BackgroundThemeMode.Auto)
-                Dispatcher.UIThread.Post(ApplyThemePalette);
-        }
-        else if (args.PropertyName is nameof(PluginSettings.FollowClassIslandAccent))
-        {
-
-            ClockThemeApplier.SyncAccent(_settings, _settings.FollowClassIslandAccent ? CiThemeReader.TryReadAccentColor() : null);
-        }
-        else if (args.PropertyName is nameof(PluginSettings.ThemeAccentColor))
-        {
-            OnPropertyChanged(nameof(NoiseLevelTextBrush));
-            OnPropertyChanged(nameof(CountNormalForeground));
-            OnPropertyChanged(nameof(CountNoisyForeground));
-        }
-        else if (args.PropertyName is nameof(PluginSettings.ThemeMode))
-        {
-
-            Dispatcher.UIThread.Post(() =>
-            {
-                ApplyThemePalette();
-                RefreshAppearanceBindings();
-            });
         }
         else if (args.PropertyName is nameof(PluginSettings.ComponentLayouts))
         {
@@ -287,7 +252,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
 
     public string BackgroundColor => _settings.BackgroundColor;
     public string FontColor => _settings.FontColor;
-    public string CourseInfoColor => _settings.CourseInfoColor;
     public string NoiseTitleColor => _settings.NoiseTitleColor;
     public string RainColor => _settings.RainColor;
 
@@ -310,13 +274,11 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     {
         OnPropertyChanged(nameof(BackgroundColor));
         OnPropertyChanged(nameof(FontColor));
-        OnPropertyChanged(nameof(CourseInfoColor));
         OnPropertyChanged(nameof(NoiseTitleColor));
         OnPropertyChanged(nameof(RainColor));
         OnPropertyChanged(nameof(RainColorBrush));
         OnPropertyChanged(nameof(WeatherBrush));
         OnPropertyChanged(nameof(ClockFontSize));
-        OnPropertyChanged(nameof(CourseInfoFontSize));
         OnPropertyChanged(nameof(CountFontSize));
         OnPropertyChanged(nameof(WindowTitle));
         RefreshCustomText(NowVirtual);
@@ -367,17 +329,9 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
 
     private void ApplyThemePalette()
     {
-
-        SyncAccentFromCi();
         var colorsChanged = ClockThemeApplier.Apply(_settings, CiIsDark);
         RefreshChrome();
         if (colorsChanged) RefreshAppearanceBindings();
-    }
-
-    private bool SyncAccentFromCi()
-    {
-        try { return ClockThemeApplier.SyncAccent(_settings, CiThemeReader.TryReadAccentColor()); }
-        catch { return false; }
     }
 
     private void EnsureCiThemeSubscribed()
@@ -428,9 +382,11 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         {
             try
             {
-                if (!SyncAccentFromCi()) return;
                 RefreshChrome();
                 RefreshAppearanceBindings();
+                OnPropertyChanged(nameof(NoiseLevelTextBrush));
+                OnPropertyChanged(nameof(CountNormalForeground));
+                OnPropertyChanged(nameof(CountNoisyForeground));
             }
             catch { }
         });
@@ -451,9 +407,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     }
 
     private bool _showDecibelMeter = true;
-    private bool _showCourseInfo = true;
     private int _clockFontSize = 180;
-    private int _courseInfoFontSize = 28;
     private int _countFontSize = 24;
 
     public bool ShowDecibelMeter
@@ -501,9 +455,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     public void RefreshForPreview()
     {
         ShowDecibelMeter = _settings.ShowDecibelMeter;
-        ShowCourseInfo = _settings.ShowCourseInfo;
         ClockFontSize = _settings.ClockFontSize;
-        CourseInfoFontSize = _settings.CourseInfoFontSize;
         CountFontSize = _settings.CountFontSize;
 
         RefreshChrome();

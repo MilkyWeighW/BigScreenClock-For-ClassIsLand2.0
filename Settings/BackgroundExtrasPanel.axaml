@@ -18,47 +18,5 @@
             </StackPanel>
         </StackPanel>
 
-<StackPanel x:Name="CurrentScreenSection" Spacing="6" IsVisible="False">
-            <TextBlock Text="当前画面" FontSize="13" FontWeight="SemiBold"/>
-            <TextBlock x:Name="CurrentScreenHint" FontSize="12" TextWrapping="Wrap"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-
-<StackPanel Spacing="4">
-                <TextBlock Text="景深放大" FontSize="12"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Slider x:Name="ZoomSlider" Width="180" Minimum="1.0" Maximum="1.8"
-                            TickFrequency="0.01" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="ZoomText" FontSize="12" Width="52" TextAlignment="Center"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                </StackPanel>
-            </StackPanel>
-
-<StackPanel Spacing="4">
-                <TextBlock Text="压暗" FontSize="12"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Slider x:Name="DimSlider" Width="180" Minimum="-100" Maximum="100"
-                            TickFrequency="1" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="DimText" FontSize="12" Width="52" TextAlignment="Center"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                </StackPanel>
-            </StackPanel>
-
-<StackPanel x:Name="BlurRadiusRow" Spacing="4">
-                <TextBlock Text="模糊半径" FontSize="12"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Slider x:Name="BlurRadiusSlider" Width="180" Minimum="0" Maximum="64"
-                            TickFrequency="1" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="BlurRadiusText" FontSize="12" Width="40" TextAlignment="Center"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                </StackPanel>
-            </StackPanel>
-        </StackPanel>
-
     </StackPanel>
 </UserControl>

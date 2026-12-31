@@ -143,18 +143,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     }
     private double _reminderMaxWidth = 520;
 
-    public double CourseInfoMaxWidth
-    {
-        get => _courseInfoMaxWidth;
-        set
-        {
-            if (Math.Abs(_courseInfoMaxWidth - value) < 0.5) return;
-            _courseInfoMaxWidth = value;
-            OnPropertyChanged();
-        }
-    }
-    private double _courseInfoMaxWidth = double.PositiveInfinity;
-
     public double EarthquakeAlertMaxWidth
     {
         get => _quakeMaxWidth;
@@ -166,6 +154,18 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         }
     }
     private double _quakeMaxWidth = double.PositiveInfinity;
+
+    public double QuoteMaxWidth
+    {
+        get => _quoteMaxWidth;
+        set
+        {
+            if (Math.Abs(_quoteMaxWidth - value) < 0.5) return;
+            _quoteMaxWidth = value;
+            OnPropertyChanged();
+        }
+    }
+    private double _quoteMaxWidth = 900;
 
     private int? _rainHours;
 
@@ -242,8 +242,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         {
 
             var now = CiTimeService.Now;
-            if (now.DayOfWeek == DayOfWeek.Thursday) s = "撑住！明天就能回家了！ (๑•̀ㅂ•́)و";
-            else if (now.Day == 1) s = "新的一个月，加油 (ง •̀_•́)ง";
+            if (now.Day == 1) s = "新的一个月，加油 (ง •̀_•́)ง";
         }
         DateSubtitle = s;
     }
@@ -256,11 +255,12 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     }
 
     private static double TextWidth(string? s, double fontSize, string? fontFamily = null)
-            => string.IsNullOrEmpty(s)
-                ? 0
-                : new TextLayout(s,
-                    new Typeface(string.IsNullOrWhiteSpace(fontFamily) ? "Microsoft YaHei" : fontFamily),
-                    fontSize, null, TextAlignment.Left, TextWrapping.NoWrap).Width;
+    {
+        if (string.IsNullOrEmpty(s)) return 0;
+        var family = FontNameMatcher.Resolve(fontFamily, FontFamily.Default);
+        return new TextLayout(s, new Typeface(family),
+            fontSize, null, TextAlignment.Left, TextWrapping.NoWrap).Width;
+    }
 
     private double ComponentFontSizeOf(string componentId, double fallback = 24)
     {

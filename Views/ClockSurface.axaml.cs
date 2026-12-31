@@ -144,12 +144,15 @@ public partial class ClockSurface : UserControl
 
     private static FontFamily ResolveGlobalFont()
     {
+        var fallback = ResolveCiFont();
         var custom = Plugin.Settings?.GlobalFontFamily;
-        if (!string.IsNullOrWhiteSpace(custom))
-        {
-            try { return new FontFamily(custom); } catch { }
-        }
+        return string.IsNullOrWhiteSpace(custom)
+            ? fallback
+            : FontNameMatcher.Resolve(custom, fallback);
+    }
 
+    private static FontFamily ResolveCiFont()
+    {
         try
         {
             if (AppBase.Current?.MainWindow is { } main && main.FontFamily is { } ciFont)
@@ -255,8 +258,7 @@ public partial class ClockSurface : UserControl
             return;
         }
 
-        if (e.PropertyName is nameof(PluginSettings.ShowNoisyCounter)
-                    or nameof(PluginSettings.ShowCourseInfo))
+        if (e.PropertyName is nameof(PluginSettings.ShowNoisyCounter))
         {
             UpdatePreviewPlaceholders();
             return;
@@ -331,7 +333,6 @@ public partial class ClockSurface : UserControl
         Set(EarthquakeHost, v => v.ShowEarthquakeAlert);
 
         Set(VolumeHost, null);
-        Set(CourseHost, null);
         Set(ReminderPanelHost, null);
         Set(QuoteHost, null);
         Set(WeekCoursesHost, v => !string.IsNullOrWhiteSpace(v.WeekCoursesText));
@@ -659,7 +660,6 @@ public partial class ClockSurface : UserControl
                     or nameof(FullScreenClockViewModel.ShowTextMergedInFirstRow)
                     or nameof(FullScreenClockViewModel.HasExpandedAlert)
                     or nameof(FullScreenClockViewModel.ShowDecibelMeter)
-                    or nameof(FullScreenClockViewModel.ShowCourseInfo)
                     or nameof(FullScreenClockViewModel.ShowReminderPanel)
                     or nameof(FullScreenClockViewModel.ShowEarthquakeAlert)
                     or nameof(FullScreenClockViewModel.WeekCoursesText)
@@ -676,8 +676,7 @@ public partial class ClockSurface : UserControl
             ApplyBackdrop();
         }
 
-        if (e.PropertyName is nameof(FullScreenClockViewModel.CourseInfoText)
-                    or nameof(FullScreenClockViewModel.IsRecordingVisible)
+        if (e.PropertyName is nameof(FullScreenClockViewModel.IsRecordingVisible)
                     or nameof(FullScreenClockViewModel.ShowDecibelMeter))
         {
             UpdatePreviewPlaceholders();
@@ -691,7 +690,6 @@ public partial class ClockSurface : UserControl
 
         var counterOn = Plugin.Settings?.ShowNoisyCounter ?? true;
         PreviewCounterPlaceholder.IsVisible = preview && counterOn && vm!.NoisyDisplaySegments.Count == 0;
-        PreviewCoursePlaceholder.IsVisible = preview && string.IsNullOrWhiteSpace(vm!.CourseInfoText);
         PreviewRecordingPlaceholder.IsVisible = preview && vm!.ShowDecibelMeter && !vm.IsRecordingVisible;
     }
 
@@ -737,9 +735,10 @@ public partial class ClockSurface : UserControl
             or nameof(PluginSettings.BackgroundDim)
             or nameof(PluginSettings.BackgroundColor)
             or nameof(PluginSettings.WallpaperZoom)
+            or nameof(PluginSettings.CurrentScreenZoom)
             or nameof(PluginSettings.WallpaperBlurRadius)
-            or nameof(PluginSettings.AdjustingLayout)
-            or nameof(PluginSettings.BackgroundEnabled))
+            or nameof(PluginSettings.BaseLayer)
+            or nameof(PluginSettings.AdjustingLayout))
             ApplyBackdrop();
     }
 
@@ -775,7 +774,7 @@ public partial class ClockSurface : UserControl
         if (Bounds.Width <= 0) return;
         vm.ReminderPanelMaxWidth = Bounds.Width * 2.0 / 3.0;
         vm.MergeThreshold = Bounds.Width / 3.0;
-        vm.CourseInfoMaxWidth = Math.Max(160, (Bounds.Width - 80) / 2.0);
+        vm.QuoteMaxWidth = Math.Max(260, Bounds.Width * 0.72);
 
         vm.EarthquakeAlertMaxWidth = Math.Max(240, Bounds.Width - 80 - 72);
 
@@ -1190,6 +1189,8 @@ public sealed class VolumeSegmentBorder : Border
 
 public sealed class VolumeSegmentPanel : Panel
 {
+    private const double SegmentGap = 4;
+
     protected override Size MeasureOverride(Size availableSize)
     {
         var width = double.IsInfinity(availableSize.Width) ? 0 : availableSize.Width;
@@ -1197,8 +1198,9 @@ public sealed class VolumeSegmentPanel : Panel
         if (Children.Count == 0) return new Size(width, height);
 
         var total = TotalWeight();
+        var usable = UsableWidth(width);
         foreach (var child in Children)
-            child.Measure(new Size(Math.Max(0, width * WeightOf(child) / total), height));
+            child.Measure(new Size(Math.Max(0, usable * WeightOf(child) / total), height));
 
         return new Size(width, height);
     }
@@ -1206,18 +1208,23 @@ public sealed class VolumeSegmentPanel : Panel
     protected override Size ArrangeOverride(Size finalSize)
     {
         var total = TotalWeight();
-        var x = 0.0;
+        var usable = UsableWidth(finalSize.Width);
+        var used = 0.0;
         for (var i = 0; i < Children.Count; i++)
         {
             var child = Children[i];
-            var childWidth = finalSize.Width * WeightOf(child) / total;
+            var childWidth = usable * WeightOf(child) / total;
 
-            if (i == Children.Count - 1) childWidth = Math.Max(0, finalSize.Width - x);
+            if (i == Children.Count - 1) childWidth = Math.Max(0, usable - used);
+            var x = used + SegmentGap * i;
             child.Arrange(new Rect(x, 0, Math.Max(0, childWidth), finalSize.Height));
-            x += childWidth;
+            used += childWidth;
         }
         return finalSize;
     }
+
+    private double UsableWidth(double width)
+        => Math.Max(0, width - SegmentGap * Math.Max(0, Children.Count - 1));
 
     private double TotalWeight()
     {

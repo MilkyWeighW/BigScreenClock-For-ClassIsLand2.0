@@ -379,6 +379,10 @@ public class ComponentHost : ContentControl
 
     private readonly Dictionary<TextBlock, IBrush?> _textTintOriginal = new();
 
+    private readonly Dictionary<TextBlock, IBrush> _textTintApplied = new();
+
+    private bool _applyingTint;
+
     private void ApplyTextTint(ComponentLayout layout)
     {
         if (IsSticker || layout.TextMaterial <= 0 || _presenter is null)
@@ -398,19 +402,44 @@ public class ComponentHost : ContentControl
             return;
         }
 
-        foreach (var text in _presenter.GetVisualDescendants().OfType<TextBlock>())
+        var texts = _presenter.GetVisualDescendants().OfType<TextBlock>().ToList();
+        var textSet = texts.ToHashSet();
+
+        if (_textTintOriginal.Count > 0)
         {
-            if (!_textTintOriginal.ContainsKey(text))
-                _textTintOriginal[text] = text.GetValue(TextBlock.ForegroundProperty);
+            foreach (var stale in _textTintOriginal.Keys.Where(t => !textSet.Contains(t)).ToList())
+            {
+                stale.PropertyChanged -= OnTextForegroundChanged;
+                _textTintOriginal.Remove(stale);
+                _textTintColors.Remove(stale);
+                _textTintApplied.Remove(stale);
+            }
+        }
+
+        foreach (var text in texts)
+        {
+            var current = text.GetValue(TextBlock.ForegroundProperty);
+            var applied = _textTintApplied.TryGetValue(text, out var appliedBrush);
+
+            if (!applied || !ReferenceEquals(current, appliedBrush))
+            {
+                if (!_textTintOriginal.ContainsKey(text))
+                    text.PropertyChanged += OnTextForegroundChanged;
+                _textTintOriginal[text] = current;
+            }
 
             var baseColor = (_textTintOriginal[text] as ISolidColorBrush)?.Color ?? tintColor;
             var blended = BlendTint(baseColor, tintColor, layout.TextMaterial);
+            var brush = GetTintBrush(blended);
 
-            if (_textTintColors.TryGetValue(text, out var applied) && applied == blended) continue;
+            if (applied && ReferenceEquals(current, brush)) continue;
             _textTintColors[text] = blended;
+            _textTintApplied[text] = brush;
 
-            try { text.SetCurrentValue(TextBlock.ForegroundProperty, GetTintBrush(blended)); }
+            _applyingTint = true;
+            try { text.SetCurrentValue(TextBlock.ForegroundProperty, brush); }
             catch { }
+            finally { _applyingTint = false; }
         }
     }
 
@@ -444,6 +473,16 @@ public class ComponentHost : ContentControl
     }
 
     private void OnLayoutUpdatedForTint(object? sender, EventArgs e)
+        => QueueTintRefresh();
+
+    private void OnTextForegroundChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != TextBlock.ForegroundProperty || _applyingTint) return;
+        if (_layout is not { TextMaterial: > 0 }) return;
+        QueueTintRefresh();
+    }
+
+    private void QueueTintRefresh()
     {
         if (_layout is not { } layout || layout.TextMaterial <= 0) return;
         if (_tintRefreshQueued) return;
@@ -462,11 +501,14 @@ public class ComponentHost : ContentControl
 
         foreach (var (text, brush) in _textTintOriginal)
         {
-            if (brush is null) continue;
+            text.PropertyChanged -= OnTextForegroundChanged;
+            if (!_textTintApplied.TryGetValue(text, out var applied)) continue;
+            if (!ReferenceEquals(text.GetValue(TextBlock.ForegroundProperty), applied)) continue;
             try { text.SetCurrentValue(TextBlock.ForegroundProperty, brush); } catch { }
         }
         _textTintOriginal.Clear();
         _textTintColors.Clear();
+        _textTintApplied.Clear();
     }
 
     private static Color BlendTint(Color baseColor, Color tint, int mode)

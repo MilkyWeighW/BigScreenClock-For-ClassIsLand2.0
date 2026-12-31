@@ -7,7 +7,7 @@ public static class ClockThemeApplier
 
     public static bool Apply(PluginSettings settings, bool ciIsDark)
     {
-        var variant = ClockTheme.ResolveVariant(EffectiveMode(settings), ciIsDark, BackgroundIsDark(settings));
+        var variant = ClockTheme.ResolveVariant(ClockThemeMode.Follow, ciIsDark);
         if (settings.AppliedPaletteVariant == variant) return false;
 
         Capture(settings, settings.AppliedPaletteVariant);
@@ -15,11 +15,6 @@ public static class ClockThemeApplier
         settings.AppliedPaletteVariant = variant;
         return true;
     }
-
-    public static ClockThemeMode EffectiveMode(PluginSettings settings)
-            => settings.BackgroundEnabled
-                ? ((BackgroundThemeMode)settings.BackgroundThemeMode).ToClockThemeMode()
-                : (ClockThemeMode)settings.ThemeMode;
 
     public static bool? BackgroundIsDark(PluginSettings settings)
     {
@@ -30,14 +25,13 @@ public static class ClockThemeApplier
     }
 
     public static ClockThemePalette ResolvePalette(PluginSettings settings, bool ciIsDark)
-            => ClockTheme.Resolve(EffectiveMode(settings), ciIsDark, BackgroundIsDark(settings));
+            => ClockTheme.Resolve(ClockThemeMode.Follow, ciIsDark);
 
     public static void MigrateLegacySettings(PluginSettings settings)
     {
         if (settings.AppliedPaletteVariant != ClockTheme.VariantUnknown) return;
 
         Capture(settings, ClockTheme.VariantDark);
-        settings.ThemeMode = (int)ClockThemeMode.Dark;
         settings.AppliedPaletteVariant = ClockTheme.VariantDark;
     }
 
@@ -49,7 +43,6 @@ public static class ClockThemeApplier
         var set = SetOf(settings, variant);
         set.Background = settings.BackgroundColor;
         set.Font = settings.FontColor;
-        set.CourseInfo = settings.CourseInfoColor;
         set.NoiseTitle = settings.NoiseTitleColor;
         set.Progress = settings.ProgressColor;
         set.Rain = settings.RainColor;
@@ -60,28 +53,17 @@ public static class ClockThemeApplier
         var set = SetOf(settings, variant);
         settings.BackgroundColor = set.Background;
         settings.FontColor = set.Font;
-        settings.CourseInfoColor = set.CourseInfo;
         settings.NoiseTitleColor = set.NoiseTitle;
         settings.ProgressColor = set.Progress;
         settings.RainColor = set.Rain;
     }
 
-    public static bool SyncAccent(PluginSettings settings, string? ciAccent)
-    {
-        var next = settings.FollowClassIslandAccent && !string.IsNullOrWhiteSpace(ciAccent)
-            ? ciAccent.Trim()
-            : "";
-        if (string.Equals(settings.ThemeAccentColor, next, StringComparison.OrdinalIgnoreCase)) return false;
-        settings.ThemeAccentColor = next;
-        return true;
-    }
-
     public static string ResolveProgressColor(PluginSettings settings, ClockThemePalette palette)
     {
         var userColor = settings.ProgressColor;
-        if (!settings.FollowClassIslandAccent) return userColor;
-        if (string.IsNullOrWhiteSpace(settings.ThemeAccentColor)) return userColor;
-        return IsPaletteDefault(userColor, palette.ProgressColor) ? settings.ThemeAccentColor : userColor;
+        if (!IsPaletteDefault(userColor, palette.ProgressColor)) return userColor;
+        var accent = CiThemeReader.TryReadAccentColor();
+        return string.IsNullOrWhiteSpace(accent) ? userColor : accent;
     }
 
     public static string ResolveProgressColor(PluginSettings settings)

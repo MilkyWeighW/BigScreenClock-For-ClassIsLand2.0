@@ -83,9 +83,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             EnsureCiThemeSubscribed();
 
             ShowDecibelMeter = _settings.ShowDecibelMeter;
-            ShowCourseInfo = _settings.ShowCourseInfo;
             ClockFontSize = _settings.ClockFontSize;
-            CourseInfoFontSize = _settings.CourseInfoFontSize;
             CountFontSize = _settings.CountFontSize;
 
             ApplyThemePalette();

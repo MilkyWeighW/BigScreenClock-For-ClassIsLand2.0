@@ -205,9 +205,9 @@
                                      HorizontalAlignment="Center" VerticalAlignment="Bottom"
                                      Margin="0,0,0,10">
                     <TextBlock Text="{Binding QuoteText}" FontSize="{StaticResource ComponentFontSize}"
-                               Foreground="White"
+                               Foreground="White" MaxWidth="{Binding QuoteMaxWidth}"
                                HorizontalAlignment="Center" VerticalAlignment="Center"
-                               TextAlignment="Center" TextWrapping="NoWrap"/>
+                               TextAlignment="Center" TextWrapping="Wrap"/>
                 </views:ComponentHost>
 
 <Panel x:Name="StickerLayer" IsHitTestVisible="False" ZIndex="1000"/>
@@ -268,25 +268,6 @@
                 </Border>
                 </views:ComponentHost>
 
-                <views:ComponentHost x:Name="CourseHost" ComponentId="course"
-                                     HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Viewbox x:Name="CourseInfoBox"
-                         Stretch="Uniform" StretchDirection="DownOnly"
-                         MaxWidth="{Binding CourseInfoMaxWidth}"
-                         IsVisible="{Binding ShowCourseInfo}"
-                         HorizontalAlignment="Center">
-                    <Panel HorizontalAlignment="Center">
-                        <TextBlock Text="{Binding CourseInfoText}"
-                                   FontSize="{StaticResource ComponentFontSize}"
-                                   Foreground="White" HorizontalAlignment="Center" TextAlignment="Center"/>
-
-                        <TextBlock x:Name="PreviewCoursePlaceholder" IsVisible="False"
-                                   Text="晚自习（1）"
-                                   FontSize="{StaticResource ComponentFontSize}"
-                                   Foreground="White" HorizontalAlignment="Center" TextAlignment="Center"/>
-                    </Panel>
-                </Viewbox>
-                </views:ComponentHost>
                 </StackPanel>
 
                 <StackPanel x:Name="ButtonBar" Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"

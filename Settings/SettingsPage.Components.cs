@@ -48,7 +48,6 @@ public partial class SettingsPage
     public bool IsReminderSelected => IsComponentSelected("reminderPanel");
     public bool IsVolumeSelected => IsComponentSelected("volume");
     public bool IsCounterSelected => IsComponentSelected("counter");
-    public bool IsCourseSelected => IsComponentSelected("course");
     public bool IsEarthquakeSelected => IsComponentSelected("earthquake");
     public bool IsImageSelected => IsComponentSelected("image");
 
@@ -66,7 +65,6 @@ public partial class SettingsPage
         OnPropertyChanged(nameof(IsReminderSelected));
         OnPropertyChanged(nameof(IsVolumeSelected));
         OnPropertyChanged(nameof(IsCounterSelected));
-        OnPropertyChanged(nameof(IsCourseSelected));
         OnPropertyChanged(nameof(IsEarthquakeSelected));
         OnPropertyChanged(nameof(IsImageSelected));
     }

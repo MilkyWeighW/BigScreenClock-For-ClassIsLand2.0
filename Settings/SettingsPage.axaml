@@ -197,13 +197,6 @@
                                         </StackPanel>
                                     </controls2:SettingsExpanderItem.Footer>
                                 </controls2:SettingsExpanderItem>
-                                <controls2:SettingsExpanderItem Content="全局字体">
-                                    <controls2:SettingsExpanderItem.Footer>
-                                        <ComboBox Width="190" ItemsSource="{Binding GlobalFontFamilyOptions}"
-                                                  SelectedItem="{Binding GlobalFontFamilyOption, Mode=TwoWay}"
-                                                  VerticalAlignment="Center"/>
-                                    </controls2:SettingsExpanderItem.Footer>
-                                </controls2:SettingsExpanderItem>
                                 <controls2:SettingsExpanderItem Content="音量条宽度"
                                     IsVisible="{Binding IsVolumeSelected}">
                                     <controls2:SettingsExpanderItem.Footer>
@@ -227,44 +220,6 @@
                                                             IsAccentColorsVisible="False" Width="90" Height="28">
                                                 <cp:ColorPicker.Content>
                                                     <Border Background="{Binding NoiseTitleColorBrush}" CornerRadius="3"
-                                                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                                                            BorderThickness="1"/>
-                                                </cp:ColorPicker.Content>
-                                            </cp:ColorPicker>
-                                        </StackPanel>
-                                    </controls2:SettingsExpanderItem.Footer>
-                                </controls2:SettingsExpanderItem>
-                                <controls2:SettingsExpanderItem Content="显示精确打铃时间"
-                                                                IconSource="{controls1:FluentIconSource &#xEF25;}"
-                                    IsVisible="{Binding IsCourseSelected}">
-                                    <controls2:SettingsExpanderItem.Footer>
-                                        <ToggleSwitch IsChecked="{Binding ShowBellTime}"/>
-                                    </controls2:SettingsExpanderItem.Footer>
-                                </controls2:SettingsExpanderItem>
-                                <controls2:SettingsExpanderItem Content="课程信息字号"
-                                    IsVisible="{Binding IsCourseSelected}">
-                                    <controls2:SettingsExpanderItem.Footer>
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Slider x:Name="CourseInfoFontSlider" Width="180"
-                                                    Value="{Binding CourseInfoFontSize}" Minimum="14" Maximum="72"
-                                                    TickFrequency="2" VerticalAlignment="Center"/>
-                                            <TextBlock Text="{Binding CourseInfoFontSizeText}" FontSize="12"
-                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="40"
-                                                       TextAlignment="Center" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </controls2:SettingsExpanderItem.Footer>
-                                </controls2:SettingsExpanderItem>
-                                <controls2:SettingsExpanderItem Content="课程信息颜色"
-                                    IsVisible="{Binding IsCourseSelected}">
-                                    <controls2:SettingsExpanderItem.Footer>
-                                        <StackPanel Orientation="Horizontal" Spacing="10">
-                                            <TextBlock Text="{Binding CourseInfoColorHex}" FontSize="12"
-                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                       VerticalAlignment="Center"/>
-                                            <cp:ColorPicker Color="{Binding CourseInfoColorValue}"
-                                                            IsAccentColorsVisible="False" Width="90" Height="28">
-                                                <cp:ColorPicker.Content>
-                                                    <Border Background="{Binding CourseInfoColorBrush}" CornerRadius="3"
                                                             BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
                                                             BorderThickness="1"/>
                                                 </cp:ColorPicker.Content>
@@ -379,72 +334,6 @@
             </TabItem>
             <TabItem>
                 <TabItem.Header>
-                    <controls1:IconText Glyph="&#xE813;" Text="显示内容"/>
-                </TabItem.Header>
-                <ScrollViewer>
-                    <StackPanel Classes="settings-container">
-
-
-                    <controls2:SettingsExpander Header="托盘菜单入口"
-                                                Description="下次生效"
-                                                IconSource="{controls1:FluentIconSource &#xE075;}">
-                        <controls2:SettingsExpander.Footer>
-                            <ToggleSwitch IsChecked="{Binding ShowTrayMenuEntry}"/>
-                        </controls2:SettingsExpander.Footer>
-                    </controls2:SettingsExpander>
-
-                    <controls2:SettingsExpander Header="一言 API"
-                                                Description="留空用默认地址"
-                                                IconSource="{controls1:FluentIconSource &#xE8BD;}">
-                        <controls2:SettingsExpander.Footer>
-                            <TextBox Width="340" FontSize="13" VerticalAlignment="Center"
-                                     Watermark="https://v1.hitokoto.cn/?encode=json&amp;charset=utf-8"
-                                     Text="{Binding HitokotoApiUrl, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
-                        </controls2:SettingsExpander.Footer>
-                    </controls2:SettingsExpander>
-
-<Separator Margin="0 12 0 4"/>
-                    <controls1:IconText Glyph="&#xE304;" Text="触发课程" Margin="0 4 0 4"/>
-                    <TextBlock Text="按课程自动进入大屏"
-                               FontSize="12" Margin="0 0 0 4" TextWrapping="Wrap"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-
-                    <ItemsControl ItemsSource="{Binding SelectedCourses}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <controls2:SettingsExpanderItem Content="{Binding SelectedName}">
-                                    <controls2:SettingsExpanderItem.Footer>
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <ComboBox ItemsSource="{Binding AllCourses}"
-                                                      SelectedItem="{Binding SelectedName}"
-                                                      FontSize="13" MinWidth="180" Padding="6,3"
-                                                      VerticalAlignment="Center"/>
-                                            <Button FontSize="13" Foreground="#d9493f" Background="Transparent"
-                                                    BorderThickness="0" Cursor="Hand" Padding="6,4"
-                                                    Command="{Binding RemoveCommand}"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock Text="移除" FontSize="12"/>
-                                            </Button>
-                                        </StackPanel>
-                                    </controls2:SettingsExpanderItem.Footer>
-                                </controls2:SettingsExpanderItem>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-
-                    <Button HorizontalAlignment="Left" Margin="0 4 0 0"
-                            FontSize="13" Cursor="Hand" Padding="12,5" CornerRadius="6"
-                            Background="{DynamicResource ControlFillColorSecondaryBrush}"
-                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                            Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                            Click="AddCourse_Click">
-                        <TextBlock Text="＋ 添加课程" FontSize="13" VerticalAlignment="Center"/>
-                    </Button>
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-            <TabItem>
-                <TabItem.Header>
                     <controls1:IconText Glyph="&#xEB80;" Text="音量与记录"/>
                 </TabItem.Header>
                 <ScrollViewer>
@@ -453,8 +342,28 @@
                     <Separator Margin="0 12 0 4"/>
                     <controls1:IconText Glyph="&#xEB80;" Text="音量检测" Margin="0 4 0 4"/>
 
+                    <controls2:SettingsExpander Header="麦克风"
+                                                Description="{Binding MicrophoneLabel}"
+                                                IconSource="{controls1:FluentIconSource &#xE720;}">
+                        <controls2:SettingsExpander.Footer>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ComboBox Width="232" ItemsSource="{Binding MicrophoneOptions}"
+                                          SelectedItem="{Binding SelectedMicrophoneOption, Mode=TwoWay}"
+                                          VerticalAlignment="Center">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Name}"/>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <Button Content="刷新" Click="RefreshMicrophones_Click"
+                                        Margin="8,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </controls2:SettingsExpander.Footer>
+                    </controls2:SettingsExpander>
+
                     <controls2:SettingsExpander Header="等级阈值"
-                                                Description="系统默认麦克风"
+                                                Description="按当前麦克风采样"
                                                 IconSource="{controls1:FluentIconSource &#xF00D;}">
                         <controls2:SettingsExpanderItem Content="安静"
                                                         IconSource="{controls1:FluentIconSource &#xEF4F;}">
@@ -655,48 +564,57 @@
                         </controls2:SettingsExpanderItem>
                     </controls2:SettingsExpander>
 
-                    <controls2:SettingsExpander Header="主题"
-                                                IconSource="{controls1:FluentIconSource &#xE51E;}">
+                    <controls2:SettingsExpander Header="全局字体"
+                                                Description="跟随 ClassIsland 或指定系统字体"
+                                                IconSource="{controls1:FluentIconSource &#xE8D2;}">
                         <controls2:SettingsExpander.Footer>
-                            <ComboBox SelectedIndex="{Binding ThemeModeIndex}" FontSize="13" MinWidth="180"
-                                      IsEnabled="{Binding IsAppearanceThemeEnabled}">
-                                <ComboBoxItem Content="跟随 ClassIsland"/>
-                                <ComboBoxItem Content="明亮"/>
-                                <ComboBoxItem Content="黑暗"/>
-                            </ComboBox>
+                            <ComboBox Width="220" ItemsSource="{Binding GlobalFontFamilyOptions}"
+                                      SelectedItem="{Binding GlobalFontFamilyOption, Mode=TwoWay}"
+                                      VerticalAlignment="Center"/>
                         </controls2:SettingsExpander.Footer>
                     </controls2:SettingsExpander>
 
-<controls2:SettingsExpander Header="主题色"
-                                                Description="{Binding ThemeAccentHint}"
-                                                IconSource="{controls1:FluentIconSource &#xE790;}">
+                    <controls2:SettingsExpander Header="托盘菜单入口"
+                                                Description="下次生效"
+                                                IconSource="{controls1:FluentIconSource &#xE075;}">
                         <controls2:SettingsExpander.Footer>
-                            <Border Width="56" Height="24" CornerRadius="4" VerticalAlignment="Center"
-                                    Background="{Binding ThemeAccentBrush}"
-                                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                                    BorderThickness="1"/>
+                            <ToggleSwitch IsChecked="{Binding ShowTrayMenuEntry}"/>
                         </controls2:SettingsExpander.Footer>
-                        <controls2:SettingsExpanderItem Content="跟随 ClassIsland 主题色">
+                    </controls2:SettingsExpander>
+
+                    <controls2:SettingsExpander Header="一言 API"
+                                                Description="留空使用默认地址"
+                                                IconSource="{controls1:FluentIconSource &#xE8BD;}">
+                        <controls2:SettingsExpander.Footer>
+                            <TextBox Width="340" FontSize="13" VerticalAlignment="Center"
+                                     Watermark="https://v1.hitokoto.cn/?encode=json&amp;charset=utf-8"
+                                     Text="{Binding HitokotoApiUrl, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+                        </controls2:SettingsExpander.Footer>
+                        <controls2:SettingsExpanderItem Content="拼接符号">
                             <controls2:SettingsExpanderItem.Footer>
-                                <ToggleSwitch IsChecked="{Binding FollowClassIslandAccent, Mode=TwoWay}"/>
+                                <TextBox Width="140" FontSize="13" Watermark=" · "
+                                         Text="{Binding HitokotoSeparator, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
                             </controls2:SettingsExpanderItem.Footer>
                         </controls2:SettingsExpanderItem>
-
-                        <controls2:SettingsExpanderItem Content="自定义颜色"
-                                                        IsEnabled="{Binding IsAccentEditable}">
+                        <controls2:SettingsExpanderItem Content="超长处理">
                             <controls2:SettingsExpanderItem.Footer>
-                                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding ThemeAccentText}" FontSize="12"
-                                               VerticalAlignment="Center"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                    <cp:ColorPicker Width="200" Height="32" IsAccentColorsVisible="False"
-                                                    Color="{Binding ThemeAccentColorValue, Mode=TwoWay}">
-                                        <cp:ColorPicker.Content>
-                                            <Border Background="{Binding ThemeAccentBrush}" CornerRadius="4"
-                                                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                                                    BorderThickness="1"/>
-                                        </cp:ColorPicker.Content>
-                                    </cp:ColorPicker>
+                                <ComboBox Width="160" SelectedIndex="{Binding HitokotoOverflowMode, Mode=TwoWay}"
+                                          VerticalAlignment="Center">
+                                    <ComboBoxItem Content="自动换行"/>
+                                    <ComboBoxItem Content="重新获取"/>
+                                </ComboBox>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                        <controls2:SettingsExpanderItem Content="字数上限"
+                                                        IsVisible="{Binding IsHitokotoRetryMode}">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Slider Width="180" Minimum="10" Maximum="120" TickFrequency="1"
+                                            Value="{Binding HitokotoMaxLength, Mode=TwoWay}"
+                                            VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding HitokotoMaxLengthText}" FontSize="12" Width="56"
+                                               TextAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
                                 </StackPanel>
                             </controls2:SettingsExpanderItem.Footer>
                         </controls2:SettingsExpanderItem>
@@ -720,12 +638,12 @@
                         </controls2:SettingsExpanderItem>
 
                         <controls2:SettingsExpanderItem Content="景深放大"
-                                                        IsVisible="{Binding IsWallpaperBackground}">
+                                                        IsVisible="{Binding HasImageBackground}">
                             <controls2:SettingsExpanderItem.Footer>
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Slider Width="180" Value="{Binding WallpaperZoom}" Minimum="1.0"
-                                            Maximum="1.6" TickFrequency="0.01" VerticalAlignment="Center"/>
-                                    <TextBlock Text="{Binding WallpaperZoomText}" FontSize="12"
+                                    <Slider Width="180" Value="{Binding BackgroundZoom}" Minimum="1.0"
+                                            Maximum="1.8" TickFrequency="0.01" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding BackgroundZoomText}" FontSize="12"
                                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                                Width="60" TextAlignment="Center"
                                                VerticalAlignment="Center"/>
@@ -734,7 +652,7 @@
                         </controls2:SettingsExpanderItem>
 
                         <controls2:SettingsExpanderItem Content="模糊半径"
-                                                        IsVisible="{Binding IsWallpaperBackground}">
+                                                        IsVisible="{Binding IsBlurSupported}">
                             <controls2:SettingsExpanderItem.Footer>
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <Slider Width="180" Value="{Binding WallpaperBlurRadius}" Minimum="0"
@@ -743,6 +661,19 @@
                                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                                Width="60" TextAlignment="Center"
                                                VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+
+                        <controls2:SettingsExpanderItem Content="亮度">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Slider Width="180" Minimum="-100" Maximum="100" TickFrequency="1"
+                                            Value="{Binding BackgroundDim, Mode=TwoWay}"
+                                            VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding BackgroundDimText}" FontSize="12" Width="70"
+                                               TextAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
                                 </StackPanel>
                             </controls2:SettingsExpanderItem.Footer>
                         </controls2:SettingsExpanderItem>
@@ -800,101 +731,14 @@
                             </controls2:SettingsExpanderItem.Footer>
                         </controls2:SettingsExpanderItem>
 
-<controls2:SettingsExpanderItem Content="图层">
-                            <controls2:SettingsExpanderItem.Footer>
-                                <ComboBox SelectedIndex="{Binding SelectedLayerIndex, Mode=TwoWay}"
-                                          FontSize="13" MinWidth="180">
-                                    <ComboBoxItem Content="基础层（I）"/>
-                                    <ComboBoxItem Content="滤镜层（II）"/>
-                                </ComboBox>
-                            </controls2:SettingsExpanderItem.Footer>
-                        </controls2:SettingsExpanderItem>
-                        <controls2:SettingsExpanderItem Content="启用该层"
-                                                        IsVisible="{Binding IsFilterLayerSelected}">
-                            <controls2:SettingsExpanderItem.Footer>
-                                <ToggleSwitch IsChecked="{Binding FilterLayer.Enabled, Mode=TwoWay}"/>
-                            </controls2:SettingsExpanderItem.Footer>
-                        </controls2:SettingsExpanderItem>
-                        <controls2:SettingsExpanderItem Content="亮度">
-                            <controls2:SettingsExpanderItem.Footer>
-                                <Slider Width="180" Minimum="-100" Maximum="100" TickFrequency="1"
-                                        Value="{Binding SelectedLayer.Brightness, Mode=TwoWay}" VerticalAlignment="Center"/>
-                            </controls2:SettingsExpanderItem.Footer>
-                        </controls2:SettingsExpanderItem>
-                        <controls2:SettingsExpanderItem Content="透明度">
-                            <controls2:SettingsExpanderItem.Footer>
-                                <Slider Width="180" Minimum="0" Maximum="100" TickFrequency="1"
-                                        Value="{Binding SelectedLayer.Opacity, Mode=TwoWay}" VerticalAlignment="Center"/>
-                            </controls2:SettingsExpanderItem.Footer>
-                        </controls2:SettingsExpanderItem>
-                        <controls2:SettingsExpanderItem Content="大小">
-                            <controls2:SettingsExpanderItem.Footer>
-                                <Slider Width="180" Minimum="50" Maximum="200" TickFrequency="1"
-                                        Value="{Binding SelectedLayer.Scale, Mode=TwoWay}" VerticalAlignment="Center"/>
-                            </controls2:SettingsExpanderItem.Footer>
-                        </controls2:SettingsExpanderItem>
-                        <controls2:SettingsExpanderItem Content="颜色附加">
+                        <controls2:SettingsExpanderItem Content="色调叠加"
+                                                        IsVisible="{Binding HasImageBackground}">
                             <controls2:SettingsExpanderItem.Footer>
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <TextBox Width="110" FontSize="13" Watermark="#00000000"
-                                             Text="{Binding SelectedLayer.TintColor, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+                                             Text="{Binding BaseLayer.TintColor, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
                                     <Slider Width="140" Minimum="0" Maximum="100" TickFrequency="1"
-                                            Value="{Binding SelectedLayer.TintStrength, Mode=TwoWay}" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </controls2:SettingsExpanderItem.Footer>
-                        </controls2:SettingsExpanderItem>
-                        <controls2:SettingsExpanderItem Content="景深比例"
-                                                        IsVisible="{Binding IsBaseLayerSelected}">
-                            <controls2:SettingsExpanderItem.Footer>
-                                <Slider Width="180" Minimum="100" Maximum="180" TickFrequency="1"
-                                        Value="{Binding BaseLayer.DepthZoom, Mode=TwoWay}" VerticalAlignment="Center"/>
-                            </controls2:SettingsExpanderItem.Footer>
-                        </controls2:SettingsExpanderItem>
-                        <controls2:SettingsExpanderItem Content="滤镜来源"
-                                                        IsVisible="{Binding IsFilterLayerSelected}">
-                            <controls2:SettingsExpanderItem.Footer>
-                                <ComboBox SelectedIndex="{Binding FilterLayer.SourceKind, Mode=TwoWay}"
-                                          FontSize="13" MinWidth="160">
-                                    <ComboBoxItem Content="颜色"/>
-                                    <ComboBoxItem Content="图片"/>
-                                </ComboBox>
-                            </controls2:SettingsExpanderItem.Footer>
-                        </controls2:SettingsExpanderItem>
-                        <controls2:SettingsExpanderItem Content="滤镜颜色"
-                                                        IsVisible="{Binding IsFilterLayerSelected}">
-                            <controls2:SettingsExpanderItem.Footer>
-                                <TextBox Width="140" FontSize="13" Watermark="#FF1B1B1F"
-                                         Text="{Binding FilterLayer.Color, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
-                            </controls2:SettingsExpanderItem.Footer>
-                        </controls2:SettingsExpanderItem>
-                        <controls2:SettingsExpanderItem Content="滤镜图片"
-                                                        IsVisible="{Binding IsFilterLayerSelected}">
-                            <controls2:SettingsExpanderItem.Footer>
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBlock Text="{Binding FilterImageSummary}" FontSize="12" MaxWidth="150"
-                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                    <Button Content="选择图片" FontSize="13" Padding="12,5" CornerRadius="6"
-                                            Cursor="Hand" Click="PickFilterImage_Click"/>
-                                    <Button Content="清除" FontSize="13" Padding="12,5" CornerRadius="6"
-                                            Cursor="Hand" Click="ClearFilterImage_Click"/>
-                                </StackPanel>
-                            </controls2:SettingsExpanderItem.Footer>
-                        </controls2:SettingsExpanderItem>
-                        <controls2:SettingsExpanderItem Content="叠加纹理"
-                                                        IsVisible="{Binding IsFilterLayerSelected}">
-                            <controls2:SettingsExpanderItem.Footer>
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBlock Text="{Binding FilterTextureSummary}" FontSize="12" MaxWidth="120"
-                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                    <Button Content="选择纹理" FontSize="13" Padding="12,5" CornerRadius="6"
-                                            Cursor="Hand" Click="PickFilterTexture_Click"/>
-                                    <Button Content="清除" FontSize="13" Padding="12,5" CornerRadius="6"
-                                            Cursor="Hand" Click="ClearFilterTexture_Click"/>
-                                    <Slider Width="110" Minimum="0" Maximum="100" TickFrequency="1"
-                                            Value="{Binding FilterLayer.TextureOpacity, Mode=TwoWay}"
-                                            VerticalAlignment="Center"/>
+                                            Value="{Binding BaseLayer.TintStrength, Mode=TwoWay}" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </controls2:SettingsExpanderItem.Footer>
                         </controls2:SettingsExpanderItem>

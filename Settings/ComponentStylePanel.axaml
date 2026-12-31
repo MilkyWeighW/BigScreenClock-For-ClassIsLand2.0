@@ -168,7 +168,7 @@
                                   SelectedIndex="{Binding TextMaterialIndex, Mode=TwoWay}"
                                   VerticalAlignment="Center"/>
                         <TextBox Width="110" FontSize="13" VerticalAlignment="Center"
-                                 Watermark="空=主题色"
+                                 Watermark="空=强调色"
                                  Text="{Binding MaterialTint, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
                     </StackPanel>
                 </controls2:SettingsExpanderItem.Footer>

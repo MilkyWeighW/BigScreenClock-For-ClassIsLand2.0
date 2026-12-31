@@ -22,7 +22,7 @@
 | `Views/` | 全屏窗口、`ClockSurface`、背景层、组件宿主 |
 | `Settings/` | 设置页与组件/贴纸/背景子面板 |
 | `NoiseDetection/` | RMS 平滑、等级判定、吵闹事件与计数规则 |
-| `Helpers/` | 主题与字体、农历、图像模糊、诊断等纯辅助逻辑 |
+| `Helpers/` | 配色与字体、农历、图像模糊、诊断等纯辅助逻辑 |
 
 ## 结构与数据流
 
@@ -30,8 +30,8 @@
 2. `SettingsPage` 直接绑定 `PluginSettings` 与设置页视图模型；修改后经防抖队列异步落盘，退出时同步刷盘。
 3. `FullScreenClockViewModel` 聚合课程、天气、提醒、音量和一言状态，驱动 `ClockSurface` 与 `BackgroundLayer`。
 4. `ComponentHost` 按 `ComponentLayout` 应用缩放、位置、透明度、字体和文字材质；各组件可独立重叠。
-5. `BackgroundLayer` 依次处理基底层、滤镜层（颜色/图片/纹理）和组件层；预览使用 20% 尺寸并延迟刷新。
-6. 壁纸在启动、ClassIsland 主题色变化或手动刷新时重载；「当前画面」在每次打开大屏时重新截取。
+5. `BackgroundLayer` 依次处理背景层（纯色/壁纸/自定义图片/当前画面，含亮度、景深、模糊和色调叠加）和组件层；预览使用 20% 尺寸并延迟刷新。
+6. 壁纸在启动或手动刷新时重载；「当前画面」在每次打开大屏时重新截取。
 
 ## 平台实现
 

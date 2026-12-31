@@ -49,8 +49,6 @@ public sealed class ClockThemePalette
 
     public required string FontColor { get; init; }
 
-    public required string CourseInfoColor { get; init; }
-
     public required string NoiseTitleColor { get; init; }
 
     public required string ProgressColor { get; init; }
@@ -87,7 +85,6 @@ public static class ClockTheme
         PanelBackground = "#1A1A2E",
         BackgroundColor = "#000000",
         FontColor = "#FFFFFF",
-        CourseInfoColor = "#88CCFF",
         NoiseTitleColor = "#BBFFFFFF",
         ProgressColor = "#4FC3F7",
         RainColor = "#7FD4FF",
@@ -113,7 +110,6 @@ public static class ClockTheme
         PanelBackground = "#E8EDF3",
         BackgroundColor = "#FFFFFF",
         FontColor = "#000000",
-        CourseInfoColor = "#1565C0",
         NoiseTitleColor = "#99000000",
         ProgressColor = "#0288D1",
         RainColor = "#0277BD",

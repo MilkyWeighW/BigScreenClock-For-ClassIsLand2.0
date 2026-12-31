@@ -9,7 +9,10 @@ namespace LargeScreenClockRevived.Services;
 
 public static class HitokotoService
 {
+    private readonly record struct Quote(string Text, string Source);
+
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(10);
+    private const int MaxFetchAttempts = 4;
 
     private static readonly HttpClient Client = new()
     {
@@ -19,6 +22,8 @@ public static class HitokotoService
     private static System.Timers.Timer? _timer;
     private static int _fetching;
     private static int _generation;
+    private static readonly object CtsGate = new();
+    private static CancellationTokenSource? _currentCts;
 
     public static event EventHandler<string>? Fetched;
 
@@ -48,6 +53,11 @@ public static class HitokotoService
         Interlocked.Increment(ref _generation);
         Interlocked.Exchange(ref _fetching, 0);
 
+        lock (CtsGate)
+        {
+            try { _currentCts?.Cancel(); } catch { }
+        }
+
         _timer?.Stop();
         _timer?.Dispose();
         _timer = null;
@@ -64,29 +74,64 @@ public static class HitokotoService
     {
         if (Interlocked.Exchange(ref _fetching, 1) != 0) return;
         var generation = Volatile.Read(ref _generation);
+        using var cts = new CancellationTokenSource();
+        lock (CtsGate) _currentCts = cts;
+        var token = cts.Token;
+        Quote? fallback = null;
 
         try
         {
-            using var response = await Client.GetAsync(ResolveApiUrl()).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
+            for (var attempt = 0; attempt < MaxFetchAttempts; attempt++)
+            {
+                token.ThrowIfCancellationRequested();
+                using var response = await Client.GetAsync(ResolveApiUrl(), token).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
 
-            var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            var text = ReadQuote(body);
-            if (string.IsNullOrWhiteSpace(text) || generation != Volatile.Read(ref _generation)) return;
+                var body = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+                var quote = ReadQuote(body);
+                if (quote is not { } value || string.IsNullOrWhiteSpace(value.Text))
+                    continue;
 
-            Fetched?.Invoke(null, text.Trim());
+                fallback = value;
+                var formatted = FormatQuote(value);
+                var settings = Plugin.Settings;
+                var shouldRetry = settings is { HitokotoOverflowMode: 1 }
+                                  && formatted.Length > settings.HitokotoMaxLength;
+                if (!shouldRetry || attempt == MaxFetchAttempts - 1)
+                {
+                    if (generation == Volatile.Read(ref _generation))
+                        Fetched?.Invoke(null, formatted);
+                    return;
+                }
+
+                await Task.Delay(120, token).ConfigureAwait(false);
+            }
+
+            if (fallback is { } last && generation == Volatile.Read(ref _generation))
+                Fetched?.Invoke(null, FormatQuote(last));
+        }
+        catch (OperationCanceledException)
+        {
+            if (fallback is { } last && generation == Volatile.Read(ref _generation))
+                Fetched?.Invoke(null, FormatQuote(last));
         }
         catch
         {
+            if (fallback is { } last && generation == Volatile.Read(ref _generation))
+                Fetched?.Invoke(null, FormatQuote(last));
         }
         finally
         {
+            lock (CtsGate)
+            {
+                if (ReferenceEquals(_currentCts, cts)) _currentCts = null;
+            }
             if (generation == Volatile.Read(ref _generation))
                 Interlocked.Exchange(ref _fetching, 0);
         }
     }
 
-    private static string? ReadQuote(string body)
+    private static Quote? ReadQuote(string body)
     {
         try
         {
@@ -96,29 +141,52 @@ public static class HitokotoService
         catch
         {
             var text = body.Trim();
-            return text.Length is > 0 and <= 200 && !text.Contains('<') ? text : null;
+            return text.Length is > 0 and <= 200 && !text.Contains('<')
+                ? new Quote(text, "")
+                : null;
         }
     }
 
-    private static string? ReadQuote(JsonElement root)
+    private static Quote? ReadQuote(JsonElement root)
     {
-        if (root.ValueKind == JsonValueKind.String) return root.GetString();
+        if (root.ValueKind == JsonValueKind.String)
+            return new Quote(root.GetString() ?? "", "");
         if (root.ValueKind != JsonValueKind.Object) return null;
 
+        if (TryReadText(root, out var text, out var source))
+            return new Quote(text, source);
+
+        if (!root.TryGetProperty("data", out var data)) return null;
+        if (data.ValueKind == JsonValueKind.String)
+            return new Quote(data.GetString() ?? "", "");
+        if (data.ValueKind == JsonValueKind.Object && TryReadText(data, out text, out source))
+            return new Quote(text, source);
+        return null;
+    }
+
+    private static bool TryReadText(JsonElement root, out string text, out string source)
+    {
+        text = "";
+        source = "";
         foreach (var name in new[] { "hitokoto", "text", "content" })
         {
             if (root.TryGetProperty(name, out var node) && node.ValueKind == JsonValueKind.String)
-                return node.GetString();
+            {
+                text = node.GetString() ?? "";
+                if (root.TryGetProperty("from", out var from) && from.ValueKind == JsonValueKind.String)
+                    source = from.GetString() ?? "";
+                return true;
+            }
         }
+        return false;
+    }
 
-        if (!root.TryGetProperty("data", out var data)) return null;
-        if (data.ValueKind == JsonValueKind.String) return data.GetString();
-        if (data.ValueKind != JsonValueKind.Object) return null;
-        foreach (var name in new[] { "hitokoto", "text", "content" })
-        {
-            if (data.TryGetProperty(name, out var node) && node.ValueKind == JsonValueKind.String)
-                return node.GetString();
-        }
-        return null;
+    private static string FormatQuote(Quote quote)
+    {
+        var text = quote.Text.Trim();
+        var source = quote.Source.Trim();
+        if (source.Length == 0) return text;
+        var separator = Plugin.Settings?.HitokotoSeparator ?? " \u00B7 ";
+        return separator.Length == 0 ? text + source : text + separator + source;
     }
 }

@@ -112,11 +112,11 @@ public class Plugin : PluginBase
         services.AddSingleton<CameraActivityService>();
         services.AddSingleton<FullScreenClockViewModel>();
 
-        services.AddSingleton<AutoTriggerService>();
-
         services.AddHostedService<ServiceProviderCapture>();
-        services.AddHostedService(sp => sp.GetRequiredService<AutoTriggerService>());
         services.AddHostedService<TrayMenuService>();
+
+        services.AddAction<OpenClockAction>();
+        services.AddAction<CloseClockAction>();
 
         services.AddSettingsPage<LargeScreenClockRevived.Settings.SettingsPage>();
     }

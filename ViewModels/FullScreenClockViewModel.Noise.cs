@@ -37,13 +37,15 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         switch (args.PropertyName)
         {
             case nameof(DecibelMeterService.NoiseLevelProgress):
-
+                var hadSample = _hasNoiseSample;
+                _hasNoiseSample = _decibelService.IsMonitoring;
                 _targetProgress = _decibelService.NoiseLevelProgress;
                 StartProgressAnimation();
+                if (!hadSample && _hasNoiseSample) UpdateNoiseLevelSlots();
                 break;
             case nameof(DecibelMeterService.IsMonitoring):
             case nameof(DecibelMeterService.NoiseLevelText):
-
+                if (!_decibelService.IsMonitoring) _hasNoiseSample = false;
                 OnPropertyChanged(nameof(NoiseLevelText));
                 OnPropertyChanged(nameof(NoiseLevelFillBrush));
                 OnPropertyChanged(nameof(NoiseLevelTextBrush));
@@ -85,10 +87,13 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     private double _animatedProgress;
     private double _targetProgress;
     private DispatcherTimer? _progressAnimTimer;
+    private bool _hasNoiseSample;
 
     private int CurrentSlot => LevelSlotCalculator.SlotFromProgress(AnimatedProgress);
 
-    public string NoiseLevelText => _decibelService.IsMonitoring ? SlotNames[CurrentSlot] : _decibelService.NoiseLevelText;
+    public string NoiseLevelText => _decibelService.IsMonitoring && _hasNoiseSample
+        ? SlotNames[CurrentSlot]
+        : _decibelService.NoiseLevelText;
 
     public IBrush NoiseLevelTextBrush => VolumeAccentBrushForStage(CurrentSlot + 1);
 
@@ -212,8 +217,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         if (_isInBreak) return list;
         if (string.IsNullOrEmpty(_currentClassName)) return list;
 
-        if (!ShowCourseInfo)
-            list.Add(new NoisyDisplaySegment { Text = _currentClassName, Foreground = Chrome.TextPrimary });
+        list.Add(new NoisyDisplaySegment { Text = _currentClassName, Foreground = Chrome.TextPrimary });
         AddNoisyCountSegments(list);
         return list;
     }

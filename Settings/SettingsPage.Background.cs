@@ -3,8 +3,6 @@
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using LargeScreenClockRevived.Models;
-using LargeScreenClockRevived.Services;
-using LargeScreenClockRevived.Views;
 
 namespace LargeScreenClockRevived.Settings;
 
@@ -12,105 +10,6 @@ public partial class SettingsPage
 {
 
     public BackdropLayerSettings BaseLayer => _settings.BaseLayer;
-
-    public BackdropLayerSettings FilterLayer => _settings.FilterLayer;
-
-    public BackdropLayerSettings AnimeLayer => _settings.AnimeLayer;
-
-    private int _selectedLayerIndex;
-
-    public int SelectedLayerIndex
-    {
-        get => _selectedLayerIndex;
-        set
-        {
-            var clamped = Math.Clamp(value, 0, 1);
-            if (_selectedLayerIndex == clamped) return;
-            _selectedLayerIndex = clamped;
-
-            OnPropertyChanged(nameof(SelectedLayerIndex));
-            OnPropertyChanged(nameof(SelectedLayer));
-            OnPropertyChanged(nameof(IsBaseLayerSelected));
-            OnPropertyChanged(nameof(IsFilterLayerSelected));
-        }
-    }
-
-    public BackdropLayerSettings SelectedLayer => _selectedLayerIndex switch
-    {
-        1 => _settings.FilterLayer,
-        _ => _settings.BaseLayer,
-    };
-
-    public bool IsBaseLayerSelected => _selectedLayerIndex == 0;
-
-    public bool IsFilterLayerSelected => _selectedLayerIndex == 1;
-
-    public string FilterImageSummary => string.IsNullOrWhiteSpace(_settings.FilterLayer.ImageFile)
-            ? "未选择"
-            : _settings.FilterLayer.ImageFile;
-
-    public string FilterTextureSummary => string.IsNullOrWhiteSpace(_settings.FilterLayer.TextureFile)
-            ? "未选择"
-            : _settings.FilterLayer.TextureFile;
-
-    private async void PickFilterImage_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => await PickFilterFileAsync(texture: false);
-
-    private async void PickFilterTexture_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => await PickFilterFileAsync(texture: true);
-
-    private async System.Threading.Tasks.Task PickFilterFileAsync(bool texture)
-    {
-        try
-        {
-            if (TopLevel.GetTopLevel(this) is not { } top) return;
-
-            var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = texture ? "选择叠加纹理" : "选择滤镜图片",
-                AllowMultiple = false,
-                FileTypeFilter =
-                [
-                    new FilePickerFileType("图片")
-                    {
-                        Patterns = ["*.jpg", "*.jpeg", "*.png", "*.bmp", "*.webp", "*.gif"],
-                    },
-                ],
-            });
-
-            if (files.Count == 0) return;
-            var source = files[0].TryGetLocalPath();
-            if (string.IsNullOrWhiteSpace(source) || !File.Exists(source)) return;
-
-            var prefix = texture ? "texture" : "filter";
-            var name = await Task.Run(() => BackgroundImageStore.Import(source, prefix));
-
-            if (texture) _settings.FilterLayer.TextureFile = name;
-            else _settings.FilterLayer.ImageFile = name;
-
-            OnPropertyChanged(nameof(FilterImageSummary));
-            OnPropertyChanged(nameof(FilterTextureSummary));
-        }
-        catch (Exception ex)
-        {
-
-            OnPropertyChanged(nameof(FilterImageSummary));
-            OnPropertyChanged(nameof(FilterTextureSummary));
-            System.Diagnostics.Debug.WriteLine("滤镜图片导入失败: " + ex.Message);
-        }
-    }
-
-    private void ClearFilterImage_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        _settings.FilterLayer.ImageFile = "";
-        OnPropertyChanged(nameof(FilterImageSummary));
-    }
-
-    private void ClearFilterTexture_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        _settings.FilterLayer.TextureFile = "";
-        OnPropertyChanged(nameof(FilterTextureSummary));
-    }
 
     public int BackgroundKindIndex
     {
@@ -134,6 +33,10 @@ public partial class SettingsPage
         OnPropertyChanged(nameof(IsSolidColorBackground));
         OnPropertyChanged(nameof(IsCustomImageBackground));
         OnPropertyChanged(nameof(IsCurrentScreenBackground));
+        OnPropertyChanged(nameof(HasImageBackground));
+        OnPropertyChanged(nameof(IsBlurSupported));
+        OnPropertyChanged(nameof(BackgroundZoom));
+        OnPropertyChanged(nameof(BackgroundZoomText));
     }
 
     public bool IsWallpaperBackground => _settings.BackgroundKind == (int)BackgroundKind.Wallpaper;
@@ -144,20 +47,33 @@ public partial class SettingsPage
 
     public bool IsCurrentScreenBackground => _settings.BackgroundKind == (int)BackgroundKind.CurrentScreen;
 
-    public double WallpaperZoom
+    public bool HasImageBackground => !IsSolidColorBackground;
+
+    public bool IsBlurSupported => IsWallpaperBackground || IsCurrentScreenBackground;
+
+    public double BackgroundZoom
     {
-        get => _settings.WallpaperZoom;
+        get => IsCurrentScreenBackground ? _settings.CurrentScreenZoom : _settings.WallpaperZoom;
         set
         {
-            if (Math.Abs(_settings.WallpaperZoom - value) < 0.001) return;
-            _settings.WallpaperZoom = value;
-            OnPropertyChanged(nameof(WallpaperZoom));
-            OnPropertyChanged(nameof(WallpaperZoomText));
+            var next = Math.Clamp(value, 1.0, 1.8);
+            if (IsCurrentScreenBackground)
+            {
+                if (Math.Abs(_settings.CurrentScreenZoom - next) < 0.001) return;
+                _settings.CurrentScreenZoom = next;
+            }
+            else
+            {
+                if (Math.Abs(_settings.WallpaperZoom - next) < 0.001) return;
+                _settings.WallpaperZoom = next;
+            }
+            OnPropertyChanged(nameof(BackgroundZoom));
+            OnPropertyChanged(nameof(BackgroundZoomText));
             SchedulePreviewSync();
         }
     }
 
-    public string WallpaperZoomText => $"{_settings.WallpaperZoom:0.##}×";
+    public string BackgroundZoomText => $"{BackgroundZoom:0.##}×";
 
     public double WallpaperBlurRadius
     {
@@ -253,7 +169,7 @@ public partial class SettingsPage
     {
         OnPropertyChanged(nameof(BackgroundImageSummary));
         OnPropertyChanged(nameof(BackgroundImageHint));
-        RefreshThemeFromBackground();
+        RefreshBackgroundPreview();
     }
 
     public double BackgroundDim
@@ -265,7 +181,7 @@ public partial class SettingsPage
             _settings.BackgroundDim = value;
             OnPropertyChanged(nameof(BackgroundDim));
             OnPropertyChanged(nameof(BackgroundDimText));
-            RefreshThemeFromBackground();
+            RefreshBackgroundPreview();
         }
     }
 

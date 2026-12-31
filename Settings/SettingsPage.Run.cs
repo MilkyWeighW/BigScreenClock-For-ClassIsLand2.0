@@ -31,8 +31,6 @@ public partial class SettingsPage
         _settings.ResetAllToDefaults();
 
         RefreshComponentItemsAfterReset();
-        LoadAllCourseNames();
-        RestoreSelectedCourses();
         _ = LoadCameraDevicesAsync();
 
         NotifyAllSettingsBindings();

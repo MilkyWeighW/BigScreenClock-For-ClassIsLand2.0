@@ -7,12 +7,45 @@ internal sealed class WaveInCapture : IDisposable
     private const uint WaveMapper = uint.MaxValue;
     private const uint CallbackEvent = 0x00050000;
     private const uint HeaderDone = 0x00000001;
+    private const uint HeaderPrepared = 0x00000002;
     private const ushort PcmFormat = 1;
     private const uint NoError = 0;
     internal const int SampleRate = 44100;
     private const int BufferCount = 4;
 
     public static int DeviceCount => (int)WaveInGetNumDevs();
+
+    internal readonly record struct MicrophoneDeviceInfo(int Id, string Name);
+
+    public static IReadOnlyList<MicrophoneDeviceInfo> EnumerateDevices()
+    {
+        var devices = new List<MicrophoneDeviceInfo>
+        {
+            new(-1, GetDeviceName(-1)),
+        };
+
+        var count = Math.Max(0, DeviceCount);
+        for (var i = 0; i < count; i++)
+            devices.Add(new(i, GetDeviceName(i)));
+        return devices;
+    }
+
+    internal static string GetDeviceName(int id)
+    {
+        try
+        {
+            var caps = new WaveInCaps();
+            var deviceId = id < 0 ? new UIntPtr(uint.MaxValue) : new UIntPtr((uint)id);
+            var result = WaveInGetDevCapsW(deviceId, out caps, (uint)Marshal.SizeOf<WaveInCaps>());
+            if (result == NoError && !string.IsNullOrWhiteSpace(caps.Name))
+                return caps.Name.Trim();
+        }
+        catch
+        {
+        }
+
+        return id < 0 ? "系统默认麦克风" : $"麦克风 {id + 1}";
+    }
 
     private readonly AutoResetEvent _signal = new(false);
     private readonly List<IntPtr> _headers = new(BufferCount);
@@ -25,6 +58,7 @@ internal sealed class WaveInCapture : IDisposable
     private byte[] _buffer = Array.Empty<byte>();
     private int _bufferBytes;
     private int _disposed;
+    private int _nativeCleaned;
     private volatile bool _stopping;
 
     public void Start(uint deviceId, int bufferMs, Action<byte[], int> onData, Action<Exception?>? onStopped)
@@ -112,9 +146,10 @@ internal sealed class WaveInCapture : IDisposable
                     }
                 }
 
-                value.Flags = 0;
+                value.Flags &= HeaderPrepared;
                 value.BytesRecorded = 0;
                 Marshal.StructureToPtr(value, header, false);
+                if (_stopping) return;
                 var result = WaveInAddBuffer(_handle, header, headerSize);
                 if (result != NoError)
                 {
@@ -136,13 +171,35 @@ internal sealed class WaveInCapture : IDisposable
             try { WaveInReset(_handle); } catch { }
         }
         try { _signal.Set(); } catch { }
-        try { _loop?.Wait(1000); } catch { }
+        var loop = _loop;
+        if (loop is null)
+        {
+            CleanupNative();
+            return;
+        }
 
+        var finished = false;
+        try { finished = loop.Wait(1000); } catch { }
+        if (finished || loop.IsCompleted)
+        {
+            CleanupNative();
+            return;
+        }
+
+        _ = loop.ContinueWith(_ => CleanupNative(), TaskScheduler.Default);
+    }
+
+    private void CleanupNative()
+    {
+        if (Interlocked.Exchange(ref _nativeCleaned, 1) != 0) return;
+
+        var handle = _handle;
+        _handle = IntPtr.Zero;
         var headerSize = (uint)Marshal.SizeOf<WaveHdr>();
-        if (_handle != IntPtr.Zero)
+        if (handle != IntPtr.Zero)
         {
             foreach (var header in _headers)
-                try { WaveInUnprepareHeader(_handle, header, headerSize); } catch { }
+                try { WaveInUnprepareHeader(handle, header, headerSize); } catch { }
         }
 
         foreach (var header in _headers) Marshal.FreeHGlobal(header);
@@ -150,9 +207,8 @@ internal sealed class WaveInCapture : IDisposable
         _headers.Clear();
         _buffers.Clear();
 
-        if (_handle != IntPtr.Zero) try { WaveInClose(_handle); } catch { }
-        _handle = IntPtr.Zero;
-        _signal.Dispose();
+        if (handle != IntPtr.Zero) try { WaveInClose(handle); } catch { }
+        try { _signal.Dispose(); } catch { }
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -180,8 +236,26 @@ internal sealed class WaveInCapture : IDisposable
         public IntPtr Reserved;
     }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WaveInCaps
+    {
+        public ushort ManufacturerId;
+        public ushort ProductId;
+        public uint DriverVersion;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string Name;
+
+        public uint Formats;
+        public ushort Channels;
+        public ushort Reserved;
+    }
+
     [DllImport("winmm.dll", EntryPoint = "waveInGetNumDevs")]
     private static extern uint WaveInGetNumDevs();
+
+    [DllImport("winmm.dll", EntryPoint = "waveInGetDevCapsW", CharSet = CharSet.Unicode)]
+    private static extern uint WaveInGetDevCapsW(UIntPtr deviceId, out WaveInCaps caps, uint size);
 
     [DllImport("winmm.dll", EntryPoint = "waveInOpen", SetLastError = true)]
     private static extern uint WaveInOpen(out IntPtr handle, uint deviceId, ref WaveFormatEx format,

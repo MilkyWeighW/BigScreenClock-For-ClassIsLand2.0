@@ -20,12 +20,6 @@ public partial class SettingsPage
         set { BeginLayoutAdjust(); _settings.ClockFontSize = (int)value; OnPropertyChanged(nameof(ClockFontSize)); OnPropertyChanged(nameof(ClockFontSizeText)); }
     }
 
-    public double CourseInfoFontSize
-    {
-        get => _settings.CourseInfoFontSize;
-        set { BeginLayoutAdjust(); _settings.CourseInfoFontSize = (int)value; OnPropertyChanged(nameof(CourseInfoFontSize)); OnPropertyChanged(nameof(CourseInfoFontSizeText)); }
-    }
-
     public double CountFontSize
     {
         get => _settings.CountFontSize;
@@ -64,7 +58,7 @@ public partial class SettingsPage
 
         _layoutSliders.AddRange(new[]
         {
-            ClockFontSlider, CourseInfoFontSlider, CountFontSlider,
+            ClockFontSlider, CountFontSlider,
             CameraAlertFontSlider,
         });
 
@@ -140,8 +134,6 @@ public partial class SettingsPage
     }
 
     public string ClockFontSizeText => $"{_settings.ClockFontSize}px";
-
-    public string CourseInfoFontSizeText => $"{_settings.CourseInfoFontSize}px";
 
     public string CountFontSizeText => $"{_settings.CountFontSize}px";
 }

@@ -6,6 +6,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.Services;
 using LargeScreenClockRevived.ViewModels;
 
@@ -255,7 +256,7 @@ public partial class FullScreenClockWindow : Window
         => (int)Math.Round(FadeDurationBaseMs / Math.Clamp(animationSpeed, 0.5, 2.0));
 
     private static int CurrentFadeDurationMs()
-        => FadeDurationMs(Plugin.Settings?.AnimationSpeed ?? 1.0);
+        => FadeDurationMs(Plugin.Settings?.AnimationSpeed ?? PluginSettings.DefaultAnimationSpeed);
 
     public void HideWithFade()
     {

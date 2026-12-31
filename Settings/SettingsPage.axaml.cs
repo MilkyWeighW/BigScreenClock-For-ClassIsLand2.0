@@ -35,9 +35,6 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
 {
 
     private readonly PluginSettings _settings;
-    private List<string> _allCourseNames = new();
-
-    public ObservableCollection<CourseSelectionItem> SelectedCourses { get; } = new();
 
     private DispatcherTimer? _previewSyncTimer;
 
@@ -69,10 +66,9 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         nameof(PluginSettings.WallpaperBlurRadius),
         nameof(PluginSettings.BackgroundImageFile),
         nameof(PluginSettings.BackgroundImageStretch),
-        nameof(PluginSettings.BackgroundThemeMode),
-
-nameof(PluginSettings.CurrentScreenZoom),
+        nameof(PluginSettings.CurrentScreenZoom),
         nameof(PluginSettings.CurrentScreenDim),
+        nameof(PluginSettings.BaseLayer),
     };
 
     private DispatcherTimer? _layoutAdjustTimer;
@@ -85,6 +81,7 @@ nameof(PluginSettings.CurrentScreenZoom),
     private DispatcherTimer? _layoutPinWatch;
 
     private readonly FullScreenClockViewModel? _clockViewModel;
+    private readonly DecibelMeterService? _decibelService;
 
     private string _cameraHint = "";
 
@@ -95,17 +92,22 @@ nameof(PluginSettings.CurrentScreenZoom),
         InitializeComponent();
         _settings = Plugin.Settings!;
         InitializeComponentItems();
+        RefreshMicrophoneOptions();
         try { _clockViewModel = Plugin.ServiceProvider?.GetService<FullScreenClockViewModel>(); } catch { }
+        try { _decibelService = Plugin.ServiceProvider?.GetService<DecibelMeterService>(); } catch { }
 
         Loaded += (_, _) =>
                 {
                     HookLayoutSliders();
+                    RefreshMicrophoneOptions();
                     SubscribeSharedEvents();
+                    SubscribeMicrophoneEvents();
                     RestorePreviewBackgroundIfNeeded();
                 };
 
         Unloaded += (_, _) =>
                 {
+                    UnsubscribeMicrophoneEvents();
                     UnsubscribeSharedEvents();
                     StopLayoutAdjust();
                     ReleasePreviewResources();
@@ -139,8 +141,7 @@ nameof(PluginSettings.CurrentScreenZoom),
             await Task.Yield();
             _quakeAvailable = await Task.Run(CheckEarthquakePlugin);
             OnPropertyChanged(nameof(ShowEarthquakePluginHint));
-            await Task.Run(LoadAllCourseNames);
-            RestoreSelectedCourses();
+            RefreshMicrophoneOptions();
             await LoadCameraDevicesAsync();
         }
         catch (Exception ex)
@@ -170,9 +171,12 @@ nameof(PluginSettings.CurrentScreenZoom),
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
 
-        if (e.PropertyName is nameof(PluginSettings.ThemeAccentColor)
-            or nameof(PluginSettings.FollowClassIslandAccent))
-            NotifyThemeAccentChanged();
+        if (e.PropertyName is nameof(PluginSettings.MicrophoneDeviceId)
+            or nameof(PluginSettings.MicrophoneDeviceName))
+        {
+            OnPropertyChanged(nameof(SelectedMicrophoneOption));
+            OnPropertyChanged(nameof(MicrophoneLabel));
+        }
 
         if (e.PropertyName is { } name && BackgroundPreviewKeys.Contains(name))
         {

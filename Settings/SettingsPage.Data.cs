@@ -2,8 +2,6 @@
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Text.Json;
-using System.Windows.Input;
 using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.Services;
 using LargeScreenClockRevived.ViewModels;
@@ -13,139 +11,6 @@ namespace LargeScreenClockRevived.Settings;
 
 public partial class SettingsPage
 {
-
-    private readonly Dictionary<string, string> _courseDisplayToId = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _courseDisplayToName = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _courseIdToDisplay = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _courseNameToDisplay = new(StringComparer.Ordinal);
-
-    private void LoadAllCourseNames()
-    {
-        _allCourseNames.Clear();
-        _courseDisplayToId.Clear();
-        _courseDisplayToName.Clear();
-        _courseIdToDisplay.Clear();
-        _courseNameToDisplay.Clear();
-        try
-        {
-            var dataDir = CiDataDir;
-            var settingsPath = Path.Combine(dataDir, "Settings.json");
-            var profileFileName = "7.json";
-            if (File.Exists(settingsPath))
-            {
-                using var doc = JsonDocument.Parse(File.ReadAllText(settingsPath));
-                if (doc.RootElement.TryGetProperty("SelectedProfile", out var sp))
-                    profileFileName = sp.GetString() ?? "7.json";
-            }
-            var profilePath = Path.Combine(dataDir, "Profiles", profileFileName);
-            if (!File.Exists(profilePath)) return;
-            using var profileDoc = JsonDocument.Parse(File.ReadAllText(profilePath));
-            if (!profileDoc.RootElement.TryGetProperty("Subjects", out var subjectsEl)) return;
-
-            var entries = new List<(string Id, string Name, string Teacher)>();
-            foreach (var subject in subjectsEl.EnumerateObject())
-            {
-                if (!subject.Value.TryGetProperty("Name", out var ne)) continue;
-                var name = ne.GetString();
-                if (string.IsNullOrWhiteSpace(name)) continue;
-                var teacher = subject.Value.TryGetProperty("TeacherName", out var te)
-                    ? te.GetString() ?? ""
-                    : "";
-                entries.Add((subject.Name, name!, teacher));
-            }
-
-            var nameCount = entries.GroupBy(e => e.Name).ToDictionary(g => g.Key, g => g.Count());
-            var used = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var e in entries)
-            {
-                var display = e.Name;
-                if (nameCount[e.Name] > 1)
-                {
-                    display = string.IsNullOrWhiteSpace(e.Teacher)
-                        ? $"{e.Name}（{e.Id[..Math.Min(8, e.Id.Length)]}）"
-                        : $"{e.Name}（{e.Teacher}）";
-                }
-
-                var unique = display;
-                var suffix = 2;
-                while (!used.Add(unique)) unique = $"{display}#{suffix++}";
-
-                _allCourseNames.Add(unique);
-                _courseDisplayToId[unique] = e.Id;
-                _courseDisplayToName[unique] = e.Name;
-                _courseIdToDisplay[e.Id] = unique;
-                _courseNameToDisplay.TryAdd(e.Name, unique);
-            }
-        }
-        catch { }
-    }
-
-    private void RestoreSelectedCourses()
-    {
-        SelectedCourses.Clear();
-        for (var i = 0; i < _settings.TargetCourseNames.Count; i++)
-        {
-            var name = _settings.TargetCourseNames[i];
-            var id = i < _settings.TargetCourseIds.Count ? _settings.TargetCourseIds[i] : "";
-
-            string? initial = null;
-            if (!string.IsNullOrWhiteSpace(id) && _courseIdToDisplay.TryGetValue(id, out var byId))
-                initial = byId;
-            else if (_courseNameToDisplay.TryGetValue(name, out var byName))
-                initial = byName;
-            else if (!string.IsNullOrWhiteSpace(name))
-                initial = name;
-
-            SelectedCourses.Add(new CourseSelectionItem(_allCourseNames, initial, this));
-        }
-        if (SelectedCourses.Count == 0)
-            SelectedCourses.Add(new CourseSelectionItem(_allCourseNames, null, this));
-    }
-
-    public void AddCourse_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        SelectedCourses.Add(new CourseSelectionItem(_allCourseNames, null, this));
-        SaveCourses();
-    }
-
-    internal void OnCourseSelectionChanged() => SaveCourses();
-
-    internal void RemoveCourse(CourseSelectionItem item)
-    {
-        SelectedCourses.Remove(item);
-        if (SelectedCourses.Count == 0)
-            SelectedCourses.Add(new CourseSelectionItem(_allCourseNames, null, this));
-        SaveCourses();
-    }
-
-    private void SaveCourses()
-    {
-        var names = new List<string>();
-        var ids = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var item in SelectedCourses)
-        {
-            var display = item.SelectedName;
-            if (string.IsNullOrWhiteSpace(display)) continue;
-
-            _courseDisplayToId.TryGetValue(display, out var id);
-            _courseDisplayToName.TryGetValue(display, out var name);
-            name = string.IsNullOrWhiteSpace(name) ? display : name;
-            id ??= "";
-
-            var key = string.IsNullOrWhiteSpace(id) ? "n:" + name : "i:" + id;
-            if (!seen.Add(key)) continue;
-
-            names.Add(name);
-            ids.Add(id);
-        }
-
-        _settings.TargetCourseNames.Clear();
-        foreach (var n in names) _settings.TargetCourseNames.Add(n);
-        _settings.TargetCourseIds.Clear();
-        foreach (var id in ids) _settings.TargetCourseIds.Add(id);
-        Plugin.SaveSettings();
-    }
 
     public ObservableCollection<CameraDeviceItem> CameraDevices { get; } = new();
 
@@ -517,29 +382,3 @@ public class CameraDeviceItem : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
-public class CourseSelectionItem : INotifyPropertyChanged
-{
-    private readonly SettingsPage _parent;
-    private string? _selectedName;
-    public List<string> AllCourses { get; }
-    public ICommand RemoveCommand { get; }
-
-    public string? SelectedName
-    {
-        get => _selectedName;
-        set
-        {
-            if (_selectedName == value) return;
-            _selectedName = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedName)));
-            if (!string.IsNullOrWhiteSpace(value)) _parent.OnCourseSelectionChanged();
-        }
-    }
-
-    public CourseSelectionItem(List<string> allCourses, string? initial, SettingsPage parent)
-    {
-        _parent = parent; AllCourses = allCourses; _selectedName = initial;
-        RemoveCommand = new RelayCommand(() => parent.RemoveCourse(this));
-    }
-    public event PropertyChangedEventHandler? PropertyChanged;
-}

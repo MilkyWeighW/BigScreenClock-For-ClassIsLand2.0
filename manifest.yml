@@ -1,12 +1,12 @@
 id: com.largescreenclockrevived
 name: 大屏时钟
-description: 自动全屏显示当前时间、教室分贝值、课程信息和各类提醒，并按课程统计教室吵闹次数。
+description: 自动全屏显示当前时间、教室分贝值、本周课程与各类提醒，并按课程统计教室吵闹次数。
 entranceAssembly: "LargeScreenClockRevived.dll"
 url: https://github.com/MilkyWeighW/LargeScreenClockRevived
 repoOwner: MilkyWeighW
 repoName: LargeScreenClockRevived
 assetsRoot: main
-version: 1.5.1.0
+version: 1.5.2.0
 apiVersion: 2.1.0.0
 author: sokumei, MilkyWeighW
 supportedOSPlatforms:
