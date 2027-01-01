@@ -40,9 +40,6 @@ public static class SettingsMapper
         target.LightColors = CloneColorSet(source.LightColors);
         target.DarkColors = CloneColorSet(source.DarkColors);
         target.ShowDecibelMeter = source.ShowDecibelMeter;
-        target.HitokotoSeparator = source.HitokotoSeparator;
-        target.HitokotoOverflowMode = source.HitokotoOverflowMode;
-        target.HitokotoMaxLength = source.HitokotoMaxLength;
         target.HitokotoRefreshMinutes = source.HitokotoRefreshMinutes;
         target.MicrophoneDeviceId = source.MicrophoneDeviceId;
         target.MicrophoneDeviceName = source.MicrophoneDeviceName;

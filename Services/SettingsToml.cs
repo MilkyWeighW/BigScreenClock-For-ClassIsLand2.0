@@ -29,7 +29,7 @@ public static class SettingsToml
     }
 
     public static string Serialize(PluginSettings settings, bool includePresets = true)
-        => Toml.FromModel(ToTable(settings, includePresets));
+        => TomlFormatter.Format(Toml.FromModel(ToTable(settings, includePresets)));
 
     public static byte[] SerializeUtf8(PluginSettings settings, bool includePresets = true)
         => new UTF8Encoding(false).GetBytes(Serialize(settings, includePresets));
@@ -95,9 +95,6 @@ public static class SettingsToml
             ["rainColor"] = settings.RainColor ?? "",
 
             ["showDecibelMeter"] = settings.ShowDecibelMeter,
-            ["hitokotoSeparator"] = settings.HitokotoSeparator ?? "",
-            ["hitokotoOverflowMode"] = (long)settings.HitokotoOverflowMode,
-            ["hitokotoMaxLength"] = (long)settings.HitokotoMaxLength,
             ["hitokotoRefreshMinutes"] = (long)settings.HitokotoRefreshMinutes,
             ["hitokotoApiUrl"] = settings.HitokotoApiUrl ?? "",
 
@@ -192,9 +189,6 @@ public static class SettingsToml
         settings.RainColor = S(root, "rainColor", settings.RainColor);
 
         settings.ShowDecibelMeter = B(root, "showDecibelMeter", settings.ShowDecibelMeter);
-        settings.HitokotoSeparator = S(root, "hitokotoSeparator", settings.HitokotoSeparator);
-        settings.HitokotoOverflowMode = I(root, "hitokotoOverflowMode", settings.HitokotoOverflowMode);
-        settings.HitokotoMaxLength = I(root, "hitokotoMaxLength", settings.HitokotoMaxLength);
         settings.HitokotoRefreshMinutes = I(root, "hitokotoRefreshMinutes", settings.HitokotoRefreshMinutes);
         settings.HitokotoApiUrl = S(root, "hitokotoApiUrl", settings.HitokotoApiUrl);
 
@@ -304,7 +298,7 @@ public static class SettingsToml
                 {
                     var settingsTable = RequireTable(settingsValue, "presets.settings");
                     settingsTable.Remove("presets");
-                    content = Toml.FromModel(settingsTable);
+                    content = TomlFormatter.Format(Toml.FromModel(settingsTable));
                 }
 
                 presets.Add(new SettingsPreset
@@ -409,6 +403,7 @@ public static class SettingsToml
             ["textCarouselSeconds"] = layout.TextCarouselSeconds,
             ["fontColor"] = layout.FontColor ?? "",
             ["textAlignment"] = (long)layout.TextAlignment,
+            ["autoWrap"] = layout.AutoWrap,
             ["courseDays"] = (long)layout.CourseDays,
             ["enabled"] = layout.Enabled,
         };
@@ -434,6 +429,7 @@ public static class SettingsToml
         layout.TextCarouselSeconds = D(table, "textCarouselSeconds", layout.TextCarouselSeconds);
         layout.FontColor = S(table, "fontColor", layout.FontColor);
         layout.TextAlignment = I(table, "textAlignment", layout.TextAlignment);
+        layout.AutoWrap = B(table, "autoWrap", layout.AutoWrap);
         layout.CourseDays = I(table, "courseDays", layout.CourseDays);
         layout.Enabled = B(table, "enabled", layout.Enabled);
         layout.Order = NInt(table, "order", layout.Order);

@@ -27,12 +27,30 @@ public sealed class SettingsServiceTests
         var settings = new PluginSettings();
         SettingsLayoutNormalizer.Normalize(settings);
 
-        Assert.Equal(0, settings.GetComponentLayout("date").OffsetY);
-        Assert.Equal(0, settings.GetComponentLayout("quote").OffsetY);
-        Assert.True(settings.GetComponentLayout("alertDetail").OffsetY > 0);
+        Assert.Equal(-15, settings.GetComponentLayout("clockHour").OffsetY);
+        Assert.Equal(-15, settings.GetComponentLayout("clockMinute").OffsetY);
+        Assert.Equal(-15, settings.GetComponentLayout("clockSecond").OffsetY);
+        Assert.Equal(-15, settings.GetComponentLayout("clockMs").OffsetY);
+        Assert.Equal(78, settings.GetComponentLayout("date").OffsetY);
+        Assert.Equal(6, settings.GetComponentLayout("alertDetail").OffsetY);
         Assert.Equal(0.71, settings.GetComponentLayout("volume").Scale);
+        Assert.Equal(-38, settings.GetComponentLayout("weekCourses").OffsetX);
+        Assert.Equal(10, settings.GetComponentLayout("weekCourses").OffsetY);
         Assert.Equal("#000000", settings.BaseLayer.TintColor);
         Assert.Equal(20, settings.BaseLayer.TintStrength);
+    }
+
+    [Fact]
+    public void DefaultCustomTextIncludesHitokotoVariablesAndAutoWrap()
+    {
+        var settings = new PluginSettings();
+        var text = settings.AddTextInstance();
+        var layout = settings.GetComponentLayout(text.ComponentId);
+
+        Assert.True(layout.AutoWrap);
+        Assert.Contains("{hitokoto}", layout.TextContent);
+        Assert.Contains("{hitokoto_from}", layout.TextContent);
+        Assert.Contains("{date} {time}", layout.TextContent);
     }
 
     [Fact]
@@ -78,7 +96,7 @@ public sealed class SettingsServiceTests
         Assert.NotEqual(first.ComponentId, second.ComponentId);
         Assert.True(settings.ComponentLayouts.ContainsKey(first.ComponentId));
         Assert.True(settings.ComponentLayouts.ContainsKey(second.ComponentId));
-        Assert.Equal("自定义文本\n{date} {time}", settings.GetComponentLayout(first.ComponentId).TextContent);
+        Assert.Equal("自定义文本\n{date} {time}\n{hitokoto}\n{hitokoto_from}", settings.GetComponentLayout(first.ComponentId).TextContent);
         var savesBefore = saves();
         var notificationsBefore = notifications();
 

@@ -33,6 +33,7 @@ public static class SettingsLayoutNormalizer
         target.TextCarouselSeconds = source.TextCarouselSeconds;
         target.FontColor = source.FontColor;
         target.TextAlignment = source.TextAlignment;
+        target.AutoWrap = source.AutoWrap;
         target.CourseDays = source.CourseDays;
         target.Scale = source.Scale;
         target.OffsetX = source.OffsetX;
@@ -92,7 +93,7 @@ public static class SettingsLayoutNormalizer
     {
         if (ComponentIds.TryGetTextInstanceId(id, out _))
         {
-            layout.TextContent = "自定义文本\n{date} {time}";
+            layout.TextContent = "自定义文本\n{date} {time}\n{hitokoto}\n{hitokoto_from}";
             layout.FontSize = 32;
             layout.FontWeight = 600;
             layout.FontColor = "#ffffff";
@@ -102,9 +103,15 @@ public static class SettingsLayoutNormalizer
 
         switch (id)
         {
+            case "clockHour":
+            case "clockMinute":
+            case "clockSecond":
+            case "clockMs":
+                layout.OffsetY = -15;
+                break;
             case "date":
                 layout.OffsetX = 0;
-                layout.OffsetY = 0;
+                layout.OffsetY = 78;
                 break;
             case "alertDetail":
                 layout.OffsetX = 0;
@@ -113,9 +120,9 @@ public static class SettingsLayoutNormalizer
             case "volume":
                 layout.Scale = 0.71;
                 break;
-            case "quote":
-                layout.OffsetX = 0;
-                layout.OffsetY = 0;
+            case "weekCourses":
+                layout.OffsetX = -38;
+                layout.OffsetY = 10;
                 break;
         }
     }

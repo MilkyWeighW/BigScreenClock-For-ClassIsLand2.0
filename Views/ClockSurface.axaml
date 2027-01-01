@@ -199,15 +199,6 @@
                 </StackPanel>
                 </views:ComponentHost>
 
-<views:ComponentHost x:Name="QuoteHost" ComponentId="quote"
-                                     HorizontalAlignment="Center" VerticalAlignment="Bottom"
-                                     Margin="0,0,0,10">
-                    <TextBlock Text="{Binding QuoteText}" FontSize="{StaticResource ComponentFontSize}"
-                               Foreground="White" MaxWidth="{Binding QuoteMaxWidth}"
-                               HorizontalAlignment="Center" VerticalAlignment="Center"
-                               TextAlignment="Center" TextWrapping="Wrap"/>
-                </views:ComponentHost>
-
 <Panel x:Name="StickerLayer" IsHitTestVisible="False" ZIndex="1000"/>
             </Grid>
 

@@ -131,7 +131,11 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         BackgroundCoordinator backgroundCoordinator)
     {
         _settings = settings;
-        if (HitokotoService.CachedText is { } cachedQuote) _quoteText = cachedQuote;
+        if (HitokotoService.CachedQuote is { } cachedQuote)
+        {
+            _hitokotoText = cachedQuote.Text;
+            _hitokotoFrom = cachedQuote.From;
+        }
         _decibelService = decibelService;
         _cameraService = cameraService;
         _clockProvider = clockProvider;
@@ -226,16 +230,14 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         }
     }
 
-    private string _quoteText = "—";
-
-    public string QuoteText
-    {
-        get => _quoteText;
-        private set => SetProperty(ref _quoteText, value);
-    }
-
-    private void OnHitokotoFetched(object? sender, string text)
-            => Dispatcher.UIThread.Post(() => QuoteText = text, DispatcherPriority.Background);
+    private void OnHitokotoFetched(object? sender, HitokotoQuote quote)
+        => Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed) return;
+            _hitokotoText = quote.Text;
+            _hitokotoFrom = quote.From;
+            RefreshCustomText(NowVirtual);
+        }, DispatcherPriority.Background);
 
     public string CurrentDate
     {

@@ -382,7 +382,6 @@ public partial class ClockSurface : UserControl
         Set(EarthquakeHost, v => v.ShowEarthquakeAlert);
 
         Set(VolumeHost, null);
-        Set(QuoteHost, null);
         Set(WeekCoursesHost, v => !string.IsNullOrWhiteSpace(v.WeekCoursesText));
 
         SetStickerVisibility();
@@ -470,9 +469,6 @@ public partial class ClockSurface : UserControl
             {
                 FontSize = 20,
                 FontWeight = FontWeight.SemiBold,
-                TextWrapping = TextWrapping.Wrap,
-                MinWidth = FullScreenClockViewModel.CustomTextMinWidth,
-                MaxWidth = FullScreenClockViewModel.CustomTextMaxWidth,
             };
             _customTextBindings.Add(text.Bind(TextBlock.TextProperty,
                 new Binding(nameof(CustomTextItem.Text)) { Source = item }));
@@ -480,6 +476,12 @@ public partial class ClockSurface : UserControl
                 new Binding(nameof(CustomTextItem.Brush)) { Source = item }));
             _customTextBindings.Add(text.Bind(TextBlock.TextAlignmentProperty,
                 new Binding(nameof(CustomTextItem.Alignment)) { Source = item }));
+            _customTextBindings.Add(text.Bind(TextBlock.TextWrappingProperty,
+                new Binding(nameof(CustomTextItem.Wrapping)) { Source = item }));
+            _customTextBindings.Add(text.Bind(TextBlock.MaxWidthProperty,
+                new Binding(nameof(CustomTextItem.MaxWidth)) { Source = item }));
+            _customTextBindings.Add(text.Bind(TextBlock.MinWidthProperty,
+                new Binding(nameof(CustomTextItem.MinWidth)) { Source = item }));
             host.Content = text;
             CustomTextLayer.Children.Add(host);
             _customTextHosts[item.ComponentId] = new CustomTextVisual
@@ -892,8 +894,6 @@ public partial class ClockSurface : UserControl
     {
         if (DataContext is not FullScreenClockViewModel vm) return;
         if (Bounds.Width <= 0) return;
-        vm.QuoteMaxWidth = Math.Max(260, Bounds.Width * 0.72);
-
         vm.EarthquakeAlertMaxWidth = Math.Max(240, Bounds.Width - 80 - 72);
 
         foreach (var sticker in _stickers.Values)

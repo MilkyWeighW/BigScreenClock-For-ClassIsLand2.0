@@ -316,6 +316,17 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
 
     public string TextCarouselSecondsText => $"{TextCarouselSeconds:0.#} 秒";
 
+    public bool AutoWrap
+    {
+        get => _layout?.AutoWrap ?? true;
+        set
+        {
+            if (_layout is null || _layout.AutoWrap == value) return;
+            _layout.AutoWrap = value;
+            OnPropertyChanged(nameof(AutoWrap));
+        }
+    }
+
     public int TextAlignmentIndex
     {
         get => _layout?.TextAlignment ?? 0;
@@ -388,6 +399,7 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(TextCarouselSeconds));
             OnPropertyChanged(nameof(TextCarouselSecondsText));
             OnPropertyChanged(nameof(TextAlignmentIndex));
+            OnPropertyChanged(nameof(AutoWrap));
             OnPropertyChanged(nameof(FontColorValue));
             OnPropertyChanged(nameof(FontColorHex));
             OnPropertyChanged(nameof(FontColorBrush));

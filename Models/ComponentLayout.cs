@@ -50,6 +50,7 @@ public sealed class ComponentLayout : INotifyPropertyChanged
     private string _fontColor = "";
     private int _textAlignment;
     private int _courseDays = DefaultCourseDays;
+    private bool _autoWrap = true;
 
     public double StretchX
     {
@@ -133,6 +134,13 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         set => Set(ref _textAlignment, Math.Clamp(value, 0, 2));
     }
 
+    /// <summary>自定义文本过长时自动换行；关闭后保持单行。</summary>
+    public bool AutoWrap
+    {
+        get => _autoWrap;
+        set => Set(ref _autoWrap, value);
+    }
+
     public int CourseDays
     {
         get => _courseDays;
@@ -193,6 +201,7 @@ public sealed class ComponentLayout : INotifyPropertyChanged
             TextCarouselSeconds <= 0 &&
             string.IsNullOrEmpty(FontColor) &&
             TextAlignment == 0 &&
+            AutoWrap &&
             CourseDays == DefaultCourseDays;
 
     public void Reset()
@@ -211,6 +220,7 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         TextCarouselSeconds = 0;
         FontColor = "";
         TextAlignment = 0;
+        AutoWrap = true;
         CourseDays = DefaultCourseDays;
     }
 
@@ -247,7 +257,6 @@ new("date", "日期", "日期与星期", "\uE304"),
         new("counter", "吵闹计数", "吵闹次数", "\uE3E0"),
         new("weekCourses", "剩余课程", "显示后续指定天数的课程", "\uE787", DefaultEnabled: false),
 
-new("quote", "一言", "每 10 分钟刷新", "\uE8BD"),
 
 new("earthquake", "地震警报", "地震预警", "\uE7C5"),
     };

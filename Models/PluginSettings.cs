@@ -58,9 +58,6 @@ public class PluginSettings : INotifyPropertyChanged
     private bool _showTextReminder = true;
     private bool _showRainReminder = true;
     private string _hitokotoApiUrl = DefaultHitokotoApiUrl;
-    private string _hitokotoSeparator = " · ";
-    private int _hitokotoOverflowMode;
-    private int _hitokotoMaxLength = 48;
     private int _hitokotoRefreshMinutes = 10;
     private int _microphoneDeviceId = -1;
     private string _microphoneDeviceName = "";
@@ -452,24 +449,6 @@ public class PluginSettings : INotifyPropertyChanged
     {
         get => _showDecibelMeter;
         set { _showDecibelMeter = value; OnPropertyChanged(); }
-    }
-
-    public string HitokotoSeparator
-    {
-        get => _hitokotoSeparator;
-        set { _hitokotoSeparator = value ?? ""; OnPropertyChanged(); }
-    }
-
-    public int HitokotoOverflowMode
-    {
-        get => _hitokotoOverflowMode;
-        set { _hitokotoOverflowMode = Math.Clamp(value, 0, 1); OnPropertyChanged(); }
-    }
-
-    public int HitokotoMaxLength
-    {
-        get => _hitokotoMaxLength;
-        set { _hitokotoMaxLength = Math.Clamp(value, 10, 120); OnPropertyChanged(); }
     }
 
     /// <summary>一言自动刷新间隔（分钟），范围 1~1440；重新进入大屏时优先使用缓存，不立即刷新。</summary>

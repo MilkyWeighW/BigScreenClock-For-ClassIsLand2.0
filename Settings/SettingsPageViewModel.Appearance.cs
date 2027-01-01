@@ -177,51 +177,6 @@ public sealed partial class SettingsPageViewModel
         }
     }
 
-    public string HitokotoSeparator
-    {
-        get => _settings.HitokotoSeparator;
-        set
-        {
-            var next = value ?? "";
-            if (string.Equals(_settings.HitokotoSeparator, next, StringComparison.Ordinal)) return;
-            Commit(s => s.HitokotoSeparator = next);
-            OnPropertyChanged();
-            HitokotoService.Restart();
-        }
-    }
-
-    public int HitokotoOverflowMode
-    {
-        get => _settings.HitokotoOverflowMode;
-        set
-        {
-            var next = Math.Clamp(value, 0, 1);
-            if (_settings.HitokotoOverflowMode == next) return;
-            Commit(s => s.HitokotoOverflowMode = next);
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(IsHitokotoRetryMode));
-            HitokotoService.Restart();
-        }
-    }
-
-    public bool IsHitokotoRetryMode => _settings.HitokotoOverflowMode == 1;
-
-    public double HitokotoMaxLength
-    {
-        get => _settings.HitokotoMaxLength;
-        set
-        {
-            var next = Math.Clamp((int)Math.Round(value), 10, 120);
-            if (_settings.HitokotoMaxLength == next) return;
-            Commit(s => s.HitokotoMaxLength = next);
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(HitokotoMaxLengthText));
-            HitokotoService.Restart();
-        }
-    }
-
-    public string HitokotoMaxLengthText => $"{_settings.HitokotoMaxLength} 字";
-
     public double HitokotoRefreshMinutes
     {
         get => _settings.HitokotoRefreshMinutes;

@@ -7,12 +7,12 @@ using LargeScreenClockRevived.Models;
 
 namespace LargeScreenClockRevived.Services;
 
+/// <summary>一条一言：正文与来源。</summary>
+public sealed record HitokotoQuote(string Text, string From);
+
 public static class HitokotoService
 {
-    private readonly record struct Quote(string Text, string Source);
-
     private const int DefaultRefreshMinutes = 10;
-    private const int MaxFetchAttempts = 4;
 
     private static readonly HttpClient Client = new()
     {
@@ -20,7 +20,7 @@ public static class HitokotoService
     };
 
     private static readonly object CacheGate = new();
-    private static Quote? _cachedQuote;
+    private static HitokotoQuote? _cachedQuote;
 
     private static System.Timers.Timer? _timer;
     private static int _fetching;
@@ -28,15 +28,14 @@ public static class HitokotoService
     private static readonly object CtsGate = new();
     private static CancellationTokenSource? _currentCts;
 
-    public static event EventHandler<string>? Fetched;
+    public static event EventHandler<HitokotoQuote>? Fetched;
 
     /// <summary>最近一次成功获取并缓存的一言（不会因退出大屏而清空）。</summary>
-    public static string? CachedText
+    public static HitokotoQuote? CachedQuote
     {
         get
         {
-            lock (CacheGate)
-                return _cachedQuote is { } quote ? FormatQuote(quote) : null;
+            lock (CacheGate) return _cachedQuote;
         }
     }
 
@@ -134,22 +133,22 @@ public static class HitokotoService
 
     private static bool TryEmitCached()
     {
-        Quote? cached;
+        HitokotoQuote? cached;
         lock (CacheGate) cached = _cachedQuote;
         if (cached is not { } quote) return false;
 
-        Fetched?.Invoke(null, FormatQuote(quote));
+        Fetched?.Invoke(null, quote);
         return true;
     }
 
     private static void EmitCached() => _ = TryEmitCached();
 
-    private static void Publish(Quote quote, int generation)
+    private static void Publish(HitokotoQuote quote, int generation)
     {
         if (generation != Volatile.Read(ref _generation)) return;
 
         lock (CacheGate) _cachedQuote = quote;
-        Fetched?.Invoke(null, FormatQuote(quote));
+        Fetched?.Invoke(null, quote);
     }
 
     private static async Task FetchAsync()
@@ -159,47 +158,21 @@ public static class HitokotoService
         using var cts = new CancellationTokenSource();
         lock (CtsGate) _currentCts = cts;
         var token = cts.Token;
-        Quote? fallback = null;
 
         try
         {
-            for (var attempt = 0; attempt < MaxFetchAttempts; attempt++)
-            {
-                token.ThrowIfCancellationRequested();
-                using var response = await Client.GetAsync(ResolveApiUrl(), token).ConfigureAwait(false);
-                response.EnsureSuccessStatusCode();
+            using var response = await Client.GetAsync(ResolveApiUrl(), token).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
 
-                var body = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
-                var quote = ReadQuote(body);
-                if (quote is not { } value || string.IsNullOrWhiteSpace(value.Text))
-                    continue;
-
-                fallback = value;
-                var formatted = FormatQuote(value);
-                var settings = Plugin.Settings;
-                var shouldRetry = settings is { HitokotoOverflowMode: 1 }
-                                  && formatted.Length > settings.HitokotoMaxLength;
-                if (!shouldRetry || attempt == MaxFetchAttempts - 1)
-                {
-                    Publish(value, generation);
-                    return;
-                }
-
-                await Task.Delay(120, token).ConfigureAwait(false);
-            }
-
-            if (fallback is { } last)
-                Publish(last, generation);
+            var body = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+            if (ReadQuote(body) is { } quote && !string.IsNullOrWhiteSpace(quote.Text))
+                Publish(quote, generation);
         }
         catch (OperationCanceledException)
         {
-            if (fallback is { } last)
-                Publish(last, generation);
         }
         catch
         {
-            if (fallback is { } last)
-                Publish(last, generation);
         }
         finally
         {
@@ -212,7 +185,7 @@ public static class HitokotoService
         }
     }
 
-    private static Quote? ReadQuote(string body)
+    private static HitokotoQuote? ReadQuote(string body)
     {
         try
         {
@@ -223,25 +196,25 @@ public static class HitokotoService
         {
             var text = body.Trim();
             return text.Length is > 0 and <= 200 && !text.Contains('<')
-                ? new Quote(text, "")
+                ? new HitokotoQuote(text, "")
                 : null;
         }
     }
 
-    private static Quote? ReadQuote(JsonElement root)
+    private static HitokotoQuote? ReadQuote(JsonElement root)
     {
         if (root.ValueKind == JsonValueKind.String)
-            return new Quote(root.GetString() ?? "", "");
+            return new HitokotoQuote((root.GetString() ?? "").Trim(), "");
         if (root.ValueKind != JsonValueKind.Object) return null;
 
         if (TryReadText(root, out var text, out var source))
-            return new Quote(text, source);
+            return new HitokotoQuote(text.Trim(), source.Trim());
 
         if (!root.TryGetProperty("data", out var data)) return null;
         if (data.ValueKind == JsonValueKind.String)
-            return new Quote(data.GetString() ?? "", "");
+            return new HitokotoQuote((data.GetString() ?? "").Trim(), "");
         if (data.ValueKind == JsonValueKind.Object && TryReadText(data, out text, out source))
-            return new Quote(text, source);
+            return new HitokotoQuote(text.Trim(), source.Trim());
         return null;
     }
 
@@ -260,14 +233,5 @@ public static class HitokotoService
             }
         }
         return false;
-    }
-
-    private static string FormatQuote(Quote quote)
-    {
-        var text = quote.Text.Trim();
-        var source = quote.Source.Trim();
-        if (source.Length == 0) return text;
-        var separator = Plugin.Settings?.HitokotoSeparator ?? " \u00B7 ";
-        return separator.Length == 0 ? text + source : text + separator + source;
     }
 }

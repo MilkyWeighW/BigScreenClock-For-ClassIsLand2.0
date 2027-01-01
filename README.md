@@ -1,6 +1,6 @@
 # 大屏时钟 · 开发说明
 
-面向教室大屏的 ClassIsland 插件，使用 Avalonia 11.3 渲染全屏时钟、教室分贝、天气与文本提醒、自定义文本、剩余课程、摄像头占用和地震预警。
+面向教室大屏的 ClassIsland 插件，使用 Avalonia 11.3 渲染全屏时钟、教室分贝、天气与文本提醒、自定义文本（支持一言变量）、剩余课程、摄像头占用和地震预警。
 
 用户安装与功能说明见 [USER_README.md](USER_README.md)；构建命令与参数见 [BUILDING.md](BUILDING.md)。
 
@@ -28,7 +28,7 @@
 
 1. `Plugin.Initialize` 通过 `SettingsStore` 使用 `Tomlyn` 读取 TOML 配置 `Settings.toml`（解析失败直接回退默认配置），再注册服务。
 2. `SettingsPage` 直接绑定 `PluginSettings` 与设置页视图模型；修改后经防抖队列异步落盘，退出时同步刷盘。
-3. `FullScreenClockViewModel` 聚合课程、天气、提醒、音量和一言状态，驱动 `ClockSurface` 与 `BackgroundLayer`。
+3. `FullScreenClockViewModel` 聚合课程、天气、提醒、音量和一言状态，驱动 `ClockSurface` 与 `BackgroundLayer`；一言内容通过 `{hitokoto}` / `{hitokoto_from}` 注入自定义文本。
 4. `ComponentHost` 按 `ComponentLayout` 应用缩放、位置、透明度、字体和文字材质；各组件可独立重叠。
 5. `BackgroundLayer` 依次处理背景层（纯色/壁纸/自定义图片/当前画面，含亮度、景深、模糊和色调叠加）和组件层；预览使用 20% 尺寸并延迟刷新。
 6. 壁纸在启动或手动刷新时重载；「当前画面」在每次打开大屏时重新截取。
@@ -46,7 +46,7 @@
 - 运行配置位于 ClassIsland 的插件配置目录，主文件为 `Settings.toml`（TOML 结构化配置）。
 - 背景图与贴纸图片复制到配置目录下的资源目录，原图移动不影响插件。
 - 新增或改变默认值时，提升 `PluginSettings` 中的对应迁移版本，只在旧值精确匹配时修正，避免覆盖用户自定义。
-- 预设内容以 TOML 保存；`PresetStore` 负责预设内容的捕获、恢复与导入导出文档，`PresetArchive` 负责将预设及引用的贴纸/背景图等文件打包为 zip 输出到配置目录下的 `presets` 文件夹并支持解压导入。
+- 预设内容以 TOML 保存，`TomlFormatter` 会让不同配置段之间留出空行；`PresetStore` 负责预设内容的捕获、恢复与导入导出文档，`PresetArchive` 负责将预设及引用的贴纸/背景图等文件打包为 zip 输出到配置目录下的 `presets` 文件夹并支持解压导入。
 
 ## 构建与版本
 

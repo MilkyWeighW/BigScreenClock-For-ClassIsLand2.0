@@ -21,6 +21,8 @@ public partial class FullScreenClockViewModel
     }
 
     private readonly Dictionary<string, CustomTextState> _customTextStates = new(StringComparer.Ordinal);
+    private string _hitokotoText = "";
+    private string _hitokotoFrom = "";
 
     public ObservableCollection<CustomTextItem> CustomTextItems { get; } = new();
 
@@ -71,7 +73,9 @@ public partial class FullScreenClockViewModel
                 ResolveCurrentCourse(now),
                 ResolveCurrentClassName(now),
                 ResolveNextCourse(now),
-                CourseInfoText);
+                CourseInfoText,
+                _hitokotoText,
+                _hitokotoFrom);
 
             var resolvedColor = string.IsNullOrWhiteSpace(layout.FontColor)
                 ? _settings.FontColor
@@ -100,7 +104,7 @@ public partial class FullScreenClockViewModel
                 }
             }
 
-            item.Apply(text, resolvedColor, alignment);
+            item.Apply(text, resolvedColor, alignment, layout.AutoWrap);
             targetIndex++;
         }
 
@@ -151,6 +155,7 @@ public sealed class CustomTextItem : INotifyPropertyChanged
     private IBrush _brush = Brushes.White;
     private string _colorHex = "";
     private TextAlignment _alignment;
+    private bool _autoWrap = true;
 
     public CustomTextItem(string componentId) => ComponentId = componentId;
 
@@ -189,10 +194,31 @@ public sealed class CustomTextItem : INotifyPropertyChanged
         }
     }
 
-    public void Apply(string text, string colorHex, TextAlignment alignment)
+    public bool AutoWrap
+    {
+        get => _autoWrap;
+        private set
+        {
+            if (_autoWrap == value) return;
+            _autoWrap = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(Wrapping));
+            OnPropertyChanged(nameof(MaxWidth));
+            OnPropertyChanged(nameof(MinWidth));
+        }
+    }
+
+    public TextWrapping Wrapping => AutoWrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+
+    public double MaxWidth => AutoWrap ? FullScreenClockViewModel.CustomTextMaxWidth : double.PositiveInfinity;
+
+    public double MinWidth => AutoWrap ? FullScreenClockViewModel.CustomTextMinWidth : 0;
+
+    public void Apply(string text, string colorHex, TextAlignment alignment, bool autoWrap)
     {
         Text = text;
         Alignment = alignment;
+        AutoWrap = autoWrap;
         if (string.Equals(_colorHex, colorHex, StringComparison.OrdinalIgnoreCase)) return;
 
         _colorHex = colorHex;

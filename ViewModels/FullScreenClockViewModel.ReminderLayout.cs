@@ -40,17 +40,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     }
     private double _quakeMaxWidth = double.PositiveInfinity;
 
-    public double QuoteMaxWidth
-    {
-        get => _quoteMaxWidth;
-        set
-        {
-            if (Math.Abs(_quoteMaxWidth - value) < 0.5) return;
-            _quoteMaxWidth = value;
-            OnPropertyChanged();
-        }
-    }
-    private double _quoteMaxWidth = 900;
 
     private int? _rainHours;
 

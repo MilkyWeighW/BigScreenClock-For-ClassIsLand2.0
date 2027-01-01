@@ -4,19 +4,6 @@ using System.Text.Json.Serialization;
 
 namespace LargeScreenClockRevived.Models;
 
-public enum BackdropSourceKind
-{
-
-    SolidColor = 0,
-
-    CustomImage = 1,
-
-    CurrentScreen = 2,
-
-    Wallpaper = 3,
-
-}
-
 public sealed class BackdropLayerSettings : INotifyPropertyChanged
 {
     private bool _enabled;

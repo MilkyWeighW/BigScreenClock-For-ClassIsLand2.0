@@ -40,7 +40,7 @@ public static class PresetStore
                 }
 
                 root.Remove("presets");
-                preset.Content = Toml.FromModel(root);
+                preset.Content = TomlFormatter.Format(Toml.FromModel(root));
                 if (preset.Content.Length > maxBytes)
                 {
                     settings.Presets.RemoveAt(i);
@@ -90,7 +90,7 @@ public static class PresetStore
             ["createdAt"] = NormalizeCreatedAt(preset.CreatedAt),
             ["settings"] = settings,
         };
-        return Toml.FromModel(root);
+        return TomlFormatter.Format(Toml.FromModel(root));
     }
 
     public static IReadOnlyList<SettingsPreset> Import(string? toml, string? fallbackName = null)

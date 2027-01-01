@@ -569,7 +569,7 @@
                     </controls2:SettingsExpander>
 
                     <controls2:SettingsExpander Header="一言 API"
-                                                Description="留空使用默认地址"
+                                                Description="留空使用默认地址；在自定义文本中用 {hitokoto} 与 {hitokoto_from} 引用"
                                                 IconSource="{controls1:FluentIconSource &#xE8BD;}">
                         <controls2:SettingsExpander.Footer>
                             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -580,34 +580,6 @@
                                         Cursor="Hand" Command="{Binding RefreshHitokotoCommand}"/>
                             </StackPanel>
                         </controls2:SettingsExpander.Footer>
-                        <controls2:SettingsExpanderItem Content="拼接符号">
-                            <controls2:SettingsExpanderItem.Footer>
-                                <TextBox Width="140" FontSize="13" Watermark=" · "
-                                         Text="{Binding HitokotoSeparator, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
-                            </controls2:SettingsExpanderItem.Footer>
-                        </controls2:SettingsExpanderItem>
-                        <controls2:SettingsExpanderItem Content="超长处理">
-                            <controls2:SettingsExpanderItem.Footer>
-                                <ComboBox Width="160" SelectedIndex="{Binding HitokotoOverflowMode, Mode=TwoWay}"
-                                          VerticalAlignment="Center">
-                                    <ComboBoxItem Content="自动换行"/>
-                                    <ComboBoxItem Content="重新获取"/>
-                                </ComboBox>
-                            </controls2:SettingsExpanderItem.Footer>
-                        </controls2:SettingsExpanderItem>
-                        <controls2:SettingsExpanderItem Content="字数上限"
-                                                        IsVisible="{Binding IsHitokotoRetryMode}">
-                            <controls2:SettingsExpanderItem.Footer>
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Slider Width="180" Minimum="10" Maximum="120" TickFrequency="1"
-                                            Value="{Binding HitokotoMaxLength, Mode=TwoWay}"
-                                            VerticalAlignment="Center"/>
-                                    <TextBlock Text="{Binding HitokotoMaxLengthText}" FontSize="12" Width="56"
-                                               TextAlignment="Center" VerticalAlignment="Center"
-                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                                </StackPanel>
-                            </controls2:SettingsExpanderItem.Footer>
-                        </controls2:SettingsExpanderItem>
                         <controls2:SettingsExpanderItem Content="刷新间隔">
                             <controls2:SettingsExpanderItem.Footer>
                                 <StackPanel Orientation="Horizontal" Spacing="8">

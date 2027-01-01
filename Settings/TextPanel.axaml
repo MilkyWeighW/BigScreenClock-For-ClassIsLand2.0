@@ -35,7 +35,7 @@
                                     <TextBox FontSize="12" Watermark="自定义名称（可选，默认显示序号）"
                                              Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
                                     <TextBox AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"
-                                             Watermark="支持 {date} {time} {weekday} {lunar} {course} {next}"
+                                             Watermark="支持 {date} {time} {weekday} {lunar} {course} {next} {hitokoto} {hitokoto_from}"
                                              Text="{Binding TextContent, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
                                 </StackPanel>
                                 <Button Grid.Column="1" Content="删除" Padding="10,4"

@@ -29,7 +29,7 @@
                                             IsVisible="{Binding IsCustomText}">
                 <controls2:SettingsExpanderItem.Footer>
                     <TextBox Width="300" Height="86" AcceptsReturn="True" TextWrapping="Wrap"
-                             Watermark="支持 {date} {time} {weekday} {lunar} {course} {next}"
+                             Watermark="支持 {date} {time} {weekday} {lunar} {course} {next} {hitokoto} {hitokoto_from}"
                              Text="{Binding TextContent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                 </controls2:SettingsExpanderItem.Footer>
             </controls2:SettingsExpanderItem>
@@ -53,6 +53,13 @@
                                    TextAlignment="Center" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
                     </StackPanel>
+                </controls2:SettingsExpanderItem.Footer>
+            </controls2:SettingsExpanderItem>
+
+<controls2:SettingsExpanderItem Content="自动换行"
+                                            IsVisible="{Binding IsCustomText}">
+                <controls2:SettingsExpanderItem.Footer>
+                    <ToggleSwitch IsChecked="{Binding AutoWrap, Mode=TwoWay}"/>
                 </controls2:SettingsExpanderItem.Footer>
             </controls2:SettingsExpanderItem>
 

@@ -32,8 +32,6 @@ public sealed class PresetStoreRestoreAndCaptureTests
         Assert.Equal(50.0, settings.ClockPositionPercent);
         Assert.Equal(80.0, settings.VolumePositionPercent);
         Assert.Equal(PluginSettings.DefaultHitokotoApiUrl, settings.HitokotoApiUrl);
-        Assert.Equal(" \u00B7 ", settings.HitokotoSeparator);
-        Assert.Equal(48, settings.HitokotoMaxLength);
         Assert.Equal(10, settings.HitokotoRefreshMinutes);
         Assert.Equal(PluginSettings.DefaultAnimationSpeed, settings.AnimationSpeed);
         Assert.Equal("#000000", settings.BackgroundColor);

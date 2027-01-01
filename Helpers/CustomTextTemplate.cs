@@ -6,7 +6,7 @@ namespace LargeScreenClockRevived.Helpers;
 public static class CustomTextTemplate
 {
     private static readonly Regex TokenPattern = new(
-        @"\{([a-zA-Z]+)(?::([^{}]+))?\}",
+        @"\{([a-zA-Z_]+)(?::([^{}]+))?\}",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly CultureInfo Culture = CultureInfo.GetCultureInfo("zh-CN");
@@ -17,7 +17,9 @@ public static class CustomTextTemplate
         string? course,
         string? className,
         string? nextCourse,
-        string? courseInfo)
+        string? courseInfo,
+        string? hitokoto = null,
+        string? hitokotoFrom = null)
     {
         if (string.IsNullOrEmpty(template)) return "";
 
@@ -35,6 +37,8 @@ public static class CustomTextTemplate
                 "course" or "subject" or "class" or "classname" => className ?? course ?? "",
                 "next" or "nextcourse" => nextCourse ?? "",
                 "courseinfo" => courseInfo ?? "",
+                "hitokoto" => hitokoto ?? "",
+                "hitokoto_from" or "hitokotofrom" => hitokotoFrom ?? "",
                 _ => match.Value,
             };
         });
