@@ -57,9 +57,6 @@ public class Plugin : PluginBase
         Settings = loadOutcome.Settings;
         Settings.AdjustingLayout = false;
 
-        WallpaperCacheService.CleanupCache();
-        WallpaperService.EnsureStartupRefresh();
-
         var settingsPersistence = new SettingsPersistence(settingsPath, Settings);
         _settingsPersistence = settingsPersistence;
         var settingsService = new SettingsService(settingsPath, Settings, settingsPersistence);
@@ -98,6 +95,15 @@ public class Plugin : PluginBase
         services.AddSingleton<ClockEnvironmentService>();
         services.AddSingleton<CiComponentsService>();
         services.AddSingleton<IPreventSleepService, PreventSleepService>();
+        services.AddSingleton<IWallpaperSource, WindowsWallpaperSource>();
+        services.AddSingleton<IScreenCaptureAdapter, WindowsScreenCaptureAdapter>();
+        services.AddSingleton<IBackgroundCompositor, BackgroundCompositor>();
+        services.AddSingleton(provider => new BackgroundCoordinator(
+            provider.GetRequiredService<PluginSettings>(),
+            provider.GetRequiredService<IWallpaperSource>(),
+            provider.GetRequiredService<IScreenCaptureAdapter>(),
+            provider.GetRequiredService<IBackgroundCompositor>()));
+        services.AddHostedService(provider => provider.GetRequiredService<BackgroundCoordinator>());
         services.AddSingleton<ClockViewModelFactory>();
         services.AddSingleton(provider => provider.GetRequiredService<ClockViewModelFactory>().Create());
         services.AddSingleton<ClockSessionController>();

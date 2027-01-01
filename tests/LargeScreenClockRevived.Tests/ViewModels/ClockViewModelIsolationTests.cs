@@ -24,7 +24,8 @@ public sealed class ClockViewModelIsolationTests
             new EmptyCiSettingsProvider(),
             new EarthquakeReader(provider),
             new ClockEnvironmentService(provider),
-            new CiComponentsService(provider));
+            new CiComponentsService(provider),
+            CreateCoordinator(settings));
 
         using var real = factory.Create();
         using var preview = factory.Create();
@@ -37,6 +38,31 @@ public sealed class ClockViewModelIsolationTests
 
         Assert.True(real.IsWindowVisible);
         Assert.False(preview.IsWindowVisible);
+    }
+
+    private static BackgroundCoordinator CreateCoordinator(PluginSettings settings)
+        => new(
+            settings,
+            new StubWallpaperSource(),
+            new StubScreenCapture(),
+            new BackgroundCompositor());
+
+    private sealed class StubWallpaperSource : IWallpaperSource
+    {
+        public string? GetWallpaperPath() => null;
+        public bool TryGetPixelSize(string path, out int width, out int height)
+        {
+            width = 0;
+            height = 0;
+            return false;
+        }
+    }
+
+    private sealed class StubScreenCapture : IScreenCaptureAdapter
+    {
+        public (int Width, int Height) GetPrimaryScreenPixelSize() => (1920, 1080);
+        public BackgroundFrame? CapturePrimaryScreen(int maxWidth, CancellationToken cancellationToken = default) => null;
+        public bool CanCaptureScreen() => false;
     }
 
     private sealed class EmptyServiceProvider : IServiceProvider

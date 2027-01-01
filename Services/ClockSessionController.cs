@@ -23,6 +23,7 @@ public sealed class ClockSessionController : IHostedService, IDisposable
     private readonly CameraActivityService _cameraService;
     private readonly IScheduleProvider _scheduleProvider;
     private readonly IPreventSleepService _preventSleepService;
+    private readonly BackgroundCoordinator _backgroundCoordinator;
     private readonly NoiseLevelAnimator _noiseAnimator = new();
 
     private FullScreenClockWindow? _window;
@@ -41,7 +42,8 @@ public sealed class ClockSessionController : IHostedService, IDisposable
         DecibelMeterService decibelService,
         CameraActivityService cameraService,
         IScheduleProvider scheduleProvider,
-        IPreventSleepService preventSleepService)
+        IPreventSleepService preventSleepService,
+        BackgroundCoordinator backgroundCoordinator)
     {
         _settings = settings;
         _viewModel = viewModel;
@@ -49,6 +51,7 @@ public sealed class ClockSessionController : IHostedService, IDisposable
         _cameraService = cameraService;
         _scheduleProvider = scheduleProvider;
         _preventSleepService = preventSleepService;
+        _backgroundCoordinator = backgroundCoordinator;
 
         _viewModel.MinimizeRequested += OnMinimizeRequested;
         _viewModel.ExitRequested += OnExitRequested;
@@ -120,7 +123,7 @@ public sealed class ClockSessionController : IHostedService, IDisposable
             {
                 if (_window.WindowState == WindowState.Minimized)
                 {
-                    await WallpaperService.CaptureCurrentScreenForShowAsync();
+                    await _backgroundCoordinator.CaptureCurrentScreenForShowAsync();
                     if (showSeq != _showSequence || _window is null || _disposed) return;
 
                     await _window.PrepareForFadeInAsync();
@@ -149,7 +152,7 @@ public sealed class ClockSessionController : IHostedService, IDisposable
             EnsureRuntime();
             _viewModel.RefreshAll();
 
-            await WallpaperService.CaptureCurrentScreenForShowAsync();
+            await _backgroundCoordinator.CaptureCurrentScreenForShowAsync();
             if (showSeq != _showSequence || _window is null || _disposed) return;
 
             await _window.PrepareForFadeInAsync();

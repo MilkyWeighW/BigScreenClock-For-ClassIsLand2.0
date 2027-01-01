@@ -74,6 +74,7 @@ public partial class ClockSurface : UserControl
         DataContextChanged += (_, _) =>
         {
             UnhookSignals();
+            BackLayer.Coordinator = (DataContext as FullScreenClockViewModel)?.BackgroundCoordinator;
             UpdateSizeDependentLayout();
             SetupBackdrop();
             UpdatePreviewPlaceholders();

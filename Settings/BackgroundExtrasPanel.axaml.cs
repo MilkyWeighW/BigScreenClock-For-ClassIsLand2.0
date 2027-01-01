@@ -2,6 +2,8 @@ using System;
 using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.Services;
 
@@ -10,6 +12,7 @@ namespace LargeScreenClockRevived.Settings;
 public partial class BackgroundExtrasPanel : UserControl
 {
     private PluginSettings? _settings;
+    private BackgroundCoordinator? _coordinator;
 
     public BackgroundExtrasPanel()
     {
@@ -30,21 +33,30 @@ public partial class BackgroundExtrasPanel : UserControl
 
     private void HookSettings()
     {
-        var settings = Plugin.Settings;
-        if (settings is null) return;
-        if (ReferenceEquals(settings, _settings)) return;
+        var page = this.FindAncestorOfType<SettingsPage>();
+        var settings = page?.ViewModel.Settings ?? Plugin.Settings;
+        var coordinator = page?.ViewModel.BackgroundCoordinator;
+        if (ReferenceEquals(settings, _settings) && ReferenceEquals(coordinator, _coordinator)) return;
 
         UnhookSettings();
         _settings = settings;
-        _settings.PropertyChanged += OnSettingsChanged;
+        _coordinator = coordinator;
+        if (_settings is not null) _settings.PropertyChanged += OnSettingsChanged;
+        if (_coordinator is not null) _coordinator.RefreshStateChanged += OnCoordinatorStateChanged;
     }
 
     private void UnhookSettings()
     {
         if (_settings is not null)
             _settings.PropertyChanged -= OnSettingsChanged;
+        if (_coordinator is not null)
+            _coordinator.RefreshStateChanged -= OnCoordinatorStateChanged;
         _settings = null;
+        _coordinator = null;
     }
+
+    private void OnCoordinatorStateChanged(object? sender, EventArgs e)
+        => Dispatcher.UIThread.Post(UpdateWallpaperStatus);
 
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -83,7 +95,7 @@ public partial class BackgroundExtrasPanel : UserControl
     {
         try
         {
-            WallpaperService.RequestRefresh(WallpaperRefreshReason.Manual);
+            _coordinator?.RequestRefresh(WallpaperRefreshReason.Manual);
         }
         catch (Exception ex)
         {
@@ -96,7 +108,15 @@ public partial class BackgroundExtrasPanel : UserControl
 
     private void UpdateWallpaperStatus()
     {
-        var busy = WallpaperService.IsRefreshing;
+        var coordinator = _coordinator;
+        if (coordinator is null)
+        {
+            RefreshWallpaperButton.IsEnabled = false;
+            WallpaperStatusText.Text = "背景服务尚未就绪";
+            return;
+        }
+
+        var busy = coordinator.IsRefreshing;
         RefreshWallpaperButton.IsEnabled = !busy;
 
         if (busy)
@@ -107,8 +127,8 @@ public partial class BackgroundExtrasPanel : UserControl
             return;
         }
 
-        var last = WallpaperService.LastRefreshUtc;
-        var summary = WallpaperService.LastRefreshSummary;
+        var last = coordinator.LastRefreshUtc;
+        var summary = coordinator.LastRefreshSummary;
         WallpaperStatusText.Text = last is { } time
             ? summary + "（" + time.ToString("HH:mm:ss") + "）"
             : summary;

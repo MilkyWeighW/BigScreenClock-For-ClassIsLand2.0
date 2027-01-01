@@ -36,6 +36,9 @@ public partial class BackgroundLayer : UserControl
     private bool _attached;
     private bool _appliedOnce;
     private bool _disposed;
+    private BackgroundCoordinator? _coordinator;
+    private BackgroundCoordinator? _hookedCoordinator;
+    private CancellationTokenSource? _wallpaperRequestCts;
 
     private Bitmap? _targetBitmap;
     private Bitmap? _fadingBitmap;
@@ -60,6 +63,21 @@ public partial class BackgroundLayer : UserControl
     private PluginSettings? _hookedSettings;
     private bool _settingsHooked;
 
+    public BackgroundCoordinator? Coordinator
+    {
+        get => _coordinator;
+        set
+        {
+            if (ReferenceEquals(_coordinator, value)) return;
+            _coordinator = value;
+            if (_attached)
+            {
+                UnhookSignals();
+                HookSignals();
+            }
+        }
+    }
+
     public BackgroundLayer()
     {
         InitializeComponent();
@@ -81,6 +99,7 @@ public partial class BackgroundLayer : UserControl
         if (_disposed) return;
 
         _wallpaperRequestId++;
+        _wallpaperRequestCts?.Cancel();
         _pendingImageToken = null;
         _pendingImageLoad = null;
         TargetImage.Transitions = null;
@@ -214,7 +233,7 @@ public partial class BackgroundLayer : UserControl
 
     private void ApplyImageBackground(PluginSettings settings, bool isPreview, double zoom, BackgroundKind kind)
     {
-        var token = WallpaperService.SnapshotToken;
+        var token = _coordinator?.SnapshotToken ?? "";
         var radius = settings.WallpaperBlurRadius;
         var modeKey = ((int)kind).ToString();
 
@@ -244,30 +263,53 @@ public partial class BackgroundLayer : UserControl
         _pendingImageRadius = radius;
         _pendingImagePreview = isPreview;
 
-        Bitmap? bitmap;
+        _wallpaperRequestCts?.Cancel();
+        var requestCts = new CancellationTokenSource();
+        _wallpaperRequestCts = requestCts;
+
+        BackgroundFrame? frame = null;
         try
         {
-            bitmap = isPreview
-                ? await WallpaperService.PreparePreviewAsync(settings)
-                : await WallpaperService.PrepareForDisplayAsync(settings);
+            frame = _coordinator is null
+                ? null
+                : await _coordinator.PrepareFrameAsync(settings, isPreview, requestCts.Token);
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch
         {
-            bitmap = null;
+            frame = null;
         }
 
         if (requestId != _wallpaperRequestId || _disposed)
         {
+            frame = null;
+        }
 
-            DisposeBitmapLater(bitmap);
-            return;
+        if (ReferenceEquals(_wallpaperRequestCts, requestCts))
+        {
+            _wallpaperRequestCts = null;
+            requestCts.Dispose();
         }
 
         _pendingImageToken = null;
 
+        if (frame is null)
+        {
+            if (requestId == _wallpaperRequestId && !_disposed)
+            {
+                _appliedToken = null;
+                _pendingImageLoad = null;
+                if (_attached) ApplySolidColor(settings);
+            }
+
+            return;
+        }
+
+        var bitmap = BackgroundBitmapFactory.CreateBitmap(frame);
         if (bitmap is null)
         {
-
             ApplySolidColor(settings);
             return;
         }
@@ -303,6 +345,7 @@ public partial class BackgroundLayer : UserControl
     {
         StopDepthZoom();
         _wallpaperRequestId++;
+        _wallpaperRequestCts?.Cancel();
         _pendingImageToken = null;
         _pendingImageLoad = null;
         _appliedToken = null;
@@ -362,6 +405,7 @@ public partial class BackgroundLayer : UserControl
         StopDepthZoom();
         _depthZoomTo = 1;
         _wallpaperRequestId++;
+        _wallpaperRequestCts?.Cancel();
         _pendingImageToken = null;
         _pendingImageLoad = null;
         _appliedToken = null;
@@ -605,8 +649,14 @@ public partial class BackgroundLayer : UserControl
             _settingsHooked = true;
         }
 
-        WallpaperService.SnapshotChanged -= OnWallpaperSnapshotChanged;
-        WallpaperService.SnapshotChanged += OnWallpaperSnapshotChanged;
+        if (!ReferenceEquals(_hookedCoordinator, _coordinator))
+        {
+            if (_hookedCoordinator is not null)
+                _hookedCoordinator.SnapshotChanged -= OnWallpaperSnapshotChanged;
+            _hookedCoordinator = _coordinator;
+            if (_hookedCoordinator is not null)
+                _hookedCoordinator.SnapshotChanged += OnWallpaperSnapshotChanged;
+        }
     }
 
     private void UnhookSignals()
@@ -616,7 +666,9 @@ public partial class BackgroundLayer : UserControl
         _hookedSettings = null;
         _settingsHooked = false;
 
-        WallpaperService.SnapshotChanged -= OnWallpaperSnapshotChanged;
+        if (_hookedCoordinator is not null)
+            _hookedCoordinator.SnapshotChanged -= OnWallpaperSnapshotChanged;
+        _hookedCoordinator = null;
     }
 
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
@@ -649,6 +701,8 @@ public partial class BackgroundLayer : UserControl
         StopDepthZoom();
         _depthZoomFrom = _depthZoomTo = 1;
         _wallpaperRequestId++;
+        _wallpaperRequestCts?.Cancel();
+        _wallpaperRequestCts = null;
         _pendingImageToken = null;
         _pendingImageLoad = null;
 
@@ -656,7 +710,5 @@ public partial class BackgroundLayer : UserControl
         ClearImageSource(PriorImage);
         _targetBitmap = null;
         _fadingBitmap = null;
-
-        WallpaperCacheService.TrimMemoryCache();
     }
 }

@@ -174,7 +174,8 @@ public sealed class SettingsPageViewModelTests
                 new EmptyCiSettingsProvider(),
                 new EarthquakeReader(provider),
                 new ClockEnvironmentService(provider),
-                new CiComponentsService(provider));
+                new CiComponentsService(provider),
+                new BackgroundCoordinator(Settings, new NoopWallpaperSource(), new NoopScreenCapture(), new BackgroundCompositor()));
         }
 
         public string Directory { get; }
@@ -195,7 +196,8 @@ public sealed class SettingsPageViewModelTests
                 _camera,
                 new EarthquakeReader(new EmptyServiceProvider()),
                 _decibel,
-                Directory);
+                Directory,
+                null!);
 
         public int SaveRequests() => Volatile.Read(ref _saves);
         public int Notifications() => Volatile.Read(ref _notifications);
@@ -222,6 +224,24 @@ public sealed class SettingsPageViewModelTests
 
         public Task<string?> SaveFileAsync(string title, string suggestedFileName, IReadOnlyList<string> patterns, CancellationToken cancellationToken = default)
             => Task.FromResult(SavePath);
+    }
+
+    private sealed class NoopWallpaperSource : IWallpaperSource
+    {
+        public string? GetWallpaperPath() => null;
+        public bool TryGetPixelSize(string path, out int width, out int height)
+        {
+            width = 0;
+            height = 0;
+            return false;
+        }
+    }
+
+    private sealed class NoopScreenCapture : IScreenCaptureAdapter
+    {
+        public (int Width, int Height) GetPrimaryScreenPixelSize() => (1920, 1080);
+        public BackgroundFrame? CapturePrimaryScreen(int maxWidth, CancellationToken cancellationToken = default) => null;
+        public bool CanCaptureScreen() => false;
     }
 
     private sealed class EmptyServiceProvider : IServiceProvider

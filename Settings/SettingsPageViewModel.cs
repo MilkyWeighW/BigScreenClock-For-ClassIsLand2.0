@@ -19,6 +19,7 @@ public sealed partial class SettingsPageViewModel : INotifyPropertyChanged, IDis
     private readonly CameraActivityService _cameraService;
     private readonly EarthquakeReader _earthquakeReader;
     private readonly DecibelMeterService _decibelService;
+    private readonly BackgroundCoordinator _backgroundCoordinator;
     private readonly string _configFolder;
     private bool _active;
     private bool _disposed;
@@ -35,7 +36,8 @@ public sealed partial class SettingsPageViewModel : INotifyPropertyChanged, IDis
         CameraActivityService cameraService,
         EarthquakeReader earthquakeReader,
         DecibelMeterService decibelService,
-        string configFolder)
+        string configFolder,
+        BackgroundCoordinator backgroundCoordinator)
     {
         _settings = settings;
         _settingsService = settingsService;
@@ -46,6 +48,7 @@ public sealed partial class SettingsPageViewModel : INotifyPropertyChanged, IDis
         _cameraService = cameraService;
         _earthquakeReader = earthquakeReader;
         _decibelService = decibelService;
+        _backgroundCoordinator = backgroundCoordinator;
         _configFolder = configFolder;
 
         Preview = new ClockPreviewViewModel(settings, viewModelFactory);
@@ -61,6 +64,8 @@ public sealed partial class SettingsPageViewModel : INotifyPropertyChanged, IDis
     public SettingsService SettingsService => _settingsService;
 
     public PresetService PresetService => _presetService;
+
+    public BackgroundCoordinator BackgroundCoordinator => _backgroundCoordinator;
 
     public ClockPreviewViewModel Preview { get; }
 

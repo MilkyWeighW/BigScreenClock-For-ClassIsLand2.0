@@ -15,6 +15,7 @@ public sealed class ClockViewModelFactory
     private readonly EarthquakeReader _earthquakeReader;
     private readonly ClockEnvironmentService _environmentService;
     private readonly CiComponentsService _ciComponentsService;
+    private readonly BackgroundCoordinator _backgroundCoordinator;
 
     public ClockViewModelFactory(
         PluginSettings settings,
@@ -26,7 +27,8 @@ public sealed class ClockViewModelFactory
         ICiSettingsProvider ciSettingsProvider,
         EarthquakeReader earthquakeReader,
         ClockEnvironmentService environmentService,
-        CiComponentsService ciComponentsService)
+        CiComponentsService ciComponentsService,
+        BackgroundCoordinator backgroundCoordinator)
     {
         _settings = settings;
         _decibelService = decibelService;
@@ -38,6 +40,7 @@ public sealed class ClockViewModelFactory
         _earthquakeReader = earthquakeReader;
         _environmentService = environmentService;
         _ciComponentsService = ciComponentsService;
+        _backgroundCoordinator = backgroundCoordinator;
     }
 
     public FullScreenClockViewModel Create()
@@ -51,5 +54,6 @@ public sealed class ClockViewModelFactory
             _ciSettingsProvider,
             _earthquakeReader,
             _environmentService,
-            _ciComponentsService);
+            _ciComponentsService,
+            _backgroundCoordinator);
 }

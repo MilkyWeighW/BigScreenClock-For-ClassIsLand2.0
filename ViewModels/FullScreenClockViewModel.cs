@@ -38,12 +38,15 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     private readonly EarthquakeReader _earthquakeReader;
     private readonly ClockEnvironmentService _environmentService;
     private readonly CiComponentsService _ciComponentsService;
+    private readonly BackgroundCoordinator _backgroundCoordinator;
     private readonly NoiseCounter _counter = new();
     private CancellationTokenSource? _scheduleReadCts;
     private CancellationTokenSource? _weatherReadCts;
     private bool _disposed;
 
     public PluginSettings Settings => _settings;
+
+    public BackgroundCoordinator BackgroundCoordinator => _backgroundCoordinator;
 
     private LessonTimeline _timeline = LessonTimeline.Empty;
     private CancellationTokenSource? _clockFontCts;
@@ -124,7 +127,8 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         ICiSettingsProvider ciSettingsProvider,
         EarthquakeReader earthquakeReader,
         ClockEnvironmentService environmentService,
-        CiComponentsService ciComponentsService)
+        CiComponentsService ciComponentsService,
+        BackgroundCoordinator backgroundCoordinator)
     {
         _settings = settings;
         _decibelService = decibelService;
@@ -136,6 +140,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         _earthquakeReader = earthquakeReader;
         _environmentService = environmentService;
         _ciComponentsService = ciComponentsService;
+        _backgroundCoordinator = backgroundCoordinator;
 
         _environmentService.EnsureSubscribed();
         _environmentService.ThemeUpdated += OnCiThemeUpdated;

@@ -34,6 +34,7 @@ public partial class SettingsPage : ClassIsland.Core.Abstractions.Controls.Setti
             null!,
             null!,
             null!,
+            null!,
             null!)
     {
     }
@@ -46,7 +47,8 @@ public partial class SettingsPage : ClassIsland.Core.Abstractions.Controls.Setti
         EarthquakeReader earthquakeReader,
         DecibelMeterService decibelService,
         SettingsService settingsService,
-        PresetService presetService)
+        PresetService presetService,
+        BackgroundCoordinator backgroundCoordinator)
     {
         InitializeComponent();
         _viewModel = new SettingsPageViewModel(
@@ -59,7 +61,8 @@ public partial class SettingsPage : ClassIsland.Core.Abstractions.Controls.Setti
             cameraService ?? throw new InvalidOperationException("SettingsPage 需要 CameraActivityService"),
             earthquakeReader ?? throw new InvalidOperationException("SettingsPage 需要 EarthquakeReader"),
             decibelService ?? throw new InvalidOperationException("SettingsPage 需要 DecibelMeterService"),
-            Plugin.ConfigFolder ?? "");
+            Plugin.ConfigFolder ?? "",
+            backgroundCoordinator ?? throw new InvalidOperationException("SettingsPage 需要 BackgroundCoordinator"));
         DataContext = _viewModel;
 
         Loaded += OnLoaded;
@@ -97,7 +100,6 @@ public partial class SettingsPage : ClassIsland.Core.Abstractions.Controls.Setti
             System.Diagnostics.Debug.WriteLine($"[SettingsPage] 释放预览背景位图失败：{ex.Message}");
         }
 
-        WallpaperCacheService.TrimMemoryCache();
         _layoutPointer = null;
     }
 
