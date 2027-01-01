@@ -281,11 +281,9 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         RefreshCustomText(NowVirtual);
     }
 
-    private static bool CiIsDark => Application.Current?.ActualThemeVariant != ThemeVariant.Light;
-
     private void RefreshChrome()
     {
-        Chrome = ClockBrushes.From(ClockThemeApplier.ResolvePalette(_settings, CiIsDark));
+        Chrome = ClockBrushes.From(ClockTheme.Dark);
 
         _rainColorBrush = null;
         OnPropertyChanged(nameof(Chrome));
@@ -326,9 +324,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
 
     private void ApplyThemePalette()
     {
-        var colorsChanged = ClockThemeApplier.Apply(_settings, CiIsDark);
         RefreshChrome();
-        if (colorsChanged) RefreshAppearanceBindings();
     }
 
     private void OnCiThemeUpdated(object? sender, EventArgs e)

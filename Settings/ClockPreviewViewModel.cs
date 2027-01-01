@@ -90,6 +90,8 @@ public sealed class ClockPreviewViewModel : INotifyPropertyChanged, IDisposable
 
     public double PreviewHeight => _previewSize.Height * PluginSettings.PreviewRenderScale;
 
+    public double PreviewAspectRatio => _previewSize.Height <= 0 ? 16.0 / 9.0 : _previewSize.Width / _previewSize.Height;
+
     public ScaleTransform ScaleTransform { get; } =
         new(PluginSettings.PreviewRenderScale, PluginSettings.PreviewRenderScale);
 
@@ -160,6 +162,7 @@ public sealed class ClockPreviewViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(SourceHeight));
         OnPropertyChanged(nameof(PreviewWidth));
         OnPropertyChanged(nameof(PreviewHeight));
+        OnPropertyChanged(nameof(PreviewAspectRatio));
     }
 
     public void OnSettingsChanged(string? propertyName)

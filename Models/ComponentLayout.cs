@@ -25,7 +25,7 @@ public sealed class ComponentLayout : INotifyPropertyChanged
 
     public const int DefaultCourseDays = 7;
     public const int MinCourseDays = 1;
-    public const int MaxCourseDays = 30;
+    public const int MaxCourseDays = 7;
 
     public const int MinTextMaterial = 0;
 
@@ -49,7 +49,6 @@ public sealed class ComponentLayout : INotifyPropertyChanged
     private double _textCarouselSeconds;
     private string _fontColor = "";
     private int _textAlignment;
-    private int _courseHiddenMask;
     private int _courseDays = DefaultCourseDays;
 
     public double StretchX
@@ -134,13 +133,6 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         set => Set(ref _textAlignment, Math.Clamp(value, 0, 2));
     }
 
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public int CourseHiddenMask
-    {
-        get => _courseHiddenMask;
-        set => Set(ref _courseHiddenMask, Math.Clamp(value, 0, 15));
-    }
-
     public int CourseDays
     {
         get => _courseDays;
@@ -201,7 +193,6 @@ public sealed class ComponentLayout : INotifyPropertyChanged
             TextCarouselSeconds <= 0 &&
             string.IsNullOrEmpty(FontColor) &&
             TextAlignment == 0 &&
-            CourseHiddenMask == 0 &&
             CourseDays == DefaultCourseDays;
 
     public void Reset()
@@ -220,7 +211,6 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         TextCarouselSeconds = 0;
         FontColor = "";
         TextAlignment = 0;
-        CourseHiddenMask = 0;
         CourseDays = DefaultCourseDays;
     }
 

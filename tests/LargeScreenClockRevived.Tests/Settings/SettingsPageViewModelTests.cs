@@ -21,6 +21,7 @@ public sealed class SettingsPageViewModelTests
         Assert.NotNull(firstPreview);
         Assert.Equal(1280, viewModel.PreviewSourceWidth);
         Assert.Equal(720 * PluginSettings.PreviewRenderScale, viewModel.PreviewHeight, 3);
+        Assert.Equal(viewModel.PreviewFrameWidth * 9 / 16, viewModel.PreviewFrameHeight, 3);
 
         viewModel.Preview.ScheduleRefresh();
         Assert.True(viewModel.Preview.HasPendingTimers);

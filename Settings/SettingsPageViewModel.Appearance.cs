@@ -74,7 +74,6 @@ public sealed partial class SettingsPageViewModel
 
     private void ApplyThemeFromSettings()
     {
-        ClockThemeApplier.Apply(_settings, _darkTheme);
         NotifyAllColorsChanged();
         Preview.ScheduleRefresh();
     }

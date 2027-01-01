@@ -24,7 +24,6 @@ public sealed partial class SettingsPageViewModel : INotifyPropertyChanged, IDis
     private bool _active;
     private bool _disposed;
     private bool _dataLoaded;
-    private bool _darkTheme = true;
 
     public SettingsPageViewModel(
         PluginSettings settings,
@@ -79,11 +78,13 @@ public sealed partial class SettingsPageViewModel : INotifyPropertyChanged, IDis
 
     public double PreviewHeight => Preview.PreviewHeight;
 
+    public double PreviewFrameWidth => 306;
+
+    public double PreviewFrameHeight => PreviewFrameWidth / Preview.PreviewAspectRatio;
+
     public ScaleTransform PreviewScaleTransform => Preview.ScaleTransform;
 
     public double PreviewRefreshProgress => Preview.RefreshProgress;
-
-    public bool IsDarkTheme => _darkTheme;
 
     public Func<bool>? IsLayoutPointerBusy
     {
@@ -117,19 +118,6 @@ public sealed partial class SettingsPageViewModel : INotifyPropertyChanged, IDis
     }
 
     public void UpdatePreviewSize(Size size) => Preview.UpdateSize(size);
-
-    public void SetDarkTheme(bool dark)
-    {
-        if (_darkTheme == dark) return;
-        _darkTheme = dark;
-        ApplyThemeFromSettings();
-    }
-
-    public void InitializeTheme(bool dark)
-    {
-        _darkTheme = dark;
-        ApplyThemeFromSettings();
-    }
 
     public void RefreshPreviewNow() => Preview.RefreshNow();
 
@@ -179,6 +167,7 @@ public sealed partial class SettingsPageViewModel : INotifyPropertyChanged, IDis
                 OnPropertyChanged(nameof(PreviewSourceHeight));
                 OnPropertyChanged(nameof(PreviewWidth));
                 OnPropertyChanged(nameof(PreviewHeight));
+                OnPropertyChanged(nameof(PreviewFrameHeight));
                 break;
         }
     }

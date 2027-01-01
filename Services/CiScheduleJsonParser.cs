@@ -132,7 +132,7 @@ public static class CiScheduleJsonParser
             if (!CiDataLocator.TryGetProperty(root, "ClassPlans", out var classPlans)) return Array.Empty<WeekCourseDay>();
             CiDataLocator.TryGetProperty(root, "Subjects", out var subjects);
 
-            var dayCount = Math.Clamp(days, 1, 30);
+            var dayCount = Math.Clamp(days, 1, 7);
             var result = new List<WeekCourseDay>();
             for (var offset = 1; offset <= dayCount; offset++)
             {

@@ -9,7 +9,6 @@ public partial class FullScreenClockViewModel
 
     private string _weekCoursesText = "";
     private DateTime _weekCoursesDate;
-    private int _weekCoursesHiddenMask = -1;
     private int _weekCoursesDays = -1;
     private int _weekCoursesRefreshCountdown;
     private CancellationTokenSource? _weekCoursesCts;
@@ -26,7 +25,6 @@ public partial class FullScreenClockViewModel
         var days = Math.Clamp(layout.CourseDays, ComponentLayout.MinCourseDays, ComponentLayout.MaxCourseDays);
         if (!force &&
             _weekCoursesDate == now.Date &&
-            _weekCoursesHiddenMask == layout.CourseHiddenMask &&
             _weekCoursesDays == days &&
             _weekCoursesRefreshCountdown > 0)
         {
@@ -35,13 +33,12 @@ public partial class FullScreenClockViewModel
         }
 
         _weekCoursesDate = now.Date;
-        _weekCoursesHiddenMask = layout.CourseHiddenMask;
         _weekCoursesDays = days;
         _weekCoursesRefreshCountdown = 15;
-        _ = ReloadWeekCoursesAsync(now.Date, layout.CourseHiddenMask, days);
+        _ = ReloadWeekCoursesAsync(now.Date, days);
     }
 
-    private async Task ReloadWeekCoursesAsync(DateTime today, int hiddenMask, int days)
+    private async Task ReloadWeekCoursesAsync(DateTime today, int days)
     {
         _weekCoursesCts?.Cancel();
         var cts = new CancellationTokenSource();
@@ -51,7 +48,7 @@ public partial class FullScreenClockViewModel
         {
             var weekDays = await _scheduleProvider.ReadWeekAsync(today, days, cts.Token);
             if (cts.IsCancellationRequested || !ReferenceEquals(_weekCoursesCts, cts)) return;
-            WeekCoursesText = WeekCoursesFormatter.Format(weekDays, hiddenMask);
+            WeekCoursesText = WeekCoursesFormatter.Format(weekDays);
         }
         catch (OperationCanceledException)
         {

@@ -27,11 +27,12 @@ public sealed class WeekCoursesFormatterTests
     [Fact]
     public void FormatMatchesClassIslandStyleSubjectLine()
     {
-        var text = WeekCoursesFormatter.Format(new[] { ExampleDay() }, hiddenMask: 1 | 2 | 4);
+        var text = WeekCoursesFormatter.Format(new[] { ExampleDay() });
 
         Assert.Equal("语  |  数 数 化 化  |  物 物 英 英", text);
-        Assert.DoesNotContain("\n", text);
-        Assert.DoesNotContain("\r", text);
+        Assert.DoesNotContain(Environment.NewLine, text);
+        Assert.DoesNotContain("星期", text);
+        Assert.DoesNotContain(":", text);
     }
 
     [Fact]
@@ -43,7 +44,7 @@ public sealed class WeekCoursesFormatterTests
             new WeekCourseEntry(2, TimeSpan.FromHours(9), TimeSpan.FromHours(9.75), "英", BreakBefore: true),
         });
 
-        var text = WeekCoursesFormatter.Format(new[] { ExampleDay(), day2 }, hiddenMask: 1 | 2 | 4);
+        var text = WeekCoursesFormatter.Format(new[] { ExampleDay(), day2 });
         var lines = text.Split(Environment.NewLine);
 
         Assert.Equal(2, lines.Length);
@@ -52,28 +53,9 @@ public sealed class WeekCoursesFormatterTests
     }
 
     [Fact]
-    public void FormatKeepsDateOnTheSameDayLineWhenEnabled()
-    {
-        var text = WeekCoursesFormatter.Format(new[] { ExampleDay() }, hiddenMask: 2 | 4);
-
-        Assert.StartsWith("9月1日 星期二  ", text);
-        Assert.Contains("语  |  数 数 化 化  |  物 物 英 英", text);
-        Assert.DoesNotContain("\n", text);
-    }
-
-    [Fact]
-    public void FormatIncludesSelectedFieldsAndFallsBackWhenEverythingIsHidden()
-    {
-        var text = WeekCoursesFormatter.Format(new[] { ExampleDay() }, hiddenMask: 1);
-        Assert.Contains("第1节 08:00-08:45 语", text);
-
-        Assert.Equal(WeekCoursesFormatter.EmptyText, WeekCoursesFormatter.Format(new[] { ExampleDay() }, hiddenMask: 15));
-    }
-
-    [Fact]
     public void EmptyDaysReturnsEmptyMessage()
     {
         Assert.Equal(WeekCoursesFormatter.EmptyText,
-            WeekCoursesFormatter.Format(Array.Empty<WeekCourseDay>(), hiddenMask: 0));
+            WeekCoursesFormatter.Format(Array.Empty<WeekCourseDay>()));
     }
 }

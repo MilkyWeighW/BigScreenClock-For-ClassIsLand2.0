@@ -33,7 +33,6 @@ public static class SettingsLayoutNormalizer
         target.TextCarouselSeconds = source.TextCarouselSeconds;
         target.FontColor = source.FontColor;
         target.TextAlignment = source.TextAlignment;
-        target.CourseHiddenMask = source.CourseHiddenMask;
         target.CourseDays = source.CourseDays;
         target.Scale = source.Scale;
         target.OffsetX = source.OffsetX;

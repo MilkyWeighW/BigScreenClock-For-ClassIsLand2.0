@@ -4,7 +4,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ClassIsland.Core.Attributes;
@@ -67,9 +66,6 @@ public partial class SettingsPage : ClassIsland.Core.Abstractions.Controls.Setti
 
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
-        ActualThemeVariantChanged += (_, _) => _viewModel.SetDarkTheme(ActualThemeVariant != ThemeVariant.Light);
-
-        _viewModel.InitializeTheme(ActualThemeVariant != ThemeVariant.Light);
 #if DEBUG
         InstallDebugSettings();
 #endif

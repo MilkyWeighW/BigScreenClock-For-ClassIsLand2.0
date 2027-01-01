@@ -47,11 +47,10 @@ public sealed class CiScheduleJsonParserTests
     public void ParseWeekHonorsRequestedDayCountIncludingNextWeek()
     {
         var oneWeek = CiScheduleJsonParser.ParseWeek(Profile, Monday, 7);
-        var nineDays = CiScheduleJsonParser.ParseWeek(Profile, Monday, 9);
+        var clamped = CiScheduleJsonParser.ParseWeek(Profile, Monday, 10);
 
         Assert.Single(oneWeek);
-        Assert.Equal(2, nineDays.Count);
-        Assert.Equal(Monday.AddDays(1), nineDays[0].Date);
-        Assert.Equal(Monday.AddDays(8), nineDays[1].Date);
+        Assert.Equal(oneWeek.Count, clamped.Count);
+        Assert.Equal(Monday.AddDays(1), oneWeek[0].Date);
     }
 }

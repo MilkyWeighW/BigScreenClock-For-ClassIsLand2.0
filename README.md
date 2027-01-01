@@ -1,6 +1,6 @@
 # 大屏时钟 · 开发说明
 
-面向教室大屏的 ClassIsland 插件，使用 Avalonia 11.3 渲染全屏时钟、教室分贝、天气与文本提醒、自定义文本、本周剩余课程、摄像头占用和地震预警。
+面向教室大屏的 ClassIsland 插件，使用 Avalonia 11.3 渲染全屏时钟、教室分贝、天气与文本提醒、自定义文本、剩余课程、摄像头占用和地震预警。
 
 用户安装与功能说明见 [USER_README.md](USER_README.md)；构建命令与参数见 [BUILDING.md](BUILDING.md)。
 

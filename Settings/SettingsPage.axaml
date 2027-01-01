@@ -841,7 +841,9 @@
             <StackPanel Spacing="8">
                 <controls1:IconText Glyph="&#xE813;" Text="实时预览" Margin="0 0 0 4"/>
                 <Border Background="Transparent" CornerRadius="8" ClipToBounds="True">
-                    <Viewbox Stretch="Uniform" HorizontalAlignment="Stretch">
+                    <Viewbox Stretch="Uniform" HorizontalAlignment="Center"
+                             Width="{Binding PreviewFrameWidth}"
+                             Height="{Binding PreviewFrameHeight}">
                         <views:ClockSurface x:Name="PreviewClockSurface" IsPreview="True" IsHitTestVisible="False"
                                             BackdropCornerRadius="8"
                                             Width="{Binding PreviewSourceWidth}"

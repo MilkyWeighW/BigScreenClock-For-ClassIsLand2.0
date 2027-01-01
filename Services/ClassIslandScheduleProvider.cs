@@ -64,7 +64,7 @@ public sealed class ClassIslandScheduleProvider : IScheduleProvider
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        days = Math.Clamp(days, 1, 30);
+        days = Math.Clamp(days, 1, 7);
 
         var lessons = GetLessonsService();
         var profile = GetProfileService()?.Profile;
