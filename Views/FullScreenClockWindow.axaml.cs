@@ -173,8 +173,8 @@ public partial class FullScreenClockWindow : Window
     public bool CancelHideFade()
     {
         if (!_isFadingOut) return false;
-        var from = GetContentProgress();
-        StartContentTransition(from, 1, CurrentFadeDurationMs(), null);
+        var from = GetBackgroundProgress();
+        StartBackgroundTransition(from, 1, CurrentFadeDurationMs(), null);
         return true;
     }
 
@@ -248,14 +248,14 @@ public partial class FullScreenClockWindow : Window
             }
             else
             {
-                SetContentProgress(1);
+                SetBackgroundProgress(1);
             }
             return;
         }
 
-        SetContentProgress(0);
+        SetBackgroundProgress(0);
         var duration = CurrentFadeDurationMs();
-        StartContentTransition(0, 1, duration, null);
+        StartBackgroundTransition(0, 1, duration, null);
     }
 
     public static int FadeDurationMs(double animationSpeed)
@@ -271,29 +271,29 @@ public partial class FullScreenClockWindow : Window
 
         if (!IsVisible)
         {
-            SetContentProgress(1);
+            SetBackgroundProgress(1);
             Hide();
             Surface?.ReleaseHiddenResources();
             return;
         }
 
-        var from = GetContentProgress();
-        StartContentTransition(from, 0, CurrentFadeDurationMs(), () =>
+        var from = GetBackgroundProgress();
+        StartBackgroundTransition(from, 0, CurrentFadeDurationMs(), () =>
         {
             Hide();
             Surface?.ReleaseHiddenResources();
         });
     }
 
-    private double GetContentProgress() => Surface?.ContentAnimationProgress ?? Opacity;
+    private double GetBackgroundProgress() => Surface?.BackgroundAnimationProgress ?? Opacity;
 
-    private void SetContentProgress(double value)
+    private void SetBackgroundProgress(double value)
     {
-        if (Surface is { } surface) surface.SetContentAnimationProgress(value);
+        if (Surface is { } surface) surface.SetBackgroundAnimationProgress(value);
         else Opacity = value;
     }
 
-    private void StartContentTransition(double from, double to, int durationMs, Action? completed)
+    private void StartBackgroundTransition(double from, double to, int durationMs, Action? completed)
     {
         _fadeTimer?.Stop();
         _fadeTimer = null;
@@ -304,7 +304,7 @@ public partial class FullScreenClockWindow : Window
 
         void SetFade(double value)
         {
-            SetContentProgress(value);
+            SetBackgroundProgress(value);
         }
 
         if (durationMs <= 0)

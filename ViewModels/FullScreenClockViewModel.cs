@@ -161,6 +161,12 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (string.IsNullOrEmpty(args.PropertyName))
+        {
+            RefreshFromSettings(NowVirtual, refreshComponents: false);
+            return;
+        }
+
         if (args.PropertyName is nameof(PluginSettings.ClockFontSize)
             or nameof(PluginSettings.CountFontSize))
         {
@@ -449,6 +455,9 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     }
 
     public void RefreshForPreview()
+        => RefreshFromSettings(_clockProvider.GetNow(), refreshComponents: true);
+
+    private void RefreshFromSettings(DateTime now, bool refreshComponents)
     {
         ShowDecibelMeter = _settings.ShowDecibelMeter;
         ClockFontSize = _settings.ClockFontSize;
@@ -458,8 +467,13 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         RefreshAppearanceBindings();
         RequestClockFontRefresh();
 
-        RefreshComponents();
-        var now = _clockProvider.GetNow();
+        CurrentDate = BuildDateText(now);
+        NotifyReminderChanged();
+        UpdateAlertItems();
+        UpdateEarthquakeAlert();
+        UpdateCourseInfo(now);
+
+        if (refreshComponents) RefreshComponents();
         RefreshCustomText(now);
         RefreshWeekCourses(now, force: true);
     }

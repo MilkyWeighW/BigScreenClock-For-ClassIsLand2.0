@@ -597,15 +597,17 @@ public partial class BackgroundLayer : UserControl
 
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if ((e.PropertyName is nameof(PluginSettings.CurrentScreenZoom)
-                or nameof(PluginSettings.WallpaperZoom)
-                or nameof(PluginSettings.WallpaperBlurRadius)
-                or nameof(PluginSettings.BackgroundDim)
-                or nameof(PluginSettings.BackgroundKind)
-                or nameof(PluginSettings.BackgroundImageFile)
-                or nameof(PluginSettings.BackgroundImageStretch)
-                or nameof(PluginSettings.BackgroundColor)
-                or nameof(PluginSettings.BaseLayer))
+        var allProperties = string.IsNullOrEmpty(e.PropertyName);
+        if ((allProperties
+                || e.PropertyName is nameof(PluginSettings.CurrentScreenZoom)
+                    or nameof(PluginSettings.WallpaperZoom)
+                    or nameof(PluginSettings.WallpaperBlurRadius)
+                    or nameof(PluginSettings.BackgroundDim)
+                    or nameof(PluginSettings.BackgroundKind)
+                    or nameof(PluginSettings.BackgroundImageFile)
+                    or nameof(PluginSettings.BackgroundImageStretch)
+                    or nameof(PluginSettings.BackgroundColor)
+                    or nameof(PluginSettings.BaseLayer))
             && _activeSettings is { } settings)
         {
             Dispatcher.UIThread.Post(() => Apply(settings, _appliedIsPreview), DispatcherPriority.Background);

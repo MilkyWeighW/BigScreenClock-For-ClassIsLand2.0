@@ -51,13 +51,13 @@ public partial class ClockSurface : UserControl
         set => SetValue(SurfaceDesignHeightProperty, value);
     }
 
-    private const double ContentIntroScale = 0.92;
-    private readonly ScaleTransform _contentScale = new(1, 1);
-    private double _contentProgress = 1;
+    private const double BackgroundIntroScale = 0.92;
+    private readonly ScaleTransform _backgroundScale = new(1, 1);
+    private double _backgroundProgress = 1;
 
     public Control ContentLayerRoot => ContentLayer;
 
-    public double ContentAnimationProgress => _contentProgress;
+    public double BackgroundAnimationProgress => _backgroundProgress;
 
     public new BackgroundLayer Background => BackLayer;
 
@@ -73,8 +73,8 @@ public partial class ClockSurface : UserControl
     {
         InitializeComponent();
 
-        ContentLayer.RenderTransformOrigin = RelativePoint.Center;
-        ContentLayer.RenderTransform = _contentScale;
+        BackLayer.RenderTransformOrigin = RelativePoint.Center;
+        BackLayer.RenderTransform = _backgroundScale;
 
         SizeChanged += (_, _) =>
         {
@@ -238,6 +238,17 @@ public partial class ClockSurface : UserControl
 
     private void OnPluginSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (string.IsNullOrEmpty(e.PropertyName))
+        {
+            ApplyGlobalFont();
+            SyncStickerHosts();
+            ApplyComponentVisibility();
+            ApplyComponentOrder();
+            UpdatePreviewPlaceholders();
+            ApplyButtonHalo();
+            ApplyBackdrop();
+            return;
+        }
 
 #if DEBUG
         if (e.PropertyName is nameof(PluginSettings.DebugShowComponentOutlines))
@@ -315,21 +326,22 @@ public partial class ClockSurface : UserControl
         if (IsPreview) return;
 
         Opacity = 1;
-        SetContentAnimationProgress(0);
+        ContentLayer.Opacity = 1;
+        SetBackgroundAnimationProgress(0);
         SyncStickerHosts();
 
         if (Settings is { } settings)
             await BackLayer.PrepareForFadeInAsync(settings);
     }
 
-    public void SetContentAnimationProgress(double progress)
+    public void SetBackgroundAnimationProgress(double progress)
     {
         var clamped = Math.Clamp(progress, 0, 1);
-        _contentProgress = clamped;
-        ContentLayer.Opacity = clamped;
-        var scale = ContentIntroScale + (1 - ContentIntroScale) * clamped;
-        _contentScale.ScaleX = scale;
-        _contentScale.ScaleY = scale;
+        _backgroundProgress = clamped;
+        BackLayer.Opacity = clamped;
+        var scale = BackgroundIntroScale + (1 - BackgroundIntroScale) * clamped;
+        _backgroundScale.ScaleX = scale;
+        _backgroundScale.ScaleY = scale;
     }
 
     private void ApplyComponentVisibility()

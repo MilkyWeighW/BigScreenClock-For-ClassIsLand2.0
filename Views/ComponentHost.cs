@@ -149,13 +149,17 @@ public class ComponentHost : ContentControl
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(PluginSettings.ComponentLayouts))
+        if (!string.IsNullOrEmpty(e.PropertyName)
+            && e.PropertyName != nameof(PluginSettings.ComponentLayouts))
         {
             if (_layout is { TextMaterial: > 0 } && string.IsNullOrWhiteSpace(_layout.MaterialTint)) Apply();
             return;
         }
+
         if (_settings is not { } settings || string.IsNullOrEmpty(ComponentId)) return;
-        if (ReferenceEquals(settings.GetComponentLayout(ComponentId), _layout)) return;
+        if (!string.IsNullOrEmpty(e.PropertyName)
+            && ReferenceEquals(settings.GetComponentLayout(ComponentId), _layout))
+            return;
 
         UnhookLayout();
         HookLayout();

@@ -39,6 +39,27 @@ public sealed class SettingsPageViewModelTests
     }
 
     [Fact]
+    public void PreviewViewModelRefreshesWhenSettingsTransactionCommits()
+    {
+        using var fixture = new Fixture();
+        var viewModel = fixture.CreateViewModel();
+        viewModel.Activate(new Size(1280, 720));
+        var previewVm = Assert.IsType<FullScreenClockViewModel>(viewModel.PreviewVm);
+
+        var success = fixture.Service.TryUpdate(s =>
+        {
+            s.FontColor = "#112233";
+            s.BackgroundColor = "#445566";
+            s.ClockFontSize = 222;
+        }, out var error);
+
+        Assert.True(success, error);
+        Assert.Equal("#112233", previewVm.FontColor);
+        Assert.Equal("#445566", previewVm.BackgroundColor);
+        Assert.Equal(222, previewVm.ClockFontSize);
+    }
+
+    [Fact]
     public async Task PresetAndResetCommandsCommitThroughSettingsServiceOnce()
     {
         using var fixture = new Fixture();
