@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -104,7 +105,12 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
         _sourceLayout = live;
         if (_layout is not null) _layout.PropertyChanged -= OnLayoutPropertyChanged;
         _layout = live is null ? null : SettingsLayoutNormalizer.CloneLayout(live);
-        if (_layout is not null) _layout.PropertyChanged += OnLayoutPropertyChanged;
+        if (_layout is not null)
+        {
+            if (!IsClockComponent && _layout.TextMaterial == ComponentLayout.TextMaterialGlass)
+                _layout.TextMaterial = ComponentLayout.TextMaterialNone;
+            _layout.PropertyChanged += OnLayoutPropertyChanged;
+        }
 
         RaiseAll();
     }
@@ -125,6 +131,12 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
     public bool IsCustomText => !string.IsNullOrWhiteSpace(_componentId)
                                      && ComponentIds.TryGetTextInstanceId(_componentId, out _);
 
+    public bool IsClockComponent => ComponentIds.IsClockComponent(_componentId);
+
+    public bool IsVolumeComponent => string.Equals(_componentId, "volume", StringComparison.Ordinal);
+
+    public bool IsRainComponent => string.Equals(_componentId, "rainMerge", StringComparison.Ordinal);
+
     public bool IsWeekCourses => string.Equals(_componentId, FullScreenClockViewModel.WeekCoursesComponentId,
         StringComparison.Ordinal);
 
@@ -142,7 +154,17 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
         }
     }
 
-    public string CourseDaysText => $"{CourseDays} 天";
+    public string CourseDaysText
+    {
+        get => $"{CourseDays} 天";
+        set
+        {
+            if (TryParseNumber(value, ["天"], out var parsed))
+                CourseDays = Math.Round(parsed, MidpointRounding.AwayFromZero);
+            OnPropertyChanged(nameof(CourseDays));
+            OnPropertyChanged(nameof(CourseDaysText));
+        }
+    }
 
     public void Reset()
     {
@@ -175,7 +197,17 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
         }
     }
 
-    public string StretchXText => FormatRatio(StretchX);
+    public string StretchXText
+    {
+        get => FormatRatio(StretchX);
+        set
+        {
+            if (TryParseNumber(value, [], out var parsed))
+                StretchX = parsed;
+            OnPropertyChanged(nameof(StretchX));
+            OnPropertyChanged(nameof(StretchXText));
+        }
+    }
 
     public double StretchY
     {
@@ -190,7 +222,17 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
         }
     }
 
-    public string StretchYText => FormatRatio(StretchY);
+    public string StretchYText
+    {
+        get => FormatRatio(StretchY);
+        set
+        {
+            if (TryParseNumber(value, [], out var parsed))
+                StretchY = parsed;
+            OnPropertyChanged(nameof(StretchY));
+            OnPropertyChanged(nameof(StretchYText));
+        }
+    }
 
     public string FontFamilyOption
     {
@@ -218,9 +260,22 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
         }
     }
 
-    public string ComponentFontSizeText => ComponentFontSize <= 0
-        ? "默认"
-        : ComponentFontSize.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+    public string ComponentFontSizeText
+    {
+        get => ComponentFontSize <= 0
+            ? "默认"
+            : ComponentFontSize.ToString("0", CultureInfo.InvariantCulture);
+        set
+        {
+            var trimmed = value?.Trim() ?? "";
+            if (string.Equals(trimmed, "默认", StringComparison.Ordinal))
+                ComponentFontSize = 0;
+            else if (TryParseNumber(trimmed, [], out var parsed))
+                ComponentFontSize = parsed;
+            OnPropertyChanged(nameof(ComponentFontSize));
+            OnPropertyChanged(nameof(ComponentFontSizeText));
+        }
+    }
 
     public int FontWeightIndex
     {
@@ -241,39 +296,136 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
         }
     }
 
-    public IReadOnlyList<string> TextMaterialOptions { get; } = new[]
-        {
-        "关闭",
-        "染色",
-        "正片叠底",
-        "强染色",
-    };
+    private static readonly string[] TextMaterialOptionsClock = { "关闭", "毛玻璃" };
+
+    public IReadOnlyList<string> TextMaterialOptions => TextMaterialOptionsClock;
 
     public int TextMaterialIndex
     {
-        get => _layout?.TextMaterial ?? 0;
+        get
+        {
+            if (_layout is null) return 0;
+            var value = _layout.TextMaterial;
+            if (value == ComponentLayout.TextMaterialGlass && !IsClockComponent)
+                return ComponentLayout.TextMaterialNone;
+            return Math.Clamp(value, ComponentLayout.MinTextMaterial, ComponentLayout.MaxTextMaterial);
+        }
         set
         {
             if (_layout is null) return;
-            var clamped = Math.Clamp(value, ComponentLayout.MinTextMaterial, ComponentLayout.MaxTextMaterial);
+            var max = IsClockComponent
+                ? ComponentLayout.MaxTextMaterial
+                : ComponentLayout.TextMaterialNone;
+            var clamped = Math.Clamp(value, ComponentLayout.MinTextMaterial, max);
             if (_layout.TextMaterial == clamped) return;
             _layout.TextMaterial = clamped;
             OnPropertyChanged(nameof(TextMaterialIndex));
         }
     }
 
-    public string MaterialTint
+    public Color ColorOverlayValue
     {
-        get => _layout?.MaterialTint ?? "";
+        get
+        {
+            var hex = _layout?.ColorOverlay;
+            return Color.TryParse(hex, out var color) ? color : Colors.White;
+        }
         set
         {
             if (_layout is null) return;
-            var next = value ?? "";
-            if (string.Equals(_layout.MaterialTint, next, StringComparison.Ordinal)) return;
-            _layout.MaterialTint = next;
-            OnPropertyChanged(nameof(MaterialTint));
+            var hex = $"#{value.R:X2}{value.G:X2}{value.B:X2}";
+            if (string.Equals(_layout.ColorOverlay, hex, StringComparison.OrdinalIgnoreCase)) return;
+            _layout.ColorOverlay = hex;
+            OnPropertyChanged(nameof(ColorOverlayValue));
+            OnPropertyChanged(nameof(ColorOverlayHex));
+            OnPropertyChanged(nameof(ColorOverlayBrush));
         }
     }
+
+    public string ColorOverlayHex
+        => $"#{ColorOverlayValue.R:X2}{ColorOverlayValue.G:X2}{ColorOverlayValue.B:X2}";
+
+    public IBrush ColorOverlayBrush => new SolidColorBrush(ColorOverlayValue);
+
+    public double ColorOverlayOpacityPercent
+    {
+        get => _layout?.ColorOverlayOpacity ?? 0;
+        set
+        {
+            if (_layout is null) return;
+            var next = Math.Round(Math.Clamp(value,
+                ComponentLayout.MinColorOverlayOpacity, ComponentLayout.MaxColorOverlayOpacity));
+            if (Math.Abs(_layout.ColorOverlayOpacity - next) < 0.01) return;
+            _layout.ColorOverlayOpacity = next;
+            OnPropertyChanged(nameof(ColorOverlayOpacityPercent));
+            OnPropertyChanged(nameof(ColorOverlayOpacityText));
+        }
+    }
+
+    public string ColorOverlayOpacityText
+    {
+        get => $"{ColorOverlayOpacityPercent:0}%";
+        set
+        {
+            if (TryParseNumber(value, ["%", "％"], out var parsed))
+                ColorOverlayOpacityPercent = parsed;
+            OnPropertyChanged(nameof(ColorOverlayOpacityPercent));
+            OnPropertyChanged(nameof(ColorOverlayOpacityText));
+        }
+    }
+
+    public double VolumeBarWidthPercent
+    {
+        get => _layout?.VolumeBarWidthPercent ?? ComponentLayout.DefaultVolumeBarWidthPercent;
+        set
+        {
+            if (_layout is null) return;
+            var next = Math.Round(Math.Clamp(value,
+                ComponentLayout.MinVolumeBarWidthPercent, ComponentLayout.MaxVolumeBarWidthPercent));
+            if (Math.Abs(_layout.VolumeBarWidthPercent - next) < 0.01) return;
+            _layout.VolumeBarWidthPercent = next;
+            OnPropertyChanged(nameof(VolumeBarWidthPercent));
+            OnPropertyChanged(nameof(VolumeBarWidthPercentText));
+        }
+    }
+
+    public string VolumeBarWidthPercentText
+    {
+        get => $"{VolumeBarWidthPercent:0}%";
+        set
+        {
+            if (TryParseNumber(value, ["%", "％"], out var parsed))
+                VolumeBarWidthPercent = parsed;
+            OnPropertyChanged(nameof(VolumeBarWidthPercent));
+            OnPropertyChanged(nameof(VolumeBarWidthPercentText));
+        }
+    }
+
+    public Color RainColorValue
+    {
+        get
+        {
+            var hex = string.IsNullOrWhiteSpace(_layout?.RainColor)
+                ? ComponentLayout.DefaultRainColor
+                : _layout.RainColor;
+            return Color.TryParse(hex, out var color) ? color : Color.Parse(ComponentLayout.DefaultRainColor);
+        }
+        set
+        {
+            if (_layout is null) return;
+            var hex = $"#{value.R:X2}{value.G:X2}{value.B:X2}";
+            if (string.Equals(_layout.RainColor, hex, StringComparison.OrdinalIgnoreCase)) return;
+            _layout.RainColor = hex;
+            OnPropertyChanged(nameof(RainColorValue));
+            OnPropertyChanged(nameof(RainColorHex));
+            OnPropertyChanged(nameof(RainColorBrush));
+        }
+    }
+
+    public string RainColorHex
+        => $"#{RainColorValue.R:X2}{RainColorValue.G:X2}{RainColorValue.B:X2}";
+
+    public IBrush RainColorBrush => new SolidColorBrush(RainColorValue);
 
     public string TextContent
     {
@@ -314,7 +466,17 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
         }
     }
 
-    public string TextCarouselSecondsText => $"{TextCarouselSeconds:0.#} 秒";
+    public string TextCarouselSecondsText
+    {
+        get => $"{TextCarouselSeconds:0.#} 秒";
+        set
+        {
+            if (TryParseNumber(value, ["秒"], out var parsed))
+                TextCarouselSeconds = Math.Round(parsed, 1, MidpointRounding.AwayFromZero);
+            OnPropertyChanged(nameof(TextCarouselSeconds));
+            OnPropertyChanged(nameof(TextCarouselSecondsText));
+        }
+    }
 
     public bool AutoWrap
     {
@@ -345,7 +507,7 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
         get
         {
             var hex = string.IsNullOrWhiteSpace(_layout?.FontColor)
-                ? _settings?.FontColor
+                ? "#ffffff"
                 : _layout.FontColor;
             return Color.TryParse(hex, out var color) ? color : Colors.White;
         }
@@ -366,7 +528,28 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
     public IBrush FontColorBrush => new SolidColorBrush(FontColorValue);
 
     private static string FormatRatio(double value)
-        => value.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+        => value.ToString("0.00", CultureInfo.InvariantCulture);
+
+    /// <summary>解析拖动条旁的数值输入；允许附带「天 / 秒」等单位，非法输入返回 false 由调用方还原显示。</summary>
+    private static bool TryParseNumber(string? text, string[] suffixes, out double value)
+    {
+        value = 0;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+
+        var trimmed = text.Trim();
+        foreach (var suffix in suffixes)
+        {
+            if (!trimmed.EndsWith(suffix, StringComparison.Ordinal)) continue;
+            trimmed = trimmed[..^suffix.Length].Trim();
+            break;
+        }
+
+        if (trimmed.Length == 0) return false;
+        if (!double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)) return false;
+        if (!double.IsFinite(parsed)) return false;
+        value = parsed;
+        return true;
+    }
 
     private void OnLayoutPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -388,8 +571,22 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(ComponentFontSize));
             OnPropertyChanged(nameof(ComponentFontSizeText));
             OnPropertyChanged(nameof(FontWeightIndex));
+            OnPropertyChanged(nameof(TextMaterialOptions));
             OnPropertyChanged(nameof(TextMaterialIndex));
+            OnPropertyChanged(nameof(ColorOverlayValue));
+            OnPropertyChanged(nameof(ColorOverlayHex));
+            OnPropertyChanged(nameof(ColorOverlayBrush));
+            OnPropertyChanged(nameof(ColorOverlayOpacityPercent));
+            OnPropertyChanged(nameof(ColorOverlayOpacityText));
+            OnPropertyChanged(nameof(VolumeBarWidthPercent));
+            OnPropertyChanged(nameof(VolumeBarWidthPercentText));
+            OnPropertyChanged(nameof(RainColorValue));
+            OnPropertyChanged(nameof(RainColorHex));
+            OnPropertyChanged(nameof(RainColorBrush));
+            OnPropertyChanged(nameof(IsVolumeComponent));
+            OnPropertyChanged(nameof(IsRainComponent));
             OnPropertyChanged(nameof(IsSticker));
+            OnPropertyChanged(nameof(IsClockComponent));
             OnPropertyChanged(nameof(IsCustomText));
             OnPropertyChanged(nameof(IsWeekCourses));
             OnPropertyChanged(nameof(CourseDays));

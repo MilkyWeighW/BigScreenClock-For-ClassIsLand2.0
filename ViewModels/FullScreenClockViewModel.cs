@@ -172,14 +172,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
             return;
         }
 
-        if (args.PropertyName is nameof(PluginSettings.ClockFontSize)
-            or nameof(PluginSettings.CountFontSize))
-        {
-
-            ClockFontSize = _settings.ClockFontSize;
-            CountFontSize = _settings.CountFontSize;
-        }
-        else if (args.PropertyName is nameof(PluginSettings.ShowWeatherReminder)
+        if (args.PropertyName is nameof(PluginSettings.ShowWeatherReminder)
             or nameof(PluginSettings.ShowTextReminder)
             or nameof(PluginSettings.ShowRainReminder))
         {
@@ -215,7 +208,10 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         {
             RefreshCustomText(NowVirtual);
             if (args.PropertyName is nameof(PluginSettings.ComponentLayouts))
+            {
+                NotifyEarthquakeFontSizes();
                 RefreshWeekCourses(NowVirtual, force: true);
+            }
         }
     }
 
@@ -258,9 +254,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     }
 
     public string BackgroundColor => _settings.BackgroundColor;
-    public string FontColor => _settings.FontColor;
-    public string NoiseTitleColor => _settings.NoiseTitleColor;
-    public string RainColor => _settings.RainColor;
 
     public ClockBrushes Chrome { get; private set; } = ClockBrushes.From(ClockTheme.Dark);
 
@@ -271,7 +264,17 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
 
     private const string DefaultClockFont = "Microsoft YaHei UI, SimHei, sans-serif";
 
-    public IBrush RainColorBrush => _rainColorBrush ??= new SolidColorBrush(Color.Parse(RainColor));
+    public IBrush RainColorBrush
+    {
+        get
+        {
+            if (_rainColorBrush is not null) return _rainColorBrush;
+            var hex = _settings.GetComponentLayout("rainMerge").RainColor;
+            if (string.IsNullOrWhiteSpace(hex)) hex = ComponentLayout.DefaultRainColor;
+            _rainColorBrush = new SolidColorBrush(Color.TryParse(hex, out var color) ? color : Colors.White);
+            return _rainColorBrush;
+        }
+    }
 
     private bool IsPrecipitationWeather => _weatherCode is { } code && CiWeatherReader.RainCodes.Contains(code);
 
@@ -280,13 +283,8 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     private void RefreshAppearanceBindings()
     {
         OnPropertyChanged(nameof(BackgroundColor));
-        OnPropertyChanged(nameof(FontColor));
-        OnPropertyChanged(nameof(NoiseTitleColor));
-        OnPropertyChanged(nameof(RainColor));
         OnPropertyChanged(nameof(RainColorBrush));
         OnPropertyChanged(nameof(WeatherBrush));
-        OnPropertyChanged(nameof(ClockFontSize));
-        OnPropertyChanged(nameof(CountFontSize));
         OnPropertyChanged(nameof(WindowTitle));
         RefreshCustomText(NowVirtual);
     }
@@ -406,15 +404,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         _weatherReadCts = null;
     }
 
-    public int ClockFontSize
-    {
-        get => _clockFontSize;
-        set { _clockFontSize = value; OnPropertyChanged(); }
-    }
-
     private bool _showDecibelMeter = true;
-    private int _clockFontSize = 180;
-    private int _countFontSize = 24;
 
     public bool ShowDecibelMeter
     {
@@ -472,11 +462,10 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     private void RefreshFromSettings(DateTime now, bool refreshComponents)
     {
         ShowDecibelMeter = _settings.ShowDecibelMeter;
-        ClockFontSize = _settings.ClockFontSize;
-        CountFontSize = _settings.CountFontSize;
 
         RefreshChrome();
         RefreshAppearanceBindings();
+        NotifyEarthquakeFontSizes();
         RequestClockFontRefresh();
 
         CurrentDate = BuildDateText(now);

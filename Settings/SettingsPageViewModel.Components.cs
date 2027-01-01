@@ -28,36 +28,7 @@ public sealed partial class SettingsPageViewModel
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasSelectedComponent));
             OnPropertyChanged(nameof(SelectedOrderText));
-            RaiseSelectionFlags();
         }
-    }
-
-    public bool IsClockSelected => PluginSettings.ClockComponentIds.Any(IsComponentSelected);
-    public bool IsDateSelected => IsComponentSelected("date");
-    public bool IsWeatherSelected => IsComponentSelected("weather");
-    public bool IsRainSelected => IsComponentSelected("rainMerge");
-    public bool IsTextSelected => IsComponentSelected("textMerge");
-    public bool IsAlertDetailSelected => IsComponentSelected("alertDetail");
-    public bool IsVolumeSelected => IsComponentSelected("volume");
-    public bool IsCounterSelected => IsComponentSelected("counter");
-    public bool IsEarthquakeSelected => IsComponentSelected("earthquake");
-    public bool IsImageSelected => IsComponentSelected("image");
-
-    private bool IsComponentSelected(string componentId) =>
-        string.Equals(SelectedComponent?.Descriptor.Id, componentId, StringComparison.Ordinal);
-
-    private void RaiseSelectionFlags()
-    {
-        OnPropertyChanged(nameof(IsClockSelected));
-        OnPropertyChanged(nameof(IsDateSelected));
-        OnPropertyChanged(nameof(IsWeatherSelected));
-        OnPropertyChanged(nameof(IsRainSelected));
-        OnPropertyChanged(nameof(IsTextSelected));
-        OnPropertyChanged(nameof(IsAlertDetailSelected));
-        OnPropertyChanged(nameof(IsVolumeSelected));
-        OnPropertyChanged(nameof(IsCounterSelected));
-        OnPropertyChanged(nameof(IsEarthquakeSelected));
-        OnPropertyChanged(nameof(IsImageSelected));
     }
 
     public bool HasSelectedComponent => SelectedComponent is not null;

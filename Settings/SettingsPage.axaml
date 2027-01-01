@@ -166,155 +166,6 @@
                                     </controls2:SettingsExpanderItem.Footer>
                                 </controls2:SettingsExpanderItem>
 
-                                <controls2:SettingsExpanderItem Content="时钟字号"
-                                    IsVisible="{Binding IsClockSelected}">
-                                    <controls2:SettingsExpanderItem.Footer>
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Slider x:Name="ClockFontSlider" Width="180"
-                                                    Value="{Binding ClockFontSize}" Minimum="60" Maximum="400"
-                                                    TickFrequency="20" VerticalAlignment="Center"/>
-                                            <TextBlock Text="{Binding ClockFontSizeText}" FontSize="12"
-                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="40"
-                                                       TextAlignment="Center" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </controls2:SettingsExpanderItem.Footer>
-                                </controls2:SettingsExpanderItem>
-                                <controls2:SettingsExpanderItem Content="时钟字体颜色"
-                                    IsVisible="{Binding IsClockSelected}">
-                                    <controls2:SettingsExpanderItem.Footer>
-                                        <StackPanel Orientation="Horizontal" Spacing="10">
-                                            <TextBlock Text="{Binding FontColorHex}" FontSize="12"
-                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                       VerticalAlignment="Center"/>
-                                            <cp:ColorPicker Color="{Binding FontColorValue}"
-                                                            IsAccentColorsVisible="False" Width="90" Height="28">
-                                                <cp:ColorPicker.Content>
-                                                    <Border Background="{Binding FontColorBrush}" CornerRadius="3"
-                                                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                                                            BorderThickness="1"/>
-                                                </cp:ColorPicker.Content>
-                                            </cp:ColorPicker>
-                                        </StackPanel>
-                                    </controls2:SettingsExpanderItem.Footer>
-                                </controls2:SettingsExpanderItem>
-                                <controls2:SettingsExpanderItem Content="音量条宽度"
-                                    IsVisible="{Binding IsVolumeSelected}">
-                                    <controls2:SettingsExpanderItem.Footer>
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Slider Width="180" Minimum="10" Maximum="100" TickFrequency="1"
-                                                    Value="{Binding VolumeBarWidthPercent, Mode=TwoWay}"
-                                                    VerticalAlignment="Center"/>
-                                            <TextBlock Text="{Binding VolumeBarWidthPercentText}" FontSize="12" Width="48"
-                                                       TextAlignment="Center" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </controls2:SettingsExpanderItem.Footer>
-                                </controls2:SettingsExpanderItem>
-                                <controls2:SettingsExpanderItem Content="音量条文字颜色"
-                                    IsVisible="{Binding IsVolumeSelected}">
-                                    <controls2:SettingsExpanderItem.Footer>
-                                        <StackPanel Orientation="Horizontal" Spacing="10">
-                                            <TextBlock Text="{Binding NoiseTitleColorHex}" FontSize="12"
-                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                       VerticalAlignment="Center"/>
-                                            <cp:ColorPicker Color="{Binding NoiseTitleColorValue}"
-                                                            IsAccentColorsVisible="False" Width="90" Height="28">
-                                                <cp:ColorPicker.Content>
-                                                    <Border Background="{Binding NoiseTitleColorBrush}" CornerRadius="3"
-                                                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                                                            BorderThickness="1"/>
-                                                </cp:ColorPicker.Content>
-                                            </cp:ColorPicker>
-                                        </StackPanel>
-                                    </controls2:SettingsExpanderItem.Footer>
-                                </controls2:SettingsExpanderItem>
-                                <controls2:SettingsExpanderItem Content="计数字号"
-                                    IsVisible="{Binding IsCounterSelected}">
-                                    <controls2:SettingsExpanderItem.Footer>
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Slider x:Name="CountFontSlider" Width="180"
-                                                    Value="{Binding CountFontSize}" Minimum="12" Maximum="72"
-                                                    TickFrequency="2" VerticalAlignment="Center"/>
-                                            <TextBlock Text="{Binding CountFontSizeText}" FontSize="12"
-                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="40"
-                                                       TextAlignment="Center" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </controls2:SettingsExpanderItem.Footer>
-                                </controls2:SettingsExpanderItem>
-                                <controls2:SettingsExpanderItem Content="降水提醒颜色"
-                                    IsVisible="{Binding IsRainSelected}">
-                                    <controls2:SettingsExpanderItem.Footer>
-                                        <StackPanel Orientation="Horizontal" Spacing="10">
-                                            <TextBlock Text="{Binding RainColorHex}" FontSize="12"
-                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                       VerticalAlignment="Center"/>
-                                            <cp:ColorPicker Color="{Binding RainColorValue}"
-                                                            IsAccentColorsVisible="False" Width="90" Height="28">
-                                                <cp:ColorPicker.Content>
-                                                    <Border Background="{Binding RainColorBrush}" CornerRadius="3"
-                                                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                                                            BorderThickness="1"/>
-                                                </cp:ColorPicker.Content>
-                                            </cp:ColorPicker>
-                                        </StackPanel>
-                                    </controls2:SettingsExpanderItem.Footer>
-                                </controls2:SettingsExpanderItem>
-                            <controls2:SettingsExpanderItem Content="摄像头占用提醒"
-                                                            Description="占用时提示"
-                                                            IsVisible="{Binding IsAlertDetailSelected}">
-                                <controls2:SettingsExpanderItem.Footer>
-                                    <ToggleSwitch IsChecked="{Binding ShowCameraReminder}"/>
-                                </controls2:SettingsExpanderItem.Footer>
-                            </controls2:SettingsExpanderItem>
-
-                                <controls2:SettingsExpanderItem Content="要提醒的摄像头"
-                                                                IsEnabled="{Binding ShowCameraReminder}"
-                                    IsVisible="{Binding IsAlertDetailSelected}">
-                                    <controls2:SettingsExpanderItem.Footer>
-                                        <StackPanel Spacing="6" Width="320">
-                                            <ItemsControl ItemsSource="{Binding CameraDevices}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <CheckBox IsChecked="{Binding IsSelected}" FontSize="13"
-                                                                  Content="{Binding Name}"
-                                                                  ToolTip.Tip="{Binding PathTip}"/>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                                <Button Content="刷新设备列表" Click="RefreshCameras_Click" FontSize="12"
-                                                        Padding="10,4" CornerRadius="6"/>
-                                                <TextBlock Text="{Binding CameraHint}" FontSize="11" TextWrapping="Wrap"
-                                                           IsVisible="{Binding HasCameraHint}" MaxWidth="200"
-                                                           VerticalAlignment="Center"
-                                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </controls2:SettingsExpanderItem.Footer>
-                                </controls2:SettingsExpanderItem>
-                                <controls2:SettingsExpanderItem Content="提醒字号"
-                                                                IsEnabled="{Binding ShowCameraReminder}"
-                                    IsVisible="{Binding IsAlertDetailSelected}">
-                                    <controls2:SettingsExpanderItem.Footer>
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Slider x:Name="CameraAlertFontSlider" Width="180"
-                                                    Value="{Binding CameraAlertFontSize}" Minimum="15" Maximum="19"
-                                                    TickFrequency="1" VerticalAlignment="Center"/>
-                                            <TextBlock Text="{Binding CameraAlertFontSizeText}" FontSize="12"
-                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="40"
-                                                       TextAlignment="Center" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </controls2:SettingsExpanderItem.Footer>
-                                </controls2:SettingsExpanderItem>
-                            <controls2:SettingsExpanderItem Content="地震预警"
-                                                            IsVisible="{Binding IsEarthquakeSelected}">
-                                <controls2:SettingsExpanderItem.Footer>
-                                    <TextBlock Text="需要「地震预警」插件" FontSize="12"
-                                               TextWrapping="Wrap" MaxWidth="240"
-                                               IsVisible="{Binding ShowEarthquakePluginHint}"
-                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
-                                </controls2:SettingsExpanderItem.Footer>
-                            </controls2:SettingsExpanderItem>
-
                             </controls2:SettingsExpander>
 
 <settings:ComponentStylePanel Margin="0 12 0 0"
@@ -328,7 +179,7 @@
             </TabItem>
             <TabItem>
                 <TabItem.Header>
-                    <controls1:IconText Glyph="&#xEB80;" Text="音量与记录"/>
+                    <controls1:IconText Glyph="&#xE9D9;" Text="监测与记录"/>
                 </TabItem.Header>
                 <ScrollViewer>
                     <StackPanel Classes="settings-container">
@@ -520,6 +371,69 @@
                     </controls2:SettingsExpander>
 
                     <Separator Margin="0 12 0 4"/>
+                    <controls1:IconText Glyph="&#xE9D9;" Text="预警监测" Margin="0 4 0 4"/>
+
+                    <controls2:SettingsExpander Header="预警详情"
+                                                Description="摄像头占用提醒"
+                                                IconSource="{controls1:FluentIconSource &#xE9E4;}">
+                        <controls2:SettingsExpanderItem Content="摄像头占用提醒"
+                                                        Description="占用时提示">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <ToggleSwitch IsChecked="{Binding ShowCameraReminder}"/>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+
+                        <controls2:SettingsExpanderItem Content="要提醒的摄像头"
+                                                        IsEnabled="{Binding ShowCameraReminder}">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <StackPanel Spacing="6" Width="320">
+                                    <ItemsControl ItemsSource="{Binding CameraDevices}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding IsSelected}" FontSize="13"
+                                                          Content="{Binding Name}"
+                                                          ToolTip.Tip="{Binding PathTip}"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button Content="刷新设备列表" Click="RefreshCameras_Click" FontSize="12"
+                                                Padding="10,4" CornerRadius="6"/>
+                                        <TextBlock Text="{Binding CameraHint}" FontSize="11" TextWrapping="Wrap"
+                                                   IsVisible="{Binding HasCameraHint}" MaxWidth="200"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+
+                        <controls2:SettingsExpanderItem Content="提醒字号"
+                                                        IsEnabled="{Binding ShowCameraReminder}">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Slider x:Name="CameraAlertFontSlider" Width="180"
+                                            Value="{Binding CameraAlertFontSize}" Minimum="15" Maximum="19"
+                                            TickFrequency="1" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding CameraAlertFontSizeText}" FontSize="12"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="40"
+                                               TextAlignment="Center" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                    </controls2:SettingsExpander>
+
+                    <controls2:SettingsExpander Header="地震预警"
+                                                IconSource="{controls1:FluentIconSource &#xE7C5;}">
+                        <controls2:SettingsExpander.Footer>
+                            <TextBlock Text="需要「地震预警」插件" FontSize="12"
+                                       TextWrapping="Wrap" MaxWidth="240"
+                                       IsVisible="{Binding ShowEarthquakePluginHint}"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                        </controls2:SettingsExpander.Footer>
+                    </controls2:SettingsExpander>
+
+                    <Separator Margin="0 12 0 4"/>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -568,6 +482,23 @@
                         </controls2:SettingsExpander.Footer>
                     </controls2:SettingsExpander>
 
+                    <controls2:SettingsExpander Header="毛玻璃材质"
+                                                Description="四个时钟数字组件共用同一亮度"
+                                                IconSource="{controls1:FluentIconSource &#xE790;}">
+                        <controls2:SettingsExpanderItem Content="亮度">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Slider Width="180" Minimum="0" Maximum="100" TickFrequency="1"
+                                            Value="{Binding GlassMaterialBrightness, Mode=TwoWay}"
+                                            VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding GlassMaterialBrightnessText}" FontSize="12" Width="52"
+                                               TextAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                </StackPanel>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                    </controls2:SettingsExpander>
+
                     <controls2:SettingsExpander Header="一言 API"
                                                 Description="留空使用默认地址；在自定义文本中用 {hitokoto} 与 {hitokoto_from} 引用"
                                                 IconSource="{controls1:FluentIconSource &#xE8BD;}">
@@ -583,7 +514,7 @@
                         <controls2:SettingsExpanderItem Content="刷新间隔">
                             <controls2:SettingsExpanderItem.Footer>
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Slider Width="150" Minimum="1" Maximum="1440" TickFrequency="1"
+                                    <Slider Width="150" Minimum="1" Maximum="120" TickFrequency="1"
                                             Value="{Binding HitokotoRefreshMinutes, Mode=TwoWay}"
                                             VerticalAlignment="Center"/>
                                     <TextBlock Text="{Binding HitokotoRefreshMinutesText}" FontSize="12" Width="60"

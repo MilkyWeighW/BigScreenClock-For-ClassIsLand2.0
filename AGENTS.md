@@ -38,7 +38,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./build.ps1 -Dev -NoRestore 
 
 改动后按以下步骤验证：
 
-1. `pwsh ./build.ps1 -Configuration Debug -Test -NoPackage`：Debug 构建与测试（当前 185 项）。
+1. `pwsh ./build.ps1 -Configuration Debug -Test -NoPackage`：Debug 构建与测试（当前 187 项）。
 2. `pwsh ./build.ps1 -Configuration Release -Test`：Release 构建、测试并生成 `cipx/LargeScreenClockRevived.cipx`；确认 CIPX 含 `Tomlyn.dll`。
 3. 在 ClassIsland 中加载插件，检查大屏开关、设置页预览、组件布局、预设导入导出、分贝采集与“当前画面”背景。
 4. 运行 `git diff --check`，确认无空白错误与误入的生成产物。

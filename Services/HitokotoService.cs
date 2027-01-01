@@ -50,7 +50,7 @@ public static class HitokotoService
     }
 
     private static int RefreshMinutes
-        => Math.Clamp(Plugin.Settings?.HitokotoRefreshMinutes ?? DefaultRefreshMinutes, 1, 1440);
+        => Math.Clamp(Plugin.Settings?.HitokotoRefreshMinutes ?? DefaultRefreshMinutes, 1, 120);
 
     public static void Start()
     {

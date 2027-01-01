@@ -48,15 +48,16 @@ public sealed class SettingsPageViewModelTests
 
         var success = fixture.Service.TryUpdate(s =>
         {
-            s.FontColor = "#112233";
             s.BackgroundColor = "#445566";
-            s.ClockFontSize = 222;
+            s.GetComponentLayout("clockHour").FontSize = 222;
+            s.GetComponentLayout("rainMerge").RainColor = "#112233";
         }, out var error);
 
         Assert.True(success, error);
-        Assert.Equal("#112233", previewVm.FontColor);
         Assert.Equal("#445566", previewVm.BackgroundColor);
-        Assert.Equal(222, previewVm.ClockFontSize);
+        Assert.Equal(222, previewVm.Settings.GetComponentLayout("clockHour").FontSize);
+        var rainBrush = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(previewVm.RainColorBrush);
+        Assert.Equal(Avalonia.Media.Color.Parse("#112233"), rainBrush.Color);
     }
 
     [Fact]
@@ -108,6 +109,41 @@ public sealed class SettingsPageViewModelTests
         Assert.Single(viewModel.PresetOptions);
         Assert.Equal("Exported", viewModel.PresetOptions[0].Name);
         Assert.Equal(saves + 1, fixture.SaveRequests());
+    }
+
+    [Fact]
+    public void ComponentStyleNumericInputsAcceptValidValuesAndIgnoreInvalidInputs()
+    {
+        using var fixture = new Fixture();
+        var viewModel = new ComponentStyleViewModel();
+        viewModel.SelectComponent("weekCourses", fixture.Settings, fixture.Service);
+
+        var originalDays = viewModel.CourseDays;
+        viewModel.CourseDaysText = "not-a-number";
+        Assert.Equal(originalDays, viewModel.CourseDays);
+        viewModel.CourseDaysText = "5 天";
+        Assert.Equal(5, viewModel.CourseDays);
+        viewModel.CourseDaysText = "99 天";
+        Assert.Equal(ComponentLayout.MaxCourseDays, viewModel.CourseDays);
+
+        viewModel.StretchXText = "1.25";
+        Assert.Equal(1.25, viewModel.StretchX, 3);
+        viewModel.StretchXText = "abc";
+        Assert.Equal(1.25, viewModel.StretchX, 3);
+        viewModel.StretchYText = "NaN";
+        Assert.Equal(1.25, viewModel.StretchX, 3);
+
+        viewModel.ComponentFontSizeText = "42";
+        Assert.Equal(42, viewModel.ComponentFontSize, 3);
+        viewModel.ComponentFontSizeText = "无效";
+        Assert.Equal(42, viewModel.ComponentFontSize, 3);
+        viewModel.ComponentFontSizeText = "默认";
+        Assert.Equal(0, viewModel.ComponentFontSize, 3);
+
+        viewModel.TextCarouselSecondsText = "2.5 秒";
+        Assert.Equal(2.5, viewModel.TextCarouselSeconds, 3);
+        viewModel.TextCarouselSecondsText = "x";
+        Assert.Equal(2.5, viewModel.TextCarouselSeconds, 3);
     }
 
     [Fact]

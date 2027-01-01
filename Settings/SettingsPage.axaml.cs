@@ -128,7 +128,6 @@ public partial class SettingsPage : ClassIsland.Core.Abstractions.Controls.Setti
 
         _layoutSliders.AddRange(new[]
         {
-            ClockFontSlider, CountFontSlider,
             CameraAlertFontSlider,
         });
 

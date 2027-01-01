@@ -27,7 +27,8 @@ public static class SettingsLayoutNormalizer
         target.FontSize = source.FontSize;
         target.FontWeight = source.FontWeight;
         target.TextMaterial = source.TextMaterial;
-        target.MaterialTint = source.MaterialTint;
+        target.ColorOverlay = source.ColorOverlay;
+        target.ColorOverlayOpacity = source.ColorOverlayOpacity;
         target.TextContent = source.TextContent;
         target.TextCarousel = source.TextCarousel;
         target.TextCarouselSeconds = source.TextCarouselSeconds;
@@ -35,6 +36,8 @@ public static class SettingsLayoutNormalizer
         target.TextAlignment = source.TextAlignment;
         target.AutoWrap = source.AutoWrap;
         target.CourseDays = source.CourseDays;
+        target.VolumeBarWidthPercent = source.VolumeBarWidthPercent;
+        target.RainColor = source.RainColor;
         target.Scale = source.Scale;
         target.OffsetX = source.OffsetX;
         target.OffsetY = source.OffsetY;
@@ -77,6 +80,9 @@ public static class SettingsLayoutNormalizer
         {
             if (layouts[key] is null)
                 layouts[key] = CreateDefaultLayout(key);
+            else if (layouts[key].TextMaterial == ComponentLayout.TextMaterialGlass
+                     && !ComponentIds.IsClockComponent(key))
+                layouts[key].TextMaterial = ComponentLayout.TextMaterialNone;
         }
 
         foreach (var instance in settings.ImageInstances)
@@ -108,6 +114,10 @@ public static class SettingsLayoutNormalizer
             case "clockSecond":
             case "clockMs":
                 layout.OffsetY = -15;
+                layout.FontSize = 180;
+                break;
+            case "counter":
+                layout.FontSize = 20;
                 break;
             case "date":
                 layout.OffsetX = 0;

@@ -18,9 +18,9 @@
                         <Slider Width="100" Minimum="1" Maximum="7" TickFrequency="1"
                                 IsSnapToTickEnabled="True" VerticalAlignment="Center"
                                 Value="{Binding CourseDays, Mode=TwoWay}"/>
-                        <TextBlock Text="{Binding CourseDaysText}" FontSize="12" Width="40"
-                                   VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                        <TextBox Width="60" FontSize="12" Padding="4"
+                                 TextAlignment="Center" VerticalAlignment="Center"
+                                 Text="{Binding CourseDaysText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
                     </StackPanel>
                 </controls2:SettingsExpanderItem.Footer>
             </controls2:SettingsExpanderItem>
@@ -49,9 +49,9 @@
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Slider Width="180" Minimum="2" Maximum="120" TickFrequency="1"
                                 Value="{Binding TextCarouselSeconds, Mode=TwoWay}" VerticalAlignment="Center"/>
-                        <TextBlock Text="{Binding TextCarouselSecondsText}" FontSize="12" Width="52"
-                                   TextAlignment="Center" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                        <TextBox Width="60" FontSize="12" Padding="4"
+                                 TextAlignment="Center" VerticalAlignment="Center"
+                                 Text="{Binding TextCarouselSecondsText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
                     </StackPanel>
                 </controls2:SettingsExpanderItem.Footer>
             </controls2:SettingsExpanderItem>
@@ -94,14 +94,46 @@
                 </controls2:SettingsExpanderItem.Footer>
             </controls2:SettingsExpanderItem>
 
+<controls2:SettingsExpanderItem Content="音量条宽度"
+                                            IsVisible="{Binding IsVolumeComponent}">
+                <controls2:SettingsExpanderItem.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Slider Width="180" Minimum="10" Maximum="100" TickFrequency="1"
+                                Value="{Binding VolumeBarWidthPercent, Mode=TwoWay}" VerticalAlignment="Center"/>
+                        <TextBox Width="60" FontSize="12" Padding="4"
+                                 TextAlignment="Center" VerticalAlignment="Center"
+                                 Text="{Binding VolumeBarWidthPercentText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+                    </StackPanel>
+                </controls2:SettingsExpanderItem.Footer>
+            </controls2:SettingsExpanderItem>
+
+<controls2:SettingsExpanderItem Content="降水提醒颜色"
+                                            IsVisible="{Binding IsRainComponent}">
+                <controls2:SettingsExpanderItem.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Text="{Binding RainColorHex}" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   VerticalAlignment="Center"/>
+                        <cp:ColorPicker Color="{Binding RainColorValue, Mode=TwoWay}"
+                                        IsAccentColorsVisible="False" Width="90" Height="28">
+                            <cp:ColorPicker.Content>
+                                <Border Background="{Binding RainColorBrush}" CornerRadius="3"
+                                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                        BorderThickness="1"/>
+                            </cp:ColorPicker.Content>
+                        </cp:ColorPicker>
+                    </StackPanel>
+                </controls2:SettingsExpanderItem.Footer>
+            </controls2:SettingsExpanderItem>
+
 <controls2:SettingsExpanderItem Content="横向拉伸">
                 <controls2:SettingsExpanderItem.Footer>
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Slider Width="180" Minimum="0.1" Maximum="3" TickFrequency="0.1"
                                 Value="{Binding StretchX, Mode=TwoWay}" VerticalAlignment="Center"/>
-                        <TextBlock Text="{Binding StretchXText}" FontSize="12" Width="52"
-                                   TextAlignment="Center" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                        <TextBox Width="60" FontSize="12" Padding="4"
+                                 TextAlignment="Center" VerticalAlignment="Center"
+                                 Text="{Binding StretchXText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
                     </StackPanel>
                 </controls2:SettingsExpanderItem.Footer>
             </controls2:SettingsExpanderItem>
@@ -111,9 +143,9 @@
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Slider Width="180" Minimum="0.1" Maximum="3" TickFrequency="0.1"
                                 Value="{Binding StretchY, Mode=TwoWay}" VerticalAlignment="Center"/>
-                        <TextBlock Text="{Binding StretchYText}" FontSize="12" Width="52"
-                                   TextAlignment="Center" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                        <TextBox Width="60" FontSize="12" Padding="4"
+                                 TextAlignment="Center" VerticalAlignment="Center"
+                                 Text="{Binding StretchYText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
                     </StackPanel>
                 </controls2:SettingsExpanderItem.Footer>
             </controls2:SettingsExpanderItem>
@@ -133,9 +165,9 @@
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Slider Width="180" Minimum="0" Maximum="400" TickFrequency="10"
                                 Value="{Binding ComponentFontSize, Mode=TwoWay}" VerticalAlignment="Center"/>
-                        <TextBlock Text="{Binding ComponentFontSizeText}" FontSize="12" Width="52"
-                                   TextAlignment="Center" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                        <TextBox Width="60" FontSize="12" Padding="4"
+                                 TextAlignment="Center" VerticalAlignment="Center"
+                                 Text="{Binding ComponentFontSizeText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
                     </StackPanel>
                 </controls2:SettingsExpanderItem.Footer>
             </controls2:SettingsExpanderItem>
@@ -158,15 +190,43 @@
             </controls2:SettingsExpanderItem>
 
 <controls2:SettingsExpanderItem Content="文字材质"
-                                            IsVisible="{Binding !IsSticker}">
+                                            IsVisible="{Binding IsClockComponent}">
+                <controls2:SettingsExpanderItem.Footer>
+                    <ComboBox Width="150" ItemsSource="{Binding TextMaterialOptions}"
+                              SelectedIndex="{Binding TextMaterialIndex, Mode=TwoWay}"
+                              VerticalAlignment="Center"/>
+                </controls2:SettingsExpanderItem.Footer>
+            </controls2:SettingsExpanderItem>
+
+            <TextBlock Text="颜色附加" FontSize="12" FontWeight="SemiBold" Margin="0 8 0 0"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+
+            <controls2:SettingsExpanderItem Content="附加颜色">
+                <controls2:SettingsExpanderItem.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Text="{Binding ColorOverlayHex}" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   VerticalAlignment="Center"/>
+                        <cp:ColorPicker Color="{Binding ColorOverlayValue, Mode=TwoWay}"
+                                        IsAccentColorsVisible="False" Width="90" Height="28">
+                            <cp:ColorPicker.Content>
+                                <Border Background="{Binding ColorOverlayBrush}" CornerRadius="3"
+                                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                        BorderThickness="1"/>
+                            </cp:ColorPicker.Content>
+                        </cp:ColorPicker>
+                    </StackPanel>
+                </controls2:SettingsExpanderItem.Footer>
+            </controls2:SettingsExpanderItem>
+
+            <controls2:SettingsExpanderItem Content="附加颜色不透明度">
                 <controls2:SettingsExpanderItem.Footer>
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <ComboBox Width="150" ItemsSource="{Binding TextMaterialOptions}"
-                                  SelectedIndex="{Binding TextMaterialIndex, Mode=TwoWay}"
-                                  VerticalAlignment="Center"/>
-                        <TextBox Width="110" FontSize="13" VerticalAlignment="Center"
-                                 Watermark="空=强调色"
-                                 Text="{Binding MaterialTint, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+                        <Slider Width="180" Minimum="0" Maximum="100" TickFrequency="1"
+                                Value="{Binding ColorOverlayOpacityPercent, Mode=TwoWay}" VerticalAlignment="Center"/>
+                        <TextBox Width="60" FontSize="12" Padding="4"
+                                 TextAlignment="Center" VerticalAlignment="Center"
+                                 Text="{Binding ColorOverlayOpacityText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
                     </StackPanel>
                 </controls2:SettingsExpanderItem.Footer>
             </controls2:SettingsExpanderItem>

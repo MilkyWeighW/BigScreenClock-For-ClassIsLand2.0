@@ -29,7 +29,23 @@ public sealed class ComponentLayout : INotifyPropertyChanged
 
     public const int MinTextMaterial = 0;
 
-    public const int MaxTextMaterial = 3;
+    public const int MaxTextMaterial = 1;
+
+    public const int TextMaterialNone = 0;
+
+    public const int TextMaterialGlass = 1;
+
+    public const double MinColorOverlayOpacity = 0;
+
+    public const double MaxColorOverlayOpacity = 100;
+
+    public const double MinVolumeBarWidthPercent = 10;
+
+    public const double MaxVolumeBarWidthPercent = 100;
+
+    public const double DefaultVolumeBarWidthPercent = 28;
+
+    public const string DefaultRainColor = "#7FD4FF";
 
     private double _scale = 1.0;
     private double _offsetX;
@@ -43,12 +59,15 @@ public sealed class ComponentLayout : INotifyPropertyChanged
     private double _fontSize;
     private int _fontWeight;
     private int _textMaterial;
-    private string _materialTint = "";
+    private string _colorOverlay = "";
+    private double _colorOverlayOpacity;
     private string _textContent = "";
     private string _textCarousel = "";
     private double _textCarouselSeconds;
     private string _fontColor = "";
     private int _textAlignment;
+    private double _volumeBarWidthPercent = DefaultVolumeBarWidthPercent;
+    private string _rainColor = DefaultRainColor;
     private int _courseDays = DefaultCourseDays;
     private bool _autoWrap = true;
 
@@ -92,11 +111,20 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         set => Set(ref _textMaterial, Math.Clamp(value, MinTextMaterial, MaxTextMaterial));
     }
 
+    /// <summary>颜色附加：附加到组件内容上的颜色（留空按白色处理）。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public string MaterialTint
+    public string ColorOverlay
     {
-        get => _materialTint;
-        set => Set(ref _materialTint, value ?? "");
+        get => _colorOverlay;
+        set => Set(ref _colorOverlay, value ?? "");
+    }
+
+    /// <summary>颜色附加的不透明度（百分比 0–100）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double ColorOverlayOpacity
+    {
+        get => _colorOverlayOpacity;
+        set => Set(ref _colorOverlayOpacity, Math.Clamp(value, MinColorOverlayOpacity, MaxColorOverlayOpacity));
     }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -147,6 +175,21 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         set => Set(ref _courseDays, Math.Clamp(value, MinCourseDays, MaxCourseDays));
     }
 
+    /// <summary>教室音量组件的音量条宽度（百分比 10–100）。</summary>
+    public double VolumeBarWidthPercent
+    {
+        get => _volumeBarWidthPercent;
+        set => Set(ref _volumeBarWidthPercent,
+            Math.Clamp(value, MinVolumeBarWidthPercent, MaxVolumeBarWidthPercent));
+    }
+
+    /// <summary>降雨提醒组件的颜色（空串按默认色处理）。</summary>
+    public string RainColor
+    {
+        get => _rainColor;
+        set => Set(ref _rainColor, string.IsNullOrWhiteSpace(value) ? DefaultRainColor : value);
+    }
+
     public double Scale
     {
         get => _scale;
@@ -183,27 +226,6 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         set => Set(ref _opacity, Math.Clamp(value, MinOpacity, MaxOpacity));
     }
 
-    [JsonIgnore]
-    public bool IsDefault =>
-            Math.Abs(Scale - 1) < 0.0001 &&
-            Math.Abs(OffsetX) < 0.0001 &&
-            Math.Abs(OffsetY) < 0.0001 &&
-            Math.Abs(Opacity - 1) < 0.0001 &&
-            Math.Abs(StretchX - 1) < 0.0001 &&
-            Math.Abs(StretchY - 1) < 0.0001 &&
-            string.IsNullOrEmpty(FontFamily) &&
-            FontSize <= 0 &&
-            FontWeight == 0 &&
-            TextMaterial == 0 &&
-            string.IsNullOrEmpty(MaterialTint) &&
-            string.IsNullOrEmpty(TextContent) &&
-            string.IsNullOrEmpty(TextCarousel) &&
-            TextCarouselSeconds <= 0 &&
-            string.IsNullOrEmpty(FontColor) &&
-            TextAlignment == 0 &&
-            AutoWrap &&
-            CourseDays == DefaultCourseDays;
-
     public void Reset()
     {
         Scale = 1.0;
@@ -216,12 +238,15 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         FontSize = 0;
         FontWeight = 0;
         TextMaterial = 0;
-        MaterialTint = "";
+        ColorOverlay = "";
+        ColorOverlayOpacity = 0;
         TextCarouselSeconds = 0;
         FontColor = "";
         TextAlignment = 0;
         AutoWrap = true;
         CourseDays = DefaultCourseDays;
+        VolumeBarWidthPercent = DefaultVolumeBarWidthPercent;
+        RainColor = DefaultRainColor;
     }
 
     private void Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)

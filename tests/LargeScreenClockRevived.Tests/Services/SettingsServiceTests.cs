@@ -36,8 +36,42 @@ public sealed class SettingsServiceTests
         Assert.Equal(0.71, settings.GetComponentLayout("volume").Scale);
         Assert.Equal(-38, settings.GetComponentLayout("weekCourses").OffsetX);
         Assert.Equal(10, settings.GetComponentLayout("weekCourses").OffsetY);
-        Assert.Equal("#000000", settings.BaseLayer.TintColor);
-        Assert.Equal(20, settings.BaseLayer.TintStrength);
+        Assert.Equal(-20, settings.BackgroundDim);
+        Assert.Equal("", settings.BaseLayer.TintColor);
+        Assert.Equal(0, settings.BaseLayer.TintStrength);
+        Assert.Equal(0, settings.GlassMaterialBrightness);
+        settings.GlassMaterialBrightness = -10;
+        Assert.Equal(0, settings.GlassMaterialBrightness);
+        settings.GlassMaterialBrightness = 150;
+        Assert.Equal(100, settings.GlassMaterialBrightness);
+        Assert.True(settings.ShowClockColon);
+        Assert.Equal(180, settings.GetComponentLayout("clockHour").FontSize);
+        Assert.Equal(20, settings.GetComponentLayout("counter").FontSize);
+        var volume = settings.GetComponentLayout("volume");
+        Assert.Equal(28, volume.VolumeBarWidthPercent);
+        volume.VolumeBarWidthPercent = 1;
+        Assert.Equal(10, volume.VolumeBarWidthPercent);
+        volume.VolumeBarWidthPercent = 999;
+        Assert.Equal(100, volume.VolumeBarWidthPercent);
+        var date = settings.GetComponentLayout("date");
+        date.ColorOverlayOpacity = -5;
+        Assert.Equal(0, date.ColorOverlayOpacity);
+        date.ColorOverlayOpacity = 150;
+        Assert.Equal(100, date.ColorOverlayOpacity);
+    }
+
+    [Fact]
+    public void NormalizeLimitsGlassMaterialToClockComponents()
+    {
+        var settings = new PluginSettings();
+        SettingsLayoutNormalizer.Normalize(settings);
+        settings.GetComponentLayout("clockHour").TextMaterial = ComponentLayout.TextMaterialGlass;
+        settings.GetComponentLayout("date").TextMaterial = ComponentLayout.TextMaterialGlass;
+
+        SettingsLayoutNormalizer.Normalize(settings);
+
+        Assert.Equal(ComponentLayout.TextMaterialGlass, settings.GetComponentLayout("clockHour").TextMaterial);
+        Assert.Equal(ComponentLayout.TextMaterialNone, settings.GetComponentLayout("date").TextMaterial);
     }
 
     [Fact]
@@ -61,7 +95,7 @@ public sealed class SettingsServiceTests
         settings.HitokotoRefreshMinutes = 0;
         Assert.Equal(1, settings.HitokotoRefreshMinutes);
         settings.HitokotoRefreshMinutes = 5000;
-        Assert.Equal(1440, settings.HitokotoRefreshMinutes);
+        Assert.Equal(120, settings.HitokotoRefreshMinutes);
     }
 
     [Fact]
@@ -178,9 +212,11 @@ public sealed class SettingsServiceTests
             WallpaperBlurRadius = 36,
             BackgroundDim = -12,
             GlobalFontFamily = "Segoe UI",
-            ClockFontSize = 222,
         };
         SettingsLayoutNormalizer.Normalize(source);
+        source.GetComponentLayout("clockHour").FontSize = 222;
+        source.GetComponentLayout("date").ColorOverlay = "#AABBCC";
+        source.GetComponentLayout("date").ColorOverlayOpacity = 40;
         source.BaseLayer.TintColor = "#123456";
         source.ImageInstances.Add(new ImageInstance { File = "a.png", Stretch = 1 });
         source.MonitoredCameras.Add("camera-1");
@@ -201,7 +237,9 @@ public sealed class SettingsServiceTests
         Assert.Equal(36, settings.WallpaperBlurRadius);
         Assert.Equal(-12, settings.BackgroundDim);
         Assert.Equal("Segoe UI", settings.GlobalFontFamily);
-        Assert.Equal(222, settings.ClockFontSize);
+        Assert.Equal(222, settings.GetComponentLayout("clockHour").FontSize);
+        Assert.Equal("#AABBCC", settings.GetComponentLayout("date").ColorOverlay);
+        Assert.Equal(40, settings.GetComponentLayout("date").ColorOverlayOpacity);
         Assert.Equal("#123456", settings.BaseLayer.TintColor);
         Assert.Equal("#010203", settings.LightColors.Background);
         Assert.Equal("a.png", Assert.Single(settings.ImageInstances).File);
@@ -308,10 +346,7 @@ public sealed class SettingsServiceTests
             settings.DarkColors.Background = "#101010";
             settings.DarkColors.Font = "#f0f0f0";
             settings.BackgroundColor = settings.LightColors.Background;
-            settings.FontColor = settings.LightColors.Font;
-            settings.NoiseTitleColor = settings.LightColors.NoiseTitle;
             settings.ProgressColor = settings.LightColors.Progress;
-            settings.RainColor = settings.LightColors.Rain;
             settings.AppliedPaletteVariant = ClockTheme.VariantLight;
             File.WriteAllBytes(path, SettingsStore.Serialize(settings));
 
@@ -321,7 +356,6 @@ public sealed class SettingsServiceTests
             Assert.True(outcome.NeedsSave);
             Assert.Equal(ClockTheme.VariantDark, outcome.Settings.AppliedPaletteVariant);
             Assert.Equal("#101010", outcome.Settings.BackgroundColor);
-            Assert.Equal("#f0f0f0", outcome.Settings.FontColor);
         }
         finally
         {

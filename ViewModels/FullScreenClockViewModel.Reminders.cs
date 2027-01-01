@@ -87,9 +87,24 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
     public IBrush EarthquakeAlertBorder => QuakeBrush(Chrome.IsLight ? (byte)0x88 : (byte)0x99);
 
-    public double EarthquakeLine1FontSize => Math.Clamp(ClockFontSize * 0.18, 26, 96);
+    private double ClockBaseFontSize
+    {
+        get
+        {
+            var size = _settings.GetComponentLayout("clockHour").FontSize;
+            return size > 0 ? size : 180;
+        }
+    }
 
-    public double EarthquakeLine2FontSize => Math.Clamp(ClockFontSize * 0.12, 18, 64);
+    public double EarthquakeLine1FontSize => Math.Clamp(ClockBaseFontSize * 0.18, 26, 96);
+
+    public double EarthquakeLine2FontSize => Math.Clamp(ClockBaseFontSize * 0.12, 18, 64);
+
+    private void NotifyEarthquakeFontSizes()
+    {
+        OnPropertyChanged(nameof(EarthquakeLine1FontSize));
+        OnPropertyChanged(nameof(EarthquakeLine2FontSize));
+    }
 
     private IBrush QuakeBrush(byte alpha)
     {

@@ -75,7 +75,6 @@ public static class SettingsToml
             ["decibelNoisyThreshold"] = settings.DecibelNoisyThreshold,
 
             ["backgroundColor"] = settings.BackgroundColor ?? "",
-            ["fontColor"] = settings.FontColor ?? "",
             ["appliedPaletteVariant"] = (long)settings.AppliedPaletteVariant,
             ["backgroundSectionExpanded"] = settings.BackgroundSectionExpanded,
             ["backgroundImageFile"] = settings.BackgroundImageFile ?? "",
@@ -89,10 +88,9 @@ public static class SettingsToml
             ["wallpaperZoom"] = settings.WallpaperZoom,
             ["wallpaperBlurRadius"] = settings.WallpaperBlurRadius,
             ["animationSpeed"] = settings.AnimationSpeed,
+            ["glassMaterialBrightness"] = settings.GlassMaterialBrightness,
 
             ["progressColor"] = settings.ProgressColor ?? "",
-            ["noiseTitleColor"] = settings.NoiseTitleColor ?? "",
-            ["rainColor"] = settings.RainColor ?? "",
 
             ["showDecibelMeter"] = settings.ShowDecibelMeter,
             ["hitokotoRefreshMinutes"] = (long)settings.HitokotoRefreshMinutes,
@@ -114,14 +112,11 @@ public static class SettingsToml
             ["logKeepMinutes"] = (long)settings.LogKeepMinutes,
             ["logKeepMinKb"] = (long)settings.LogKeepMinKb,
 
-            ["clockFontSize"] = (long)settings.ClockFontSize,
-            ["countFontSize"] = (long)settings.CountFontSize,
             ["showClockColon"] = settings.ShowClockColon,
             ["dateStyle"] = (long)settings.DateStyle,
             ["classicalDateTemplate"] = settings.ClassicalDateTemplate ?? "",
             ["clockPositionPercent"] = settings.ClockPositionPercent,
             ["volumePositionPercent"] = settings.VolumePositionPercent,
-            ["volumeBarWidthPercent"] = settings.VolumeBarWidthPercent,
 
             ["windowTitle"] = settings.WindowTitle ?? "",
             ["showWeatherReminder"] = settings.ShowWeatherReminder,
@@ -169,7 +164,6 @@ public static class SettingsToml
         settings.DecibelNoisyThreshold = D(root, "decibelNoisyThreshold", settings.DecibelNoisyThreshold);
 
         settings.BackgroundColor = S(root, "backgroundColor", settings.BackgroundColor);
-        settings.FontColor = S(root, "fontColor", settings.FontColor);
         settings.AppliedPaletteVariant = I(root, "appliedPaletteVariant", settings.AppliedPaletteVariant);
         settings.BackgroundSectionExpanded = B(root, "backgroundSectionExpanded", settings.BackgroundSectionExpanded);
         settings.BackgroundImageFile = S(root, "backgroundImageFile", settings.BackgroundImageFile);
@@ -183,10 +177,9 @@ public static class SettingsToml
         settings.WallpaperZoom = D(root, "wallpaperZoom", settings.WallpaperZoom);
         settings.WallpaperBlurRadius = D(root, "wallpaperBlurRadius", settings.WallpaperBlurRadius);
         settings.AnimationSpeed = D(root, "animationSpeed", settings.AnimationSpeed);
+        settings.GlassMaterialBrightness = D(root, "glassMaterialBrightness", settings.GlassMaterialBrightness);
 
         settings.ProgressColor = S(root, "progressColor", settings.ProgressColor);
-        settings.NoiseTitleColor = S(root, "noiseTitleColor", settings.NoiseTitleColor);
-        settings.RainColor = S(root, "rainColor", settings.RainColor);
 
         settings.ShowDecibelMeter = B(root, "showDecibelMeter", settings.ShowDecibelMeter);
         settings.HitokotoRefreshMinutes = I(root, "hitokotoRefreshMinutes", settings.HitokotoRefreshMinutes);
@@ -208,14 +201,11 @@ public static class SettingsToml
         settings.LogKeepMinutes = I(root, "logKeepMinutes", settings.LogKeepMinutes);
         settings.LogKeepMinKb = I(root, "logKeepMinKb", settings.LogKeepMinKb);
 
-        settings.ClockFontSize = I(root, "clockFontSize", settings.ClockFontSize);
-        settings.CountFontSize = I(root, "countFontSize", settings.CountFontSize);
         settings.ShowClockColon = B(root, "showClockColon", settings.ShowClockColon);
         settings.DateStyle = I(root, "dateStyle", settings.DateStyle);
         settings.ClassicalDateTemplate = S(root, "classicalDateTemplate", settings.ClassicalDateTemplate);
         settings.ClockPositionPercent = D(root, "clockPositionPercent", settings.ClockPositionPercent);
         settings.VolumePositionPercent = D(root, "volumePositionPercent", settings.VolumePositionPercent);
-        settings.VolumeBarWidthPercent = D(root, "volumeBarWidthPercent", settings.VolumeBarWidthPercent);
 
         settings.WindowTitle = S(root, "windowTitle", settings.WindowTitle);
         settings.ShowWeatherReminder = B(root, "showWeatherReminder", settings.ShowWeatherReminder);
@@ -397,7 +387,8 @@ public static class SettingsToml
             ["fontSize"] = layout.FontSize,
             ["fontWeight"] = (long)layout.FontWeight,
             ["textMaterial"] = (long)layout.TextMaterial,
-            ["materialTint"] = layout.MaterialTint ?? "",
+            ["colorOverlay"] = layout.ColorOverlay ?? "",
+            ["colorOverlayOpacity"] = layout.ColorOverlayOpacity,
             ["textContent"] = layout.TextContent ?? "",
             ["textCarousel"] = layout.TextCarousel ?? "",
             ["textCarouselSeconds"] = layout.TextCarouselSeconds,
@@ -405,6 +396,8 @@ public static class SettingsToml
             ["textAlignment"] = (long)layout.TextAlignment,
             ["autoWrap"] = layout.AutoWrap,
             ["courseDays"] = (long)layout.CourseDays,
+            ["volumeBarWidthPercent"] = layout.VolumeBarWidthPercent,
+            ["rainColor"] = layout.RainColor ?? "",
             ["enabled"] = layout.Enabled,
         };
         if (layout.Order is { } order) table["order"] = (long)order;
@@ -423,7 +416,8 @@ public static class SettingsToml
         layout.FontSize = D(table, "fontSize", layout.FontSize);
         layout.FontWeight = I(table, "fontWeight", layout.FontWeight);
         layout.TextMaterial = I(table, "textMaterial", layout.TextMaterial);
-        layout.MaterialTint = S(table, "materialTint", layout.MaterialTint);
+        layout.ColorOverlay = S(table, "colorOverlay", layout.ColorOverlay);
+        layout.ColorOverlayOpacity = D(table, "colorOverlayOpacity", layout.ColorOverlayOpacity);
         layout.TextContent = S(table, "textContent", layout.TextContent);
         layout.TextCarousel = S(table, "textCarousel", layout.TextCarousel);
         layout.TextCarouselSeconds = D(table, "textCarouselSeconds", layout.TextCarouselSeconds);
@@ -431,6 +425,8 @@ public static class SettingsToml
         layout.TextAlignment = I(table, "textAlignment", layout.TextAlignment);
         layout.AutoWrap = B(table, "autoWrap", layout.AutoWrap);
         layout.CourseDays = I(table, "courseDays", layout.CourseDays);
+        layout.VolumeBarWidthPercent = D(table, "volumeBarWidthPercent", layout.VolumeBarWidthPercent);
+        layout.RainColor = S(table, "rainColor", layout.RainColor);
         layout.Enabled = B(table, "enabled", layout.Enabled);
         layout.Order = NInt(table, "order", layout.Order);
     }

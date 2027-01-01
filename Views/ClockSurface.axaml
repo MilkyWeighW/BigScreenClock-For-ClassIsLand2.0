@@ -38,12 +38,12 @@
                     <StackPanel x:Name="WeatherBlock" Spacing="2" HorizontalAlignment="Center">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <controls1:FluentIcon Glyph="{Binding WeatherIcon}" FontSize="{StaticResource ComponentFontSize}" VerticalAlignment="Center"
-                                                  Foreground="White"/>
+                                                  Foreground="{Binding WeatherBrush}"/>
                             <TextBlock Text="{Binding WeatherText}" FontSize="{StaticResource ComponentFontSize}"
-                                       Foreground="White" VerticalAlignment="Center" TextWrapping="NoWrap"
+                                       Foreground="{Binding WeatherBrush}" VerticalAlignment="Center" TextWrapping="NoWrap"
                                        HorizontalAlignment="Center" TextAlignment="Center"/>
                         </StackPanel>
-                        <TextBlock Text="{Binding WeatherSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White"
+                        <TextBlock Text="{Binding WeatherSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="{Binding WeatherBrush}"
                                    IsVisible="{Binding HasWeatherSubtitle}" Margin="0"
                                    HorizontalAlignment="Center" TextAlignment="Center"/>
                     </StackPanel>
@@ -53,12 +53,12 @@
                     <StackPanel x:Name="RainBlock" Spacing="2" HorizontalAlignment="Center">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <controls1:FluentIcon Glyph="&#xF453;" FontSize="{StaticResource ComponentFontSize}" VerticalAlignment="Center"
-                                       Foreground="White"/>
+                                       Foreground="{Binding RainColorBrush}"/>
                             <TextBlock Text="{Binding RainReminderTitle}" FontSize="{StaticResource ComponentFontSize}"
-                                       Foreground="White" VerticalAlignment="Center" TextWrapping="NoWrap"
+                                       Foreground="{Binding RainColorBrush}" VerticalAlignment="Center" TextWrapping="NoWrap"
                                        HorizontalAlignment="Center" TextAlignment="Center"/>
                         </StackPanel>
-                        <TextBlock Text="{Binding RainSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White"
+                        <TextBlock Text="{Binding RainSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="{Binding RainColorBrush}"
                                    IsVisible="{Binding HasRainSubtitle}" Margin="0"
                                    HorizontalAlignment="Center" TextAlignment="Center"/>
                     </StackPanel>
@@ -99,16 +99,16 @@
                     <views:ComponentHost x:Name="HourHost" ComponentId="clockHour" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="HourText" Text="{Binding HourText}"
-                               FontSize="{Binding ClockFontSize}"
+                               FontSize="180"
                                FontWeight="Bold"
-                               Foreground="{Binding FontColor}"
+                               Foreground="White"
                                FontFamily="{Binding ClockFontFamily}"
                                FontFeatures="{Binding ClockFontFeatures}"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         <TextBlock x:Name="HourMinuteSeparator" Text=":"
-                                   FontSize="{Binding ClockFontSize}"
+                                   FontSize="180"
                                    FontWeight="Bold"
-                                   Foreground="{Binding FontColor}"
+                                   Foreground="White"
                                    FontFamily="{Binding ClockFontFamily}"
                                    FontFeatures="{Binding ClockFontFeatures}"
                                    VerticalAlignment="Center"/>
@@ -117,16 +117,16 @@
                     <views:ComponentHost x:Name="MinuteHost" ComponentId="clockMinute" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="MinuteText" Text="{Binding MinuteText}"
-                               FontSize="{Binding ClockFontSize}"
+                               FontSize="180"
                                FontWeight="Bold"
-                               Foreground="{Binding FontColor}"
+                               Foreground="White"
                                FontFamily="{Binding ClockFontFamily}"
                                FontFeatures="{Binding ClockFontFeatures}"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         <TextBlock x:Name="MinuteSecondSeparator" Text=":"
-                                   FontSize="{Binding ClockFontSize}"
+                                   FontSize="180"
                                    FontWeight="Bold"
-                                   Foreground="{Binding FontColor}"
+                                   Foreground="White"
                                    FontFamily="{Binding ClockFontFamily}"
                                    FontFeatures="{Binding ClockFontFeatures}"
                                    VerticalAlignment="Center"/>
@@ -135,9 +135,9 @@
                     <views:ComponentHost x:Name="SecondHost" ComponentId="clockSecond" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="SecondText" Text="{Binding SecondText}"
-                               FontSize="{Binding ClockFontSize}"
+                               FontSize="180"
                                FontWeight="Bold"
-                               Foreground="{Binding FontColor}"
+                               Foreground="White"
                                FontFamily="{Binding ClockFontFamily}"
                                FontFeatures="{Binding ClockFontFeatures}"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -146,16 +146,16 @@
                     <views:ComponentHost x:Name="MillisecondHost" ComponentId="clockMs" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="SecondMillisecondSeparator" Text="."
-                               FontSize="{Binding ClockFontSize}"
+                               FontSize="180"
                                FontWeight="Bold"
-                               Foreground="{Binding FontColor}"
+                               Foreground="White"
                                FontFamily="{Binding ClockFontFamily}"
                                FontFeatures="{Binding ClockFontFeatures}"
                                VerticalAlignment="Center"/>
                     <TextBlock x:Name="MillisecondText" Text="{Binding MillisecondText}"
-                               FontSize="{Binding ClockFontSize}"
+                               FontSize="180"
                                FontWeight="Bold"
-                               Foreground="{Binding FontColor}"
+                               Foreground="White"
                                FontFamily="{Binding ClockFontFamily}"
                                FontFeatures="{Binding ClockFontFeatures}"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>

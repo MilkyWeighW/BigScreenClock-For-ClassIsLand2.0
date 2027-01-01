@@ -24,14 +24,24 @@ public class ComponentHost : ContentControl
     private bool _hooked;
 
     private (double Scale, double StretchX, double StretchY, double OffsetX, double OffsetY, double Opacity,
-            string? FontFamily, double FontSize, int FontWeight, int TextMaterial, string? MaterialTint,
-            int Width, int Height) _appliedSignature;
+            string? FontFamily, double FontSize, int FontWeight, int TextMaterial,
+            string? ColorOverlay, double ColorOverlayOpacity,
+            double MaterialBrightness, int Width, int Height) _appliedSignature;
 
     private bool _hasAppliedSignature;
+
+    private (double Scale, double StretchX, double StretchY, double OffsetX, double OffsetY,
+            int SurfaceWidth, int SurfaceHeight) _appliedPlacementSignature;
+
+    private bool _hasPlacementSignature;
 
     private PluginSettings? _settings;
 
     private ContentPresenter? _presenter;
+
+    private GlassTextOverlay? _glassOverlay;
+
+    private ComponentColorOverlay? _colorOverlay;
 
     private readonly Dictionary<TextBlock, FontState> _textFonts = new();
 
@@ -43,6 +53,11 @@ public class ComponentHost : ContentControl
         VerticalContentAlignment = VerticalAlignment.Stretch;
         RenderTransformOrigin = RelativePoint.Center;
         Template = new FuncControlTemplate<ComponentHost>(CreateTemplate);
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == BoundsProperty)
+                _glassOverlay?.RefreshPlacement();
+        };
         DataContextChanged += (_, _) =>
         {
             if (!this.IsAttachedToVisualTree()) return;
@@ -69,8 +84,17 @@ public class ComponentHost : ContentControl
         presenter[!ContentPresenter.VerticalContentAlignmentProperty] =
             host[!VerticalContentAlignmentProperty];
 
+        var overlay = new GlassTextOverlay();
+        var colorOverlay = new ComponentColorOverlay();
+        var panel = new Panel();
+        panel.Children.Add(presenter);
+        panel.Children.Add(overlay);
+        panel.Children.Add(colorOverlay);
+
         host._presenter = presenter;
-        return presenter;
+        host._glassOverlay = overlay;
+        host._colorOverlay = colorOverlay;
+        return panel;
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -142,9 +166,11 @@ public class ComponentHost : ContentControl
         _hooked = false;
 
         RestoreTextFonts();
+        RestoreGlassText();
         _hasAppliedSignature = false;
 
-        RestoreTextTint();
+        _glassOverlay?.Configure(null, false, 0, Colors.White, 0);
+        _colorOverlay?.Configure(null, false, Colors.White, 0);
     }
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -152,17 +178,31 @@ public class ComponentHost : ContentControl
         if (!string.IsNullOrEmpty(e.PropertyName)
             && e.PropertyName != nameof(PluginSettings.ComponentLayouts))
         {
-            if (_layout is { TextMaterial: > 0 } && string.IsNullOrWhiteSpace(_layout.MaterialTint)) Apply();
+            if (e.PropertyName == nameof(PluginSettings.GlassMaterialBrightness))
+                Apply();
             return;
         }
 
         if (_settings is not { } settings || string.IsNullOrEmpty(ComponentId)) return;
-        if (!string.IsNullOrEmpty(e.PropertyName)
-            && ReferenceEquals(settings.GetComponentLayout(ComponentId), _layout))
+        var live = settings.GetComponentLayout(ComponentId);
+        if (ReferenceEquals(live, _layout))
+        {
+            Apply();
             return;
+        }
 
-        UnhookLayout();
-        HookLayout();
+        // 设置事务每次提交都会克隆 ComponentLayouts；只替换监听的布局对象并重新套用，
+        // 不能走 UnhookLayout/HookLayout，否则毛玻璃覆盖层会被反复关闭重开而闪烁。
+        if (live is null)
+        {
+            UnhookLayout();
+            return;
+        }
+
+        if (_layout is not null) _layout.PropertyChanged -= OnLayoutPropertyChanged;
+        _layout = live;
+        _layout.PropertyChanged += OnLayoutPropertyChanged;
+        Apply();
     }
 
     private PluginSettings? ResolveSettings()
@@ -180,12 +220,11 @@ public class ComponentHost : ContentControl
 
         var surfaceWidth = _surface?.Bounds.Width ?? 0;
         var surfaceHeight = _surface?.Bounds.Height ?? 0;
-        var materialTint = layout.TextMaterial > 0
-            ? (string.IsNullOrWhiteSpace(layout.MaterialTint) ? DefaultMaterialTint() : layout.MaterialTint)
-            : "";
+        var colorOverlay = layout.ColorOverlay ?? "";
+        var glassBrightness = _settings?.GlassMaterialBrightness ?? 0;
         var signature = (layout.Scale, layout.StretchX, layout.StretchY, layout.OffsetX, layout.OffsetY,
             layout.Opacity, layout.FontFamily, layout.FontSize, layout.FontWeight, layout.TextMaterial,
-            materialTint,
+            colorOverlay, layout.ColorOverlayOpacity, glassBrightness,
             (int)Math.Round(surfaceWidth), (int)Math.Round(surfaceHeight));
         if (_hasAppliedSignature && signature == _appliedSignature && _presenter is not null) return;
         _hasAppliedSignature = true;
@@ -193,17 +232,55 @@ public class ComponentHost : ContentControl
 
         Opacity = layout.Opacity;
 
-        ApplyTransform(layout);
+        var placementSignature = (layout.Scale, layout.StretchX, layout.StretchY,
+            layout.OffsetX, layout.OffsetY, (int)Math.Round(surfaceWidth), (int)Math.Round(surfaceHeight));
+        if (!_hasPlacementSignature || placementSignature != _appliedPlacementSignature)
+        {
+            _hasPlacementSignature = true;
+            _appliedPlacementSignature = placementSignature;
+            ApplyTransform(layout);
+            _glassOverlay?.RefreshPlacement();
+        }
 
         if (IsSticker)
         {
             RestoreTextFonts();
-            RestoreTextTint();
-            return;
+            RestoreGlassText();
+            _glassOverlay?.Configure(null, false, 0, Colors.White, 0);
+        }
+        else
+        {
+            ApplyTextFonts(layout);
+            ApplyGlassMaterial(layout);
         }
 
-        ApplyTextFonts(layout);
-        ApplyTextTint(layout);
+        ApplyColorOverlay(layout);
+    }
+
+    private bool IsGlassMaterialActive(ComponentLayout layout)
+        => layout.TextMaterial == ComponentLayout.TextMaterialGlass
+           && ComponentIds.IsClockComponent(ComponentId);
+
+    private void ApplyGlassMaterial(ComponentLayout layout)
+    {
+        if (_glassOverlay is null || _presenter is null) return;
+        var active = IsGlassMaterialActive(layout);
+        var brightness = active ? (_settings?.GlassMaterialBrightness ?? 0) : 0;
+        _glassOverlay.Configure(
+            _presenter, active, brightness,
+            ResolveOverlayColor(layout), active ? layout.ColorOverlayOpacity : 0);
+        ApplyGlassTextMask(active);
+    }
+
+    private static Color ResolveOverlayColor(ComponentLayout layout)
+        => Color.TryParse(layout.ColorOverlay, out var color) ? color : Colors.White;
+
+    private void ApplyColorOverlay(ComponentLayout layout)
+    {
+        if (_colorOverlay is null || _presenter is null) return;
+        var active = !IsGlassMaterialActive(layout);
+        _colorOverlay.Configure(
+            _presenter, active, ResolveOverlayColor(layout), active ? layout.ColorOverlayOpacity : 0);
     }
 
     private void ApplyTransform(ComponentLayout layout)
@@ -391,167 +468,98 @@ public class ComponentHost : ContentControl
         _textFonts.Clear();
     }
 
-    private readonly Dictionary<TextBlock, IBrush?> _textTintOriginal = new();
+    private readonly Dictionary<TextBlock, double> _textGlassOriginalOpacity = new();
 
-    private readonly Dictionary<TextBlock, IBrush> _textTintApplied = new();
+    private readonly Dictionary<TextBlock, IBrush?> _textGlassOriginalForeground = new();
 
-    private bool _applyingTint;
+    private bool _glassTextHooked;
 
-    private void ApplyTextTint(ComponentLayout layout)
+    private void ApplyGlassTextMask(bool active)
     {
-        if (IsSticker || layout.TextMaterial <= 0 || _presenter is null)
+        if (!active || _presenter is null)
         {
-            RestoreTextTint();
+            RestoreGlassText();
             return;
         }
 
-        HookTintUpdates();
-
-        var tint = TryParseColor(string.IsNullOrWhiteSpace(layout.MaterialTint)
-            ? DefaultMaterialTint()
-            : layout.MaterialTint);
-        if (tint is not { } tintColor)
-        {
-            RestoreTextTint();
-            return;
-        }
+        HookGlassTextUpdates();
 
         var texts = _presenter.GetVisualDescendants().OfType<TextBlock>().ToList();
         var textSet = texts.ToHashSet();
 
-        if (_textTintOriginal.Count > 0)
+        if (_textGlassOriginalOpacity.Count > 0)
         {
-            foreach (var stale in _textTintOriginal.Keys.Where(t => !textSet.Contains(t)).ToList())
+            foreach (var stale in _textGlassOriginalOpacity.Keys.Where(t => !textSet.Contains(t)).ToList())
             {
-                stale.PropertyChanged -= OnTextForegroundChanged;
-                _textTintOriginal.Remove(stale);
-                _textTintColors.Remove(stale);
-                _textTintApplied.Remove(stale);
+                RestoreGlassTextFor(stale);
+                _textGlassOriginalOpacity.Remove(stale);
+                _textGlassOriginalForeground.Remove(stale);
             }
         }
 
         foreach (var text in texts)
         {
-            var current = text.GetValue(TextBlock.ForegroundProperty);
-            var applied = _textTintApplied.TryGetValue(text, out var appliedBrush);
+            if (_textGlassOriginalOpacity.ContainsKey(text)) continue;
 
-            if (!applied || !ReferenceEquals(current, appliedBrush))
+            _textGlassOriginalOpacity[text] = text.Opacity;
+            var originalForeground = text.GetValue(TextBlock.ForegroundProperty);
+            _textGlassOriginalForeground[text] = originalForeground;
+
+            try { text.SetCurrentValue(Visual.OpacityProperty, 0.0); } catch { }
+
+            // 毛玻璃只需要不透明的字形蒙版，白色只用于生成覆盖层的 Alpha。
+            var alpha = (originalForeground as ISolidColorBrush)?.Color.A ?? (byte)255;
+            try
             {
-                if (!_textTintOriginal.ContainsKey(text))
-                    text.PropertyChanged += OnTextForegroundChanged;
-                _textTintOriginal[text] = current;
+                text.SetCurrentValue(TextBlock.ForegroundProperty,
+                    new SolidColorBrush(Color.FromArgb(alpha == 0 ? (byte)255 : alpha, 255, 255, 255)));
             }
-
-            var baseColor = (_textTintOriginal[text] as ISolidColorBrush)?.Color ?? tintColor;
-            var blended = BlendTint(baseColor, tintColor, layout.TextMaterial);
-            var brush = GetTintBrush(blended);
-
-            if (applied && ReferenceEquals(current, brush)) continue;
-            _textTintColors[text] = blended;
-            _textTintApplied[text] = brush;
-
-            _applyingTint = true;
-            try { text.SetCurrentValue(TextBlock.ForegroundProperty, brush); }
             catch { }
-            finally { _applyingTint = false; }
         }
     }
 
-    private readonly Dictionary<TextBlock, Color> _textTintColors = new();
-
-    private readonly Dictionary<Color, IBrush> _tintBrushes = new();
-
-    private IBrush GetTintBrush(Color color)
+    private void RestoreGlassTextFor(TextBlock text)
     {
-        if (_tintBrushes.TryGetValue(color, out var brush)) return brush;
-        brush = new SolidColorBrush(color);
-        _tintBrushes[color] = brush;
-        return brush;
-    }
-
-    private bool _tintHooked;
-    private bool _tintRefreshQueued;
-
-    private void HookTintUpdates()
-    {
-        if (_tintHooked) return;
-        _tintHooked = true;
-        LayoutUpdated += OnLayoutUpdatedForTint;
-    }
-
-    private void UnhookTintUpdates()
-    {
-        if (!_tintHooked) return;
-        _tintHooked = false;
-        LayoutUpdated -= OnLayoutUpdatedForTint;
-    }
-
-    private void OnLayoutUpdatedForTint(object? sender, EventArgs e)
-        => QueueTintRefresh();
-
-    private void OnTextForegroundChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
-    {
-        if (e.Property != TextBlock.ForegroundProperty || _applyingTint) return;
-        if (_layout is not { TextMaterial: > 0 }) return;
-        QueueTintRefresh();
-    }
-
-    private void QueueTintRefresh()
-    {
-        if (_layout is not { } layout || layout.TextMaterial <= 0) return;
-        if (_tintRefreshQueued) return;
-
-        _tintRefreshQueued = true;
-        Dispatcher.UIThread.Post(() =>
+        if (_textGlassOriginalOpacity.TryGetValue(text, out var opacity))
         {
-            _tintRefreshQueued = false;
-            if (_layout is { } latest && latest.TextMaterial > 0) ApplyTextTint(latest);
-        }, DispatcherPriority.Background);
-    }
-
-    private void RestoreTextTint()
-    {
-        UnhookTintUpdates();
-
-        foreach (var (text, brush) in _textTintOriginal)
-        {
-            text.PropertyChanged -= OnTextForegroundChanged;
-            if (!_textTintApplied.TryGetValue(text, out var applied)) continue;
-            if (!ReferenceEquals(text.GetValue(TextBlock.ForegroundProperty), applied)) continue;
-            try { text.SetCurrentValue(TextBlock.ForegroundProperty, brush); } catch { }
+            try { text.SetCurrentValue(Visual.OpacityProperty, opacity); } catch { }
         }
-        _textTintOriginal.Clear();
-        _textTintColors.Clear();
-        _textTintApplied.Clear();
+
+        if (_textGlassOriginalForeground.TryGetValue(text, out var foreground))
+        {
+            try { text.SetCurrentValue(TextBlock.ForegroundProperty, foreground); } catch { }
+        }
     }
 
-    private static Color BlendTint(Color baseColor, Color tint, int mode)
+    private void RestoreGlassText()
     {
-        var weight = tint.A / 255.0;
-        if (mode == 2) return Mix(baseColor, Multiply(baseColor, tint), weight);
-        var amount = (mode == 3 ? 0.72 : 0.42) * weight;
-        return Mix(baseColor, Color.FromRgb(tint.R, tint.G, tint.B), amount);
+        UnhookGlassTextUpdates();
+
+        foreach (var text in _textGlassOriginalOpacity.Keys.ToList())
+            RestoreGlassTextFor(text);
+
+        _textGlassOriginalOpacity.Clear();
+        _textGlassOriginalForeground.Clear();
     }
 
-    private static Color Multiply(Color baseColor, Color tint) => Color.FromArgb(
-            baseColor.A,
-            (byte)(baseColor.R * tint.R / 255),
-            (byte)(baseColor.G * tint.G / 255),
-            (byte)(baseColor.B * tint.B / 255));
-
-    private static Color Mix(Color from, Color to, double amount)
-        => Color.FromArgb(
-            from.A,
-            (byte)(from.R + (to.R - from.R) * amount),
-            (byte)(from.G + (to.G - from.G) * amount),
-            (byte)(from.B + (to.B - from.B) * amount));
-
-    private static Color? TryParseColor(string hex)
-        => string.IsNullOrWhiteSpace(hex) ? null : Color.TryParse(hex, out var color) ? color : null;
-
-    private string DefaultMaterialTint()
+    private void HookGlassTextUpdates()
     {
-        return _settings is null ? "#FFFFFFFF" : ClockThemeApplier.ResolveProgressColor(_settings);
+        if (_glassTextHooked) return;
+        _glassTextHooked = true;
+        LayoutUpdated += OnLayoutUpdatedForGlass;
+    }
+
+    private void UnhookGlassTextUpdates()
+    {
+        if (!_glassTextHooked) return;
+        _glassTextHooked = false;
+        LayoutUpdated -= OnLayoutUpdatedForGlass;
+    }
+
+    private void OnLayoutUpdatedForGlass(object? sender, EventArgs e)
+    {
+        if (_layout is { } layout && IsGlassMaterialActive(layout))
+            ApplyGlassTextMask(true);
     }
 
     private sealed class FontState

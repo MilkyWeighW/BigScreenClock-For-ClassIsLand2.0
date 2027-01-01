@@ -102,6 +102,16 @@ public partial class BackgroundLayer : UserControl
 
     public double ConfiguredZoom => _configuredZoom;
 
+    /// <summary>当前展示的背景位图（供毛玻璃文字材质采样）。</summary>
+    internal Bitmap? CurrentTargetBitmap => _targetBitmap;
+
+    internal Stretch CurrentImageStretch => TargetImage.Stretch;
+
+    /// <summary>背景画面、填充方式或叠加设置变化时触发，用于刷新毛玻璃纹理。</summary>
+    internal event EventHandler? DisplayStateChanged;
+
+    private void RaiseDisplayStateChanged() => DisplayStateChanged?.Invoke(this, EventArgs.Empty);
+
     /// <summary>
     /// 设置入场/退场进度：只改变图片的缩放比例，背景层本身始终不透明且铺满，
     /// 不通过把整层透明度归零来制造“黑屏 → 加载 → 放大”的过程。
@@ -205,6 +215,7 @@ public partial class BackgroundLayer : UserControl
 
         _lastKind = (int)kind;
         _appliedOnce = true;
+        RaiseDisplayStateChanged();
     }
 
     private void ApplyImageBackground(PluginSettings settings, bool isPreview, double zoom, BackgroundKind kind)
@@ -300,6 +311,7 @@ public partial class BackgroundLayer : UserControl
         TargetImage.Opacity = 1;
         PriorImage.Opacity = 0;
         DisposeFadingFrame();
+        RaiseDisplayStateChanged();
     }
 
     private void ApplyImagePresentation(PluginSettings settings, double zoom)
@@ -679,5 +691,6 @@ public partial class BackgroundLayer : UserControl
         ClearImageSource(PriorImage);
         _targetBitmap = null;
         _fadingBitmap = null;
+        RaiseDisplayStateChanged();
     }
 }

@@ -78,7 +78,7 @@ public partial class FullScreenClockViewModel
                 _hitokotoFrom);
 
             var resolvedColor = string.IsNullOrWhiteSpace(layout.FontColor)
-                ? _settings.FontColor
+                ? "#ffffff"
                 : layout.FontColor;
             var alignment = layout.TextAlignment switch
             {

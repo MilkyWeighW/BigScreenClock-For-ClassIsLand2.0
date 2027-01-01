@@ -34,20 +34,6 @@ public sealed partial class SettingsPageViewModel
 
     public string DefaultClassicalTemplate => LunarDateText.DefaultTemplate;
 
-    public double VolumeBarWidthPercent
-    {
-        get => _settings.VolumeBarWidthPercent;
-        set
-        {
-            if (Math.Abs(_settings.VolumeBarWidthPercent - value) < 0.01) return;
-            Commit(s => s.VolumeBarWidthPercent = value);
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(VolumeBarWidthPercentText));
-        }
-    }
-
-    public string VolumeBarWidthPercentText => $"{_settings.VolumeBarWidthPercent:0}%";
-
     public bool ShowClockColon
     {
         get => _settings.ShowClockColon;
@@ -83,18 +69,9 @@ public sealed partial class SettingsPageViewModel
         OnPropertyChanged(nameof(BackgroundColorValue));
         OnPropertyChanged(nameof(BackgroundColorBrush));
         OnPropertyChanged(nameof(BackgroundColorHex));
-        OnPropertyChanged(nameof(FontColorValue));
-        OnPropertyChanged(nameof(FontColorBrush));
-        OnPropertyChanged(nameof(FontColorHex));
         OnPropertyChanged(nameof(ProgressColorValue));
         OnPropertyChanged(nameof(ProgressColorBrush));
         OnPropertyChanged(nameof(ProgressColorHex));
-        OnPropertyChanged(nameof(NoiseTitleColorValue));
-        OnPropertyChanged(nameof(NoiseTitleColorBrush));
-        OnPropertyChanged(nameof(NoiseTitleColorHex));
-        OnPropertyChanged(nameof(RainColorValue));
-        OnPropertyChanged(nameof(RainColorBrush));
-        OnPropertyChanged(nameof(RainColorHex));
     }
 
     public bool ShowWeatherReminder
@@ -182,7 +159,7 @@ public sealed partial class SettingsPageViewModel
         get => _settings.HitokotoRefreshMinutes;
         set
         {
-            var next = Math.Clamp((int)Math.Round(value), 1, 1440);
+            var next = Math.Clamp((int)Math.Round(value), 1, 120);
             if (_settings.HitokotoRefreshMinutes == next) return;
             Commit(s => s.HitokotoRefreshMinutes = next);
             OnPropertyChanged();
@@ -192,6 +169,22 @@ public sealed partial class SettingsPageViewModel
     }
 
     public string HitokotoRefreshMinutesText => $"{_settings.HitokotoRefreshMinutes} 分钟";
+
+    public double GlassMaterialBrightness
+    {
+        get => _settings.GlassMaterialBrightness;
+        set
+        {
+            var next = Math.Round(Math.Clamp(value,
+                PluginSettings.MinGlassMaterialBrightness, PluginSettings.MaxGlassMaterialBrightness));
+            if (Math.Abs(_settings.GlassMaterialBrightness - next) < 0.01) return;
+            Commit(s => s.GlassMaterialBrightness = next);
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(GlassMaterialBrightnessText));
+        }
+    }
+
+    public string GlassMaterialBrightnessText => $"{_settings.GlassMaterialBrightness:0}%";
 
     public bool PauseWhenMinimized
     {
@@ -233,12 +226,6 @@ public sealed partial class SettingsPageViewModel
         }
     }
 
-    public Color RainColorValue
-    {
-        get => DisplayColor(_settings.RainColor);
-        set { Commit(s => s.RainColor = value.ToString()); NotifyColor(nameof(RainColorValue), nameof(RainColorBrush), nameof(RainColorHex)); }
-    }
-
     private static Color DisplayColor(string hex)
     {
         try { return Color.Parse(hex); }
@@ -251,22 +238,10 @@ public sealed partial class SettingsPageViewModel
         set { Commit(s => s.BackgroundColor = value.ToString()); NotifyColor(nameof(BackgroundColorValue), nameof(BackgroundColorBrush), nameof(BackgroundColorHex)); }
     }
 
-    public Color FontColorValue
-    {
-        get => DisplayColor(_settings.FontColor);
-        set { Commit(s => s.FontColor = value.ToString()); NotifyColor(nameof(FontColorValue), nameof(FontColorBrush), nameof(FontColorHex)); }
-    }
-
     public Color ProgressColorValue
     {
         get => DisplayColor(_settings.ProgressColor);
         set { Commit(s => s.ProgressColor = value.ToString()); NotifyColor(nameof(ProgressColorValue), nameof(ProgressColorBrush), nameof(ProgressColorHex)); }
-    }
-
-    public Color NoiseTitleColorValue
-    {
-        get => DisplayColor(_settings.NoiseTitleColor);
-        set { Commit(s => s.NoiseTitleColor = value.ToString()); NotifyColor(nameof(NoiseTitleColorValue), nameof(NoiseTitleColorBrush), nameof(NoiseTitleColorHex)); }
     }
 
     private void NotifyColor(params string[] names)
@@ -276,14 +251,8 @@ public sealed partial class SettingsPageViewModel
 
     public IBrush BackgroundColorBrush => new SolidColorBrush(BackgroundColorValue);
     public string BackgroundColorHex => ToHexRgb(BackgroundColorValue);
-    public IBrush FontColorBrush => new SolidColorBrush(FontColorValue);
-    public string FontColorHex => ToHexRgb(FontColorValue);
     public IBrush ProgressColorBrush => new SolidColorBrush(ProgressColorValue);
     public string ProgressColorHex => ToHexRgb(ProgressColorValue);
-    public IBrush NoiseTitleColorBrush => new SolidColorBrush(NoiseTitleColorValue);
-    public string NoiseTitleColorHex => ToHexRgb(NoiseTitleColorValue);
-    public IBrush RainColorBrush => new SolidColorBrush(RainColorValue);
-    public string RainColorHex => ToHexRgb(RainColorValue);
 
     private static string ToHexRgb(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 }

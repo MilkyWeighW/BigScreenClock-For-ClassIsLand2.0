@@ -1,9 +1,16 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using ClassIsland.Core.Abstractions.Services;
+using ClassIsland.Core.Icons;
 using LargeScreenClockRevived.Models;
 using Microsoft.Extensions.Hosting;
 
@@ -16,6 +23,7 @@ public class TrayMenuService : IHostedService, IDisposable
     private readonly PluginSettings _settings;
     private NativeMenuItem? _menuItem;
     private NativeMenu? _menu;
+    private Bitmap? _icon;
     private bool _disposed;
 
     public TrayMenuService(
@@ -79,6 +87,7 @@ public class TrayMenuService : IHostedService, IDisposable
                 _menuItem = new NativeMenuItem
                 {
                     Header = "进入大屏时钟",
+                    Icon = LoadIcon(),
                     Command = new RelayCommand(() => _controller.Show()),
                 };
             }
@@ -89,6 +98,47 @@ public class TrayMenuService : IHostedService, IDisposable
         {
             System.Diagnostics.Debug.WriteLine($"[TrayMenu] 添加托盘菜单项失败: {ex}");
         }
+    }
+
+    private Bitmap? LoadIcon()
+    {
+        if (_icon is not null) return _icon;
+        try
+        {
+            // 使用 WinUI / Fluent 图标库里的时钟字形，而不是应用图标。
+            var isLight = Application.Current?.ActualThemeVariant == ThemeVariant.Light;
+            var glyph = new TextBlock
+            {
+                Text = FluentIcons.ClockRegular,
+                FontFamily = ClassIsland.Core.AppBase.FluentIconsFontFamily,
+                FontSize = 16,
+                Foreground = isLight ? Brushes.Black : Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var host = new Grid
+            {
+                Width = 16,
+                Height = 16,
+                Children = { glyph },
+            };
+            var size = new Size(16, 16);
+            host.Measure(size);
+            host.Arrange(new Rect(size));
+
+            using var target = new RenderTargetBitmap(new PixelSize(16, 16), new Vector(96, 96));
+            target.Render(host);
+            using var stream = new MemoryStream();
+            target.Save(stream);
+            stream.Position = 0;
+            _icon = new Bitmap(stream);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[TrayMenu] 生成菜单图标失败: {ex}");
+        }
+
+        return _icon;
     }
 
     private void OnMenuNeedsUpdate(object? sender, EventArgs e)
@@ -112,10 +162,18 @@ public class TrayMenuService : IHostedService, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        if (Dispatcher.UIThread.CheckAccess()) DetachMenu();
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            DetachMenu();
+            _icon?.Dispose();
+            _icon = null;
+            _menuItem = null;
+        }
         else Dispatcher.UIThread.Post(() =>
         {
             DetachMenu();
+            _icon?.Dispose();
+            _icon = null;
             _menuItem = null;
         });
     }

@@ -18,8 +18,6 @@ public partial class FullScreenClockViewModel
         _environmentService.EnsureSubscribed();
 
         ShowDecibelMeter = _settings.ShowDecibelMeter;
-        ClockFontSize = _settings.ClockFontSize;
-        CountFontSize = _settings.CountFontSize;
 
         ApplyThemePalette();
         await RefreshClockFontAsync();

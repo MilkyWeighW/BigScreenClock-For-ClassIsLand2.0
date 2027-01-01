@@ -24,18 +24,12 @@ public static class ClockThemeApplier
 
         var light = settings.LightColors;
         if (!SameColor(settings.BackgroundColor, light.Background) ||
-            !SameColor(settings.FontColor, light.Font) ||
-            !SameColor(settings.NoiseTitleColor, light.NoiseTitle) ||
-            !SameColor(settings.ProgressColor, light.Progress) ||
-            !SameColor(settings.RainColor, light.Rain))
+            !SameColor(settings.ProgressColor, light.Progress))
             return false;
 
         var dark = settings.DarkColors;
         settings.BackgroundColor = dark.Background;
-        settings.FontColor = dark.Font;
-        settings.NoiseTitleColor = dark.NoiseTitle;
         settings.ProgressColor = dark.Progress;
-        settings.RainColor = dark.Rain;
         settings.AppliedPaletteVariant = ClockTheme.VariantDark;
         return true;
     }

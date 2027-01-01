@@ -59,6 +59,8 @@ public partial class ClockSurface : UserControl
 
     public new BackgroundLayer Background => BackLayer;
 
+    internal GlassBackdropProvider GlassBackdrop { get; }
+
     internal PluginSettings? Settings => (DataContext as FullScreenClockViewModel)?.Settings;
 
     public CornerRadius BackdropCornerRadius
@@ -71,9 +73,13 @@ public partial class ClockSurface : UserControl
     {
         InitializeComponent();
 
+        GlassBackdrop = new GlassBackdropProvider(BackLayer);
+        BackLayer.DisplayStateChanged += (_, _) => UpdateGlassBackdrop();
+
         SizeChanged += (_, _) =>
         {
             UpdateSizeDependentLayout();
+            UpdateGlassBackdrop();
         };
         DataContextChanged += (_, _) =>
         {
@@ -88,6 +94,7 @@ public partial class ClockSurface : UserControl
             ApplyComponentVisibility();
             ApplyComponentOrder();
             HookSignals();
+            UpdateGlassBackdrop();
         };
 
         EarthquakeAlertBlock.RenderTransformOrigin = RelativePoint.Center;
@@ -137,6 +144,7 @@ public partial class ClockSurface : UserControl
     {
         base.OnAttachedToVisualTree(e);
         HookSignals();
+        UpdateGlassBackdrop();
 #if DEBUG
         _debugOutlines?.Attach(this);
 #endif
@@ -146,6 +154,7 @@ public partial class ClockSurface : UserControl
     {
         base.OnDetachedFromVisualTree(e);
         UnhookSignals();
+        GlassBackdrop.Clear();
 #if DEBUG
         _debugOutlines?.Detach();
 #endif
@@ -278,6 +287,7 @@ public partial class ClockSurface : UserControl
             ApplyComponentVisibility();
 
             ApplyComponentOrder();
+            UpdateGlassBackdrop();
             return;
         }
 
@@ -335,6 +345,10 @@ public partial class ClockSurface : UserControl
 
         if (Settings is { } settings)
             await BackLayer.PrepareForFadeInAsync(settings);
+
+        UpdateGlassBackdrop();
+        if (HasActiveGlass())
+            await GlassBackdrop.WaitForReadyAsync(TimeSpan.FromMilliseconds(150));
 
         if (IsPreview) return;
         SetAnimationProgress(0);
@@ -871,6 +885,36 @@ public partial class ClockSurface : UserControl
 
         BackLayer.Apply(settings, IsPreview);
         ApplyQuakeFrost(vm);
+        UpdateGlassBackdrop();
+    }
+
+    private void UpdateGlassBackdrop()
+    {
+        if (Bounds.Width <= 0 || Bounds.Height <= 0)
+        {
+            GlassBackdrop.Clear();
+            return;
+        }
+
+        if (Settings is not { } settings || !HasActiveGlass())
+        {
+            GlassBackdrop.Clear();
+            return;
+        }
+
+        GlassBackdrop.Update(settings, Bounds.Size);
+    }
+
+    private bool HasActiveGlass()
+    {
+        if (Settings is not { } settings) return false;
+        foreach (var id in PluginSettings.ClockComponentIds)
+        {
+            if (settings.GetComponentLayout(id).TextMaterial == ComponentLayout.TextMaterialGlass)
+                return true;
+        }
+
+        return false;
     }
 
     private void ApplyQuakeFrost(FullScreenClockViewModel vm)
@@ -958,7 +1002,8 @@ public partial class ClockSurface : UserControl
             var areaWidth = BodyArea.Bounds.Width;
             if (areaWidth > 0)
             {
-                var barWidth = Math.Round(areaWidth * Math.Clamp(settings.VolumeBarWidthPercent, 10, 100) / 100.0);
+                var volumeWidth = settings.GetComponentLayout("volume").VolumeBarWidthPercent;
+                var barWidth = Math.Round(areaWidth * Math.Clamp(volumeWidth, 10, 100) / 100.0);
                 if (Math.Abs(VolumePanel.Width - barWidth) > 0.5)
                     VolumePanel.Width = barWidth;
             }

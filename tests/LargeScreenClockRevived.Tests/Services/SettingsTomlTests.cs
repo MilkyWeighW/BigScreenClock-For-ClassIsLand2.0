@@ -18,6 +18,8 @@ public sealed class SettingsTomlTests
             BackgroundImageFile = "background-a.png",
             AnimationSpeed = 1.35,
             CameraAlertFontSize = 17,
+            ShowClockColon = true,
+            GlassMaterialBrightness = 42,
         };
         SettingsLayoutNormalizer.Normalize(settings);
         settings.BaseLayer.TintColor = "#112233";
@@ -28,6 +30,11 @@ public sealed class SettingsTomlTests
         settings.MonitoredCameras.Add("camera-2");
         settings.ComponentLayouts["date"].OffsetY = 12;
         settings.ComponentLayouts["date"].TextContent = "多行\n文本\"引号\"";
+        settings.ComponentLayouts["date"].ColorOverlay = "#AABBCC";
+        settings.ComponentLayouts["date"].ColorOverlayOpacity = 60;
+        settings.ComponentLayouts["clockHour"].TextMaterial = ComponentLayout.TextMaterialGlass;
+        settings.ComponentLayouts["volume"].VolumeBarWidthPercent = 55;
+        settings.ComponentLayouts["rainMerge"].RainColor = "#112233";
 
         var sticker = settings.AddImageInstance("sticker-a.png", stretch: 1);
         sticker.Name = "班徽";
@@ -59,6 +66,13 @@ public sealed class SettingsTomlTests
         Assert.Equal("background-a.png", restored.BackgroundImageFile);
         Assert.Equal(1.35, restored.AnimationSpeed);
         Assert.Equal(17, restored.CameraAlertFontSize);
+        Assert.True(restored.ShowClockColon);
+        Assert.Equal(42, restored.GlassMaterialBrightness);
+        Assert.Equal(ComponentLayout.TextMaterialGlass, restored.GetComponentLayout("clockHour").TextMaterial);
+        Assert.Equal("#AABBCC", restored.GetComponentLayout("date").ColorOverlay);
+        Assert.Equal(60, restored.GetComponentLayout("date").ColorOverlayOpacity);
+        Assert.Equal(55, restored.GetComponentLayout("volume").VolumeBarWidthPercent);
+        Assert.Equal("#112233", restored.GetComponentLayout("rainMerge").RainColor);
         Assert.Equal("#112233", restored.BaseLayer.TintColor);
         Assert.Equal(42, restored.BaseLayer.TintStrength);
         Assert.Equal("#010203", restored.LightColors.Background);

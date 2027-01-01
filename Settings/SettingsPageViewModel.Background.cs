@@ -65,7 +65,6 @@ public sealed partial class SettingsPageViewModel
 
             OnPropertyChanged();
             OnPropertyChanged(nameof(BackgroundZoomText));
-            Preview.ScheduleRefresh();
         }
     }
 
@@ -80,7 +79,6 @@ public sealed partial class SettingsPageViewModel
             Commit(s => s.WallpaperBlurRadius = value);
             OnPropertyChanged();
             OnPropertyChanged(nameof(WallpaperBlurRadiusText));
-            Preview.ScheduleRefresh();
         }
     }
 
@@ -162,7 +160,6 @@ public sealed partial class SettingsPageViewModel
     {
         OnPropertyChanged(nameof(BackgroundImageSummary));
         OnPropertyChanged(nameof(BackgroundImageHint));
-        Preview.ScheduleRefresh();
     }
 
     public double BackgroundDim
@@ -174,7 +171,6 @@ public sealed partial class SettingsPageViewModel
             Commit(s => s.BackgroundDim = value);
             OnPropertyChanged();
             OnPropertyChanged(nameof(BackgroundDimText));
-            Preview.ScheduleRefresh();
         }
     }
 

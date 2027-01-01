@@ -11,9 +11,9 @@ namespace LargeScreenClockRevived.Views;
 
 internal sealed class DebugComponentOutlineLayer : Canvas
 {
-    private static readonly IBrush OutlineBrush = new SolidColorBrush(Color.Parse("#FFFFD54F"));
-    private static readonly IBrush LabelBackground = new SolidColorBrush(Color.Parse("#D9000000"));
-    private static readonly IBrush LabelBrush = new SolidColorBrush(Color.Parse("#FFFFEB3B"));
+    private static readonly IBrush OutlineBrush = new SolidColorBrush(Color.Parse("#FFFFFFFF"));
+    private static readonly IBrush LabelBackground = new SolidColorBrush(Color.Parse("#B3000000"));
+    private static readonly IBrush LabelBrush = new SolidColorBrush(Color.Parse("#FFFFFFFF"));
 
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly Dictionary<ComponentHost, OutlineVisual> _visuals = new();

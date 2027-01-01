@@ -180,12 +180,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         RecordingForeground = noisy ? CountNoisy : CountNormal;
     }
 
-    public int CountFontSize
-    {
-        get => _countFontSize;
-        set { _countFontSize = value; OnPropertyChanged(); }
-    }
-
     private List<NoisyDisplaySegment> BuildNoisySegments()
     {
         var list = new List<NoisyDisplaySegment>();

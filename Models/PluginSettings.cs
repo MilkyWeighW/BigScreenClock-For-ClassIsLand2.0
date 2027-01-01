@@ -17,10 +17,7 @@ public class PluginSettings : INotifyPropertyChanged
     private double _normalThreshold = 0.04;
     private double _noisyThreshold = 0.08;
     private string _backgroundColor = "#000000";
-    private string _fontColor = "#ffffff";
     private string _progressColor = "#4FC3F7";
-    private string _noiseTitleColor = "#bbffffff";
-    private string _rainColor = "#7FD4FF";
     private bool _showDecibelMeter = true;
     private bool _showBellTime = true;
     private bool _showNoisyCounter = true;
@@ -34,11 +31,8 @@ public class PluginSettings : INotifyPropertyChanged
     private bool _logKeepByDuration = true;
     private int _logKeepMinutes = 10;
     private int _logKeepMinKb = 100;
-    private int _clockFontSize = 180;
     private double _clockPos = 50;
     private double _volumePos = 80;
-
-    private int _countFontSize = 20;
 
     private int _paletteVariant = ClockTheme.VariantDark;
     private bool _bgExpanded = true;
@@ -48,10 +42,11 @@ public class PluginSettings : INotifyPropertyChanged
     private string _backgroundImageFile = "";
     private int _bgStretch;
 
-    private double _backgroundDim;
+    private double _backgroundDim = -20;
     private double _wallpaperZoom = 1.15;
     private double _wallpaperBlurRadius = 24;
     private double _animationSpeed = DefaultAnimationSpeed;
+    private double _glassMaterialBrightness;
     private string _windowTitle = "大屏时钟";
     private bool _showWeatherReminder = true;
     private bool _showAlertsReminder = true;
@@ -166,12 +161,6 @@ public class PluginSettings : INotifyPropertyChanged
     {
         get => _backgroundColor;
         set { _backgroundColor = value; OnPropertyChanged(); }
-    }
-
-    public string FontColor
-    {
-        get => _fontColor;
-        set { _fontColor = value; OnPropertyChanged(); }
     }
 
     public int AppliedPaletteVariant
@@ -412,22 +401,27 @@ public class PluginSettings : INotifyPropertyChanged
         set { _animationSpeed = Math.Clamp(value, 0.5, 2.0); OnPropertyChanged(); }
     }
 
+    public const double MinGlassMaterialBrightness = 0;
+
+    public const double MaxGlassMaterialBrightness = 100;
+
+    /// <summary>毛玻璃文字材质在采样背景上附加的白色强度（百分比），四个时钟数字组件共用。</summary>
+    public double GlassMaterialBrightness
+    {
+        get => _glassMaterialBrightness;
+        set
+        {
+            var clamped = Math.Clamp(value, MinGlassMaterialBrightness, MaxGlassMaterialBrightness);
+            if (Math.Abs(_glassMaterialBrightness - clamped) < 0.0001) return;
+            _glassMaterialBrightness = clamped;
+            OnPropertyChanged();
+        }
+    }
+
     public string ProgressColor
     {
         get => _progressColor;
         set { _progressColor = value; OnPropertyChanged(); }
-    }
-
-    public string NoiseTitleColor
-    {
-        get => _noiseTitleColor;
-        set { _noiseTitleColor = value; OnPropertyChanged(); }
-    }
-
-    public string RainColor
-    {
-        get => _rainColor;
-        set { _rainColor = value; OnPropertyChanged(); }
     }
 
     private ThemeColorSet _lightColors = ThemeColorSet.FromPalette(ClockTheme.Light);
@@ -451,11 +445,11 @@ public class PluginSettings : INotifyPropertyChanged
         set { _showDecibelMeter = value; OnPropertyChanged(); }
     }
 
-    /// <summary>一言自动刷新间隔（分钟），范围 1~1440；重新进入大屏时优先使用缓存，不立即刷新。</summary>
+    /// <summary>一言自动刷新间隔（分钟），范围 1~120；重新进入大屏时优先使用缓存，不立即刷新。</summary>
     public int HitokotoRefreshMinutes
     {
         get => _hitokotoRefreshMinutes;
-        set { _hitokotoRefreshMinutes = Math.Clamp(value, 1, 1440); OnPropertyChanged(); }
+        set { _hitokotoRefreshMinutes = Math.Clamp(value, 1, 120); OnPropertyChanged(); }
     }
 
     public int MicrophoneDeviceId
@@ -542,19 +536,7 @@ public class PluginSettings : INotifyPropertyChanged
         set { _logKeepMinKb = Math.Clamp(value, 10, 3072); OnPropertyChanged(); }
     }
 
-    public int ClockFontSize
-    {
-        get => _clockFontSize;
-        set { _clockFontSize = value; OnPropertyChanged(); }
-    }
-
-    public int CountFontSize
-    {
-        get => _countFontSize;
-        set { _countFontSize = value; OnPropertyChanged(); }
-    }
-
-    private bool _showClockColon = false;
+    private bool _showClockColon = true;
 
     public bool ShowClockColon
     {
@@ -588,14 +570,6 @@ public class PluginSettings : INotifyPropertyChanged
     {
         get => _volumePos;
         set { _volumePos = Math.Clamp(value, 0, 100); OnPropertyChanged(); }
-    }
-
-    private double _volumeWidth = 28;
-
-    public double VolumeBarWidthPercent
-    {
-        get => _volumeWidth;
-        set { _volumeWidth = Math.Clamp(value, 10, 100); OnPropertyChanged(); }
     }
 
     public string WindowTitle

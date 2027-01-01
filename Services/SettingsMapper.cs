@@ -19,7 +19,6 @@ public static class SettingsMapper
         target.DecibelNormalThreshold = source.DecibelNormalThreshold;
         target.DecibelNoisyThreshold = source.DecibelNoisyThreshold;
         target.BackgroundColor = source.BackgroundColor;
-        target.FontColor = source.FontColor;
         target.BackgroundSectionExpanded = source.BackgroundSectionExpanded;
         target.BackgroundImageFile = source.BackgroundImageFile;
         target.BackgroundImageStretch = source.BackgroundImageStretch;
@@ -34,9 +33,8 @@ public static class SettingsMapper
         target.WallpaperZoom = source.WallpaperZoom;
         target.WallpaperBlurRadius = source.WallpaperBlurRadius;
         target.AnimationSpeed = source.AnimationSpeed;
+        target.GlassMaterialBrightness = source.GlassMaterialBrightness;
         target.ProgressColor = source.ProgressColor;
-        target.NoiseTitleColor = source.NoiseTitleColor;
-        target.RainColor = source.RainColor;
         target.LightColors = CloneColorSet(source.LightColors);
         target.DarkColors = CloneColorSet(source.DarkColors);
         target.ShowDecibelMeter = source.ShowDecibelMeter;
@@ -55,14 +53,11 @@ public static class SettingsMapper
         target.LogKeepByDuration = source.LogKeepByDuration;
         target.LogKeepMinutes = source.LogKeepMinutes;
         target.LogKeepMinKb = source.LogKeepMinKb;
-        target.ClockFontSize = source.ClockFontSize;
-        target.CountFontSize = source.CountFontSize;
         target.ShowClockColon = source.ShowClockColon;
         target.DateStyle = source.DateStyle;
         target.ClassicalDateTemplate = source.ClassicalDateTemplate ?? "";
         target.ClockPositionPercent = source.ClockPositionPercent;
         target.VolumePositionPercent = source.VolumePositionPercent;
-        target.VolumeBarWidthPercent = source.VolumeBarWidthPercent;
         target.WindowTitle = source.WindowTitle ?? "";
         target.ShowWeatherReminder = source.ShowWeatherReminder;
         target.ShowAlertsReminder = source.ShowAlertsReminder;
@@ -163,7 +158,8 @@ public static class SettingsValidator
 
             if (!IsFinite(layout.Scale) || !IsFinite(layout.OffsetX) || !IsFinite(layout.OffsetY) ||
                 !IsFinite(layout.Opacity) || !IsFinite(layout.StretchX) || !IsFinite(layout.StretchY) ||
-                !IsFinite(layout.FontSize) || !IsFinite(layout.TextCarouselSeconds))
+                !IsFinite(layout.FontSize) || !IsFinite(layout.TextCarouselSeconds) ||
+                !IsFinite(layout.ColorOverlayOpacity) || !IsFinite(layout.VolumeBarWidthPercent))
             {
                 error = $"组件布局 {id} 包含无效数值";
                 return false;
@@ -175,9 +171,10 @@ public static class SettingsValidator
             !IsFinite(settings.BackgroundDim) || !IsFinite(settings.CurrentScreenZoom) ||
             !IsFinite(settings.CurrentScreenDim) || !IsFinite(settings.WallpaperZoom) ||
             !IsFinite(settings.WallpaperBlurRadius) || !IsFinite(settings.AnimationSpeed) ||
+            !IsFinite(settings.GlassMaterialBrightness) ||
             !IsFinite(settings.NoisySustainSeconds) || !IsFinite(settings.FallWindowSeconds) ||
             !IsFinite(settings.SamplingIntervalSeconds) || !IsFinite(settings.ClockPositionPercent) ||
-            !IsFinite(settings.VolumePositionPercent) || !IsFinite(settings.VolumeBarWidthPercent) ||
+            !IsFinite(settings.VolumePositionPercent) ||
             !IsFinite(settings.CameraAlertFontSize))
         {
             error = "设置包含无效数值";

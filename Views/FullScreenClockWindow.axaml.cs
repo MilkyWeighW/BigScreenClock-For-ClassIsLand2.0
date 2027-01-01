@@ -28,6 +28,7 @@ public partial class FullScreenClockWindow : Window
 
     private bool _isFadingOut;
     private int _enterFadeGeneration;
+    private int _transitionGeneration;
     private bool _reassertPosted;
     private readonly DispatcherTimer _topmostGuardTimer =
         new() { Interval = TimeSpan.FromMilliseconds(TopmostGuardIntervalMs) };
@@ -74,6 +75,7 @@ public partial class FullScreenClockWindow : Window
             _fadeTimer?.Stop();
             _fadeTimer = null;
             _isFadingOut = false;
+            _transitionGeneration++;
             _hideCursorTimer?.Stop();
             _hideCursorTimer = null;
             (DataContext as FullScreenClockViewModel)?.ResetPositionLimits();
@@ -220,6 +222,7 @@ public partial class FullScreenClockWindow : Window
         _enterFadeGeneration++;
         _fadeTimer?.Stop();
         _fadeTimer = null;
+        _transitionGeneration++;
         _isFadingOut = false;
 
         if (Surface is { } surface)
@@ -315,6 +318,7 @@ public partial class FullScreenClockWindow : Window
         from = Math.Clamp(from, 0, 1);
         to = Math.Clamp(to, 0, 1);
         _isFadingOut = to <= 0;
+        var generation = ++_transitionGeneration;
         var easing = to >= from ? EnterEasing : ExitEasing;
 
         void SetFade(double value)
@@ -353,11 +357,55 @@ public partial class FullScreenClockWindow : Window
 
             timer.Stop();
             if (ReferenceEquals(_fadeTimer, timer)) _fadeTimer = null;
-            _isFadingOut = false;
             SetFade(to);
-            completed?.Invoke();
+            if (completed is not null)
+            {
+                // 保持退出中状态直到收尾完成；期间 CancelHideFade 仍可取消并递增代数。
+                _isFadingOut = true;
+                CompleteAfterRender(generation, completed);
+            }
+            else
+            {
+                _isFadingOut = false;
+            }
         };
         timer.Start();
+    }
+
+    /// <summary>
+    /// 动画最后一帧（背景缩回原始大小）先交给渲染循环提交，再执行隐藏等收尾，
+    /// 避免窗口在缩放落位前就消失而看起来「背景没缩完动画就结束了」。
+    /// </summary>
+    private void CompleteAfterRender(int generation, Action completed)
+    {
+        if (generation != _transitionGeneration) return;
+
+        var finished = false;
+        void Finish()
+        {
+            if (finished || generation != _transitionGeneration) return;
+            finished = true;
+            _isFadingOut = false;
+            completed();
+        }
+
+        if (!IsVisible || !this.IsAttachedToVisualTree())
+        {
+            Finish();
+            return;
+        }
+
+        RequestAnimationFrame(_ =>
+        {
+            if (finished || generation != _transitionGeneration) return;
+            RequestAnimationFrame(_ => Finish());
+        });
+
+        // 窗口被遮挡、最小化或渲染循环停摆时 rAF 可能不回调，兜底确保收尾执行。
+        DispatcherTimer.RunOnce(() =>
+        {
+            if (!finished && generation == _transitionGeneration) Finish();
+        }, TimeSpan.FromMilliseconds(200));
     }
 
     private static IntPtr FindClassIslandMainWindowHandle()

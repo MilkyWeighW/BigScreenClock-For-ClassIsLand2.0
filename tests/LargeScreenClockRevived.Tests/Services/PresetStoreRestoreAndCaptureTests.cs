@@ -27,15 +27,15 @@ public sealed class PresetStoreRestoreAndCaptureTests
         Assert.Equal(1.0, settings.NoisySustainSeconds);
         Assert.Equal(5.0, settings.FallWindowSeconds);
         Assert.Equal(0.2, settings.SamplingIntervalSeconds);
-        Assert.Equal(180, settings.ClockFontSize);
-        Assert.Equal(20, settings.CountFontSize);
+        Assert.Equal(180, settings.GetComponentLayout("clockHour").FontSize);
+        Assert.Equal(180, settings.GetComponentLayout("clockMinute").FontSize);
+        Assert.Equal(20, settings.GetComponentLayout("counter").FontSize);
         Assert.Equal(50.0, settings.ClockPositionPercent);
         Assert.Equal(80.0, settings.VolumePositionPercent);
         Assert.Equal(PluginSettings.DefaultHitokotoApiUrl, settings.HitokotoApiUrl);
         Assert.Equal(10, settings.HitokotoRefreshMinutes);
         Assert.Equal(PluginSettings.DefaultAnimationSpeed, settings.AnimationSpeed);
         Assert.Equal("#000000", settings.BackgroundColor);
-        Assert.Equal("#ffffff", settings.FontColor);
         Assert.Equal("\u5927\u5C4F\u65F6\u949F", settings.WindowTitle);
         Assert.Equal(ClockTheme.VariantDark, settings.AppliedPaletteVariant);
         Assert.True(settings.BackgroundSectionExpanded);

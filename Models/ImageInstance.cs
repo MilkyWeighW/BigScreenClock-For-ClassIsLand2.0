@@ -65,6 +65,10 @@ public static class ComponentIds
     public const string ImagePrefix = "image:";
     public const string TextPrefix = "text:";
 
+    /// <summary>毛玻璃文字材质仅允许用于四个时钟数字组件。</summary>
+    public static bool IsClockComponent(string? componentId)
+        => componentId is "clockHour" or "clockMinute" or "clockSecond" or "clockMs";
+
     public static bool TryGetImageInstanceId(string? componentId, out string instanceId)
     {
         instanceId = "";
