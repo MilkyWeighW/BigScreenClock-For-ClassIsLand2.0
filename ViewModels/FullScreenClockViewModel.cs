@@ -35,14 +35,21 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     private readonly PluginSettings _settings;
     private readonly DecibelMeterService _decibelService;
     private readonly CameraActivityService _cameraService;
+    private readonly IClockProvider _clockProvider;
+    private readonly IScheduleProvider _scheduleProvider;
+    private readonly IWeatherProvider _weatherProvider;
+    private readonly ICiSettingsProvider _ciSettingsProvider;
     private readonly IServiceProvider _serviceProvider;
     private readonly EarthquakeReader _earthquakeReader;
     private readonly NoiseCounter _counter = new();
+    private CancellationTokenSource? _scheduleReadCts;
+    private CancellationTokenSource? _weatherReadCts;
     private System.Timers.Timer? _updateTimer;
     private FullScreenClockWindow? _window;
     private bool _disposed;
 
-    private int _timeOffsetSeconds;
+    private LessonTimeline _timeline = LessonTimeline.Empty;
+    private CancellationTokenSource? _clockFontCts;
 
     private static readonly IBrush CountNormalBrush = new SolidColorBrush(Color.Parse(SemanticColors.CountNormalHex(false)));
     private static readonly IBrush CountNoisyBrush = new SolidColorBrush(Color.Parse(SemanticColors.CountNoisyHex(false)));
@@ -105,9 +112,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     private bool _isInBreak;
     private DateTime _classStartTime;
     private string _courseInfoText = "";
-    private List<TimeSlot> _todaySlots = new();
     private DateTime _scheduleDate;
-    private bool _loadingSchedule;
     private System.Timers.Timer? _sleepTimer;
     private string _noiseSig = "";
 
@@ -121,15 +126,21 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         PluginSettings settings,
         DecibelMeterService decibelService,
         CameraActivityService cameraService,
+        IClockProvider clockProvider,
+        IScheduleProvider scheduleProvider,
+        IWeatherProvider weatherProvider,
+        ICiSettingsProvider ciSettingsProvider,
         IServiceProvider serviceProvider)
     {
         _settings = settings;
         _decibelService = decibelService;
         _cameraService = cameraService;
+        _clockProvider = clockProvider;
+        _scheduleProvider = scheduleProvider;
+        _weatherProvider = weatherProvider;
+        _ciSettingsProvider = ciSettingsProvider;
         _serviceProvider = serviceProvider;
         _earthquakeReader = new EarthquakeReader(serviceProvider);
-
-        CiTimeService.Attach(serviceProvider);
 
         EnsureCiThemeSubscribed();
 
@@ -145,7 +156,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         UpdateNoiseLevelSlots();
     }
 
-    private DateTime NowVirtual => CiTimeService.Now;
+    private DateTime NowVirtual => _clockProvider.GetNow();
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
@@ -201,7 +212,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
                  or nameof(PluginSettings.ClassicalDateTemplate))
         {
 
-            CurrentDate = BuildDateText(CiTimeService.Now);
+            CurrentDate = BuildDateText(_clockProvider.GetNow());
         }
         else if (args.PropertyName is nameof(PluginSettings.ComponentLayouts))
         {
@@ -392,12 +403,45 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         });
     }
 
-    private void RefreshClockFont()
+    private async Task RefreshClockFontAsync()
     {
-        var font = CiMainFont.ReadFontString(CiDataDir) ?? DefaultClockFont;
-        try { ClockFontFamily = FontFamily.Parse(font); }
-        catch { ClockFontFamily = FontFamily.Parse(DefaultClockFont); }
-        OnPropertyChanged(nameof(ClockFontFamily));
+        var previous = _clockFontCts;
+        previous?.Cancel();
+        var cts = new CancellationTokenSource();
+        _clockFontCts = cts;
+
+        try
+        {
+            var font = await _ciSettingsProvider.ReadMainWindowFontAsync(cts.Token) ?? DefaultClockFont;
+            if (cts.IsCancellationRequested || !ReferenceEquals(_clockFontCts, cts)) return;
+
+            try { ClockFontFamily = FontFamily.Parse(font); }
+            catch { ClockFontFamily = FontFamily.Parse(DefaultClockFont); }
+            OnPropertyChanged(nameof(ClockFontFamily));
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ViewModel] 读取 CI 字体失败：{ex.Message}");
+        }
+        finally
+        {
+            if (ReferenceEquals(_clockFontCts, cts)) _clockFontCts = null;
+            cts.Dispose();
+        }
+    }
+
+    private void RequestClockFontRefresh() => _ = RefreshClockFontAsync();
+
+    private void CancelOutstandingReads()
+    {
+        _scheduleReadCts?.Cancel();
+        _scheduleReadCts = null;
+
+        _weatherReadCts?.Cancel();
+        _weatherReadCts = null;
     }
 
     public int ClockFontSize
@@ -460,11 +504,12 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
 
         RefreshChrome();
         RefreshAppearanceBindings();
-        RefreshClockFont();
+        RequestClockFontRefresh();
 
         RefreshComponents();
-        RefreshCustomText(CiTimeService.Now);
-        RefreshWeekCourses(CiTimeService.Now);
+        var now = _clockProvider.GetNow();
+        RefreshCustomText(now);
+        RefreshWeekCourses(now, force: true);
     }
 
     public void Dispose()
@@ -496,6 +541,8 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
             app.ResourcesChanged -= OnCiResourcesChanged;
 
         CancelMinimizePause();
+        _clockFontCts?.Cancel();
+        CancelOutstandingReads();
         StopRuntime();
         StopMillisecondTicker();
         HitokotoService.Stop();

@@ -167,10 +167,10 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(EarthquakeLine2FontSize));
     }
 
-    private void RefreshRemindersNow()
+    private async Task RefreshRemindersNowAsync()
     {
         RefreshComponents();
-        RefreshWeather();
+        await RefreshWeatherAsync();
     }
 
     private void RefreshComponents()
@@ -204,43 +204,65 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                 CollectComponents(child, texts);
     }
 
-    private async void RefreshWeather()
+    private void RequestWeatherRefresh() => _ = RefreshWeatherAsync();
+
+    private async Task RefreshWeatherAsync()
     {
+        _weatherReadCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _weatherReadCts = cts;
+
         try
         {
-            var settingsPath = Path.Combine(CiDataDir, "Settings.json");
-            if (!File.Exists(settingsPath)) return;
+            var snapshot = await _weatherProvider.ReadAsync(cts.Token);
+            if (snapshot is null || cts.IsCancellationRequested || !ReferenceEquals(_weatherReadCts, cts))
+                return;
 
-            var (weather, rainHours, rainReminder) = await Task.Run(() => CiWeatherReader.ReadAll(settingsPath));
-
-            var (code, temp, alerts) = weather;
-
-            _weatherAlerts.Clear();
-            _weatherAlerts.AddRange(alerts);
-            UpdateAlertItems();
-
-            if (string.IsNullOrEmpty(code))
-            {
-                _reminderData.WeatherIcon = null;
-                _reminderData.WeatherText = null;
-            }
-            else
-            {
-                var desc = CiWeatherReader.GetWeatherDescription(code) ?? code;
-                _reminderData.WeatherText = string.IsNullOrEmpty(temp) ? desc : $"{temp}° {desc}";
-
-                _reminderData.WeatherIcon = CiWeatherReader.WeatherIcons.TryGetValue(code, out var iconName)
-                                    ? IconGlyph.Of(iconName)
-                                    : IconGlyph.Of(LucideIconKind.Thermometer);
-            }
-
-            _weatherCode = string.IsNullOrEmpty(code) ? null : code;
-            _weatherTempC = string.IsNullOrEmpty(temp) ? null : ParseTemp(temp);
-            _rainHours = rainHours;
-            RainReminderTitle = rainReminder ?? "";
-            NotifyReminderChanged();
+            ApplyWeatherSnapshot(snapshot);
         }
-        catch { }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ViewModel] 读取天气失败：{ex.Message}");
+        }
+        finally
+        {
+            if (ReferenceEquals(_weatherReadCts, cts)) _weatherReadCts = null;
+            cts.Dispose();
+        }
+    }
+
+    private void ApplyWeatherSnapshot(WeatherSnapshot snapshot)
+    {
+        var code = snapshot.WeatherCode;
+        var temp = snapshot.Temperature;
+
+        _weatherAlerts.Clear();
+        _weatherAlerts.AddRange(snapshot.Alerts);
+        UpdateAlertItems();
+
+        if (string.IsNullOrEmpty(code))
+        {
+            _reminderData.WeatherIcon = null;
+            _reminderData.WeatherText = null;
+        }
+        else
+        {
+            var desc = CiWeatherReader.GetWeatherDescription(code) ?? code;
+            _reminderData.WeatherText = string.IsNullOrEmpty(temp) ? desc : $"{temp}° {desc}";
+
+            _reminderData.WeatherIcon = CiWeatherReader.WeatherIcons.TryGetValue(code, out var iconName)
+                                ? IconGlyph.Of(iconName)
+                                : IconGlyph.Of(LucideIconKind.Thermometer);
+        }
+
+        _weatherCode = string.IsNullOrEmpty(code) ? null : code;
+        _weatherTempC = string.IsNullOrEmpty(temp) ? null : ParseTemp(temp);
+        _rainHours = snapshot.RainHours;
+        RainReminderTitle = snapshot.RainReminder ?? "";
+        NotifyReminderChanged();
     }
 
     private void UpdateAlertItems()
@@ -303,8 +325,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         UpdateReminderMerge();
         OnPropertyChanged(nameof(ShowReminderPanel));
     }
-
-    private string CiDataDir => Path.GetFullPath(Path.Combine(Plugin.ConfigFolder!, "..", "..", ".."));
 }
 
 public class AlertDisplayItem : INotifyPropertyChanged

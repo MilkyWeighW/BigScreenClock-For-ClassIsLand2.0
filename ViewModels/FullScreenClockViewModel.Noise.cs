@@ -72,9 +72,8 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     {
         if (!_settings.SkipFirst3Min) return false;
 
-        var start = LookupCiClassStart()
-                            ?? LookupCurrentClassStart()
-                            ?? (_classStartTime == default ? (DateTime?)null : _classStartTime);
+        var start = LookupCurrentClassStart()
+                    ?? (_classStartTime == default ? (DateTime?)null : _classStartTime);
         if (start is null) return false;
         return (NowVirtual - start.Value).TotalSeconds < _settings.SkipFirstMinutes * 60;
     }
@@ -235,7 +234,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         {
 
             var start = LookupCurrentClassStart()
-                                    ?? (_classStartTime == default ? (DateTime?)null : _classStartTime);
+                        ?? (_classStartTime == default ? (DateTime?)null : _classStartTime);
             var limit = Math.Max(0, _settings.SkipFirstMinutes * 60);
             var elapsed = start is null ? int.MaxValue : (int)(NowVirtual - start.Value).TotalSeconds;
 

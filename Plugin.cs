@@ -116,6 +116,11 @@ public class Plugin : PluginBase
         services.AddHostedService<SettingsPersistence>(provider =>
             provider.GetRequiredService<SettingsPersistence>());
 
+        services.AddSingleton<IClockProvider>(provider => new ClassIslandClockProvider(provider));
+        services.AddSingleton<ICiSettingsProvider>(_ => new CiSettingsProvider(ConfigFolder));
+        services.AddSingleton<IScheduleProvider, ClassIslandScheduleProvider>();
+        services.AddSingleton<IWeatherProvider, ClassIslandWeatherProvider>();
+
         services.AddSingleton<DecibelMeterService>();
         services.AddSingleton<CameraActivityService>();
         services.AddSingleton<FullScreenClockViewModel>();

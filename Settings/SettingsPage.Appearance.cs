@@ -14,8 +14,6 @@ public partial class SettingsPage
 
     private bool CiIsDark => ActualThemeVariant != ThemeVariant.Light;
 
-    private string CiDataDir => Path.GetFullPath(Path.Combine(Plugin.ConfigFolder!, "..", "..", ".."));
-
     public int DateStyleIndex
     {
         get => _settings.DateStyle;

@@ -1,6 +1,5 @@
 using System.Globalization;
 using Avalonia.Media;
-using ClassIsland.Shared.Enums;
 using LargeScreenClockRevived.Helpers;
 using LargeScreenClockRevived.Models;
 
@@ -106,44 +105,14 @@ public partial class FullScreenClockViewModel
     private string ResolveCurrentCourse(DateTime now)
     {
         if (_isInBreak) return string.Empty;
-
-        try
-        {
-            if (LessonsService is { } lessons)
-            {
-                if (lessons.CurrentState != TimeState.OnClass)
-                    return string.Empty;
-                if (!string.IsNullOrWhiteSpace(_currentClassName))
-                    return _currentClassName;
-                if (!string.IsNullOrWhiteSpace(CurrentCourseName))
-                    return CurrentCourseName;
-            }
-        }
-        catch
-        {
-            // Fall back to the local schedule when ClassIsland state is unavailable.
-        }
-
-        foreach (var slot in _todaySlots)
-        {
-            if (slot.IsClass && !string.IsNullOrWhiteSpace(slot.SubjectName) &&
-                now.TimeOfDay >= slot.Start && now.TimeOfDay < slot.End)
-                return slot.SubjectName;
-        }
-
-        return string.Empty;
+        if (!string.IsNullOrWhiteSpace(_currentClassName)) return _currentClassName;
+        if (!string.IsNullOrWhiteSpace(CurrentCourseName)) return CurrentCourseName;
+        return _timeline.CurrentCourseName(now);
     }
 
     private string ResolveCurrentClassName(DateTime now)
         => ResolveCurrentCourse(now);
 
     private string ResolveNextCourse(DateTime now)
-    {
-        foreach (var slot in _todaySlots)
-        {
-            if (!slot.IsClass || string.IsNullOrWhiteSpace(slot.SubjectName)) continue;
-            if (now.TimeOfDay < slot.Start) return slot.SubjectName;
-        }
-        return "";
-    }
+        => _timeline.NextCourseName(now);
 }

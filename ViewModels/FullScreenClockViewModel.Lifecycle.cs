@@ -31,10 +31,6 @@ namespace LargeScreenClockRevived.ViewModels;
 
 public partial class FullScreenClockViewModel : INotifyPropertyChanged
 {
-
-    private ILessonsService? _lessonsService;
-    private bool _lessonsReady;
-
     private int _refreshQueued;
 
     private DateTime _lastDateTextDay;
@@ -42,21 +38,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     private int _showSeq;
     private bool _runtimeOn;
     private bool _micStopped;
-
-    private ILessonsService? LessonsService
-    {
-        get
-        {
-            if (!_lessonsReady)
-            {
-                _lessonsReady = true;
-                try { _lessonsService = _serviceProvider.GetService<ILessonsService>(); }
-                catch { _lessonsService = null; }
-            }
-
-            return _lessonsService;
-        }
-    }
 
     public void Show()
     {
@@ -78,7 +59,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
             _window?.CancelHideFade();
 
-            CiTimeService.Invalidate();
+            _clockProvider.Invalidate();
             CiThemeReader.Invalidate();
             EnsureCiThemeSubscribed();
 
@@ -87,10 +68,12 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             CountFontSize = _settings.CountFontSize;
 
             ApplyThemePalette();
-            RefreshClockFont();
+            await RefreshClockFontAsync();
+            if (showSeq != _showSeq || _disposed) return;
 
             RefreshAppearanceBindings();
-            RefreshRemindersNow();
+            await RefreshRemindersNowAsync();
+            if (showSeq != _showSeq || _disposed) return;
 
             UpdateEarthquakeAlert();
 
@@ -143,9 +126,10 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             _isInBreak = false;
             _noiseSig = "";
             CourseInfoText = "";
-            LoadTodaySchedule();
+            await LoadTodayScheduleAsync();
+            if (showSeq != _showSeq || _disposed) return;
 
-            _classStartTime = LookupCiClassStart() ?? LookupCurrentClassStart() ?? _classStartTime;
+            _classStartTime = LookupCurrentClassStart() ?? _classStartTime;
             EnsureRuntime();
             RefreshAll();
 
@@ -233,8 +217,8 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
         if (wasPaused)
         {
-            LoadTodaySchedule();
-            _classStartTime = LookupCiClassStart() ?? LookupCurrentClassStart() ?? _classStartTime;
+            _ = LoadTodayScheduleAsync();
+            _classStartTime = LookupCurrentClassStart() ?? _classStartTime;
         }
 
         EnsureRuntime();
@@ -267,6 +251,9 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
             CancelMinimizePause();
             _paused = false;
+            _clockFontCts?.Cancel();
+            CancelOutstandingReads();
+            CancelWeekCoursesRequest();
 
             if (_window is { } window)
             {
@@ -316,6 +303,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         _decibelService.StopMonitoring();
         _cameraService.StopMonitoring();
         UnsubscribeToClassEvents();
+        CancelWeekCoursesRequest();
         _progressAnimTimer?.Stop();
         HitokotoService.Stop();
     }
@@ -359,12 +347,9 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
     private void RefreshAll()
     {
+        var now = _clockProvider.GetNow();
+        if (_scheduleDate != now.Date) ReloadTodayScheduleAsync();
 
-        var realNow = DateTime.Now;
-
-        if (_scheduleDate != realNow.Date) ReloadTodayScheduleAsync();
-
-        var now = CiTimeService.Now;
         CurrentTime = now.ToString("HH:mm:ss");
 
         if (now.Date != _lastDateTextDay || string.IsNullOrEmpty(CurrentDate))
@@ -375,13 +360,8 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
         UpdateDateSubtitle();
 
-        if (LessonsService is { } lessons)
-        {
-            try { CurrentCourseName = lessons.CurrentSubject?.Name ?? ""; }
-            catch { }
-        }
-
-        UpdateCourseInfo(NowVirtual);
+        ApplyClassroomStateFromProvider(fromClassEvent: false);
+        UpdateCourseInfo(now);
         RefreshCustomText(now);
         RefreshWeekCourses(now);
 
@@ -393,10 +373,10 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
         _reminderTick++;
         if (_reminderTick % 3 == 0) RefreshComponents();
-        if ((DateTime.Now - _lastWeatherRead).TotalSeconds >= 60)
+        if ((now - _lastWeatherRead).TotalSeconds >= 60)
         {
-            _lastWeatherRead = DateTime.Now;
-            RefreshWeather();
+            _lastWeatherRead = now;
+            RequestWeatherRefresh();
         }
     }
 

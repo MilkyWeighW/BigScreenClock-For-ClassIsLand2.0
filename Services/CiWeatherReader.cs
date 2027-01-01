@@ -92,27 +92,28 @@ public static class CiWeatherReader
         return WeatherTextCn.TryGetValue(padded, out var text) ? text : null;
     }
 
-    public static (string? WeatherCode, string? Temperature, List<AlertInfo> Alerts) ReadLastWeather(string settingsPath)
+    public static (string? WeatherCode, string? Temperature, List<AlertInfo> Alerts) ParseLastWeather(string json)
     {
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(settingsPath));
+            using var doc = JsonDocument.Parse(json);
             return TryGetProp(doc.RootElement, "LastWeatherInfo", out var lw)
                 ? ReadWeatherFrom(lw)
                 : (null, null, new());
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"[CiWeatherReader] 解析天气失败：{ex.Message}");
             return (null, null, new());
         }
     }
 
     public static ((string? WeatherCode, string? Temperature, List<AlertInfo> Alerts) Weather,
-            int? RainHours, string? RainReminder) ReadAll(string settingsPath)
+            int? RainHours, string? RainReminder) ParseAll(string json)
     {
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(settingsPath));
+            using var doc = JsonDocument.Parse(json);
             if (!TryGetProp(doc.RootElement, "LastWeatherInfo", out var lw))
                 return ((null, null, new()), null, null);
 
@@ -120,8 +121,9 @@ public static class CiWeatherReader
             var (minutely, hourly) = ReadRainArraysFrom(lw);
             return (weather, ComputeRainHours(minutely, hourly), ComputeRainReminder(minutely, hourly));
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"[CiWeatherReader] 解析天气失败：{ex.Message}");
             return ((null, null, new()), null, null);
         }
     }
@@ -164,33 +166,6 @@ public static class CiWeatherReader
         "13", "14", "15", "16", "17", "19",
         "21", "22", "23", "24", "25", "26", "27", "28",
     };
-
-    public static string? ReadRainReminder(string settingsPath)
-    {
-        var (minutely, hourly) = ReadRainArrays(settingsPath);
-        return ComputeRainReminder(minutely, hourly);
-    }
-
-    public static int? ReadRainHours(string settingsPath)
-    {
-        var (minutely, hourly) = ReadRainArrays(settingsPath);
-        return ComputeRainHours(minutely, hourly);
-    }
-
-    private static (int[]? Minutely, int[]? Hourly) ReadRainArrays(string settingsPath)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllText(settingsPath));
-            return TryGetProp(doc.RootElement, "LastWeatherInfo", out var lw)
-                ? ReadRainArraysFrom(lw)
-                : (null, null);
-        }
-        catch
-        {
-            return (null, null);
-        }
-    }
 
     private static (int[]? Minutely, int[]? Hourly) ReadRainArraysFrom(JsonElement lw)
     {

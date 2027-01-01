@@ -241,7 +241,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         if (_settings.ShowEmojiSubtitles)
         {
 
-            var now = CiTimeService.Now;
+            var now = _clockProvider.GetNow();
             if (now.Day == 1) s = "新的一个月，加油 (ง •̀_•́)ง";
         }
         DateSubtitle = s;
