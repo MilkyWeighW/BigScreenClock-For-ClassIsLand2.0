@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using LargeScreenClockRevived.Helpers;
 using LargeScreenClockRevived.Models;
+using LargeScreenClockRevived.Services;
 using LargeScreenClockRevived.ViewModels;
 
 namespace LargeScreenClockRevived.Settings;
@@ -31,18 +32,21 @@ public partial class ComponentStylePanel : UserControl
         _page = this.FindAncestorOfType<SettingsPage>();
         if (_page is not null)
         {
-            _page.PropertyChanged -= OnPagePropertyChanged;
-            _page.PropertyChanged += OnPagePropertyChanged;
+            _page.ViewModel.PropertyChanged -= OnPagePropertyChanged;
+            _page.ViewModel.PropertyChanged += OnPagePropertyChanged;
         }
 
-        _viewModel.SelectComponent(_page?.SelectedComponent?.Descriptor.Id);
+        _viewModel.SelectComponent(
+            _page?.ViewModel.SelectedComponent?.Descriptor.Id,
+            _page?.ViewModel.Settings,
+            _page?.ViewModel.SettingsService);
     }
 
     protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
 
-        if (_page is not null) _page.PropertyChanged -= OnPagePropertyChanged;
+        if (_page is not null) _page.ViewModel.PropertyChanged -= OnPagePropertyChanged;
         _page = null;
 
         _viewModel.SelectComponent(null);
@@ -50,8 +54,11 @@ public partial class ComponentStylePanel : UserControl
 
     private void OnPagePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is not (nameof(SettingsPage.SelectedComponent) or null or "")) return;
-        _viewModel.SelectComponent(_page?.SelectedComponent?.Descriptor.Id);
+        if (e.PropertyName is not (nameof(SettingsPageViewModel.SelectedComponent) or null or "")) return;
+        _viewModel.SelectComponent(
+            _page?.ViewModel.SelectedComponent?.Descriptor.Id,
+            _page?.ViewModel.Settings,
+            _page?.ViewModel.SettingsService);
     }
 
     private void Reset_Click(object? sender, RoutedEventArgs e) => _viewModel.Reset();
@@ -65,30 +72,51 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
     private static readonly int[] FontWeights = { 0, 300, 400, 500, 600, 700, 800, 900 };
 
     private ComponentLayout? _layout;
+    private ComponentLayout? _sourceLayout;
+    private PluginSettings? _settings;
+    private SettingsService? _settingsService;
     private string? _componentId;
     private bool _refreshing;
+    private bool _suppressCommit;
 
     public IReadOnlyList<string> FontFamilyOptions { get; } = FontNameMatcher.GetOptions(DefaultFontLabel);
 
-    public void SelectComponent(string? componentId)
+    public void SelectComponent(
+        string? componentId,
+        PluginSettings? settings = null,
+        SettingsService? settingsService = null)
     {
-        var layout = string.IsNullOrWhiteSpace(componentId) || Plugin.Settings is not { } settings
+        _settings = settings ?? _settings;
+        _settingsService = settingsService ?? _settingsService;
+        var live = string.IsNullOrWhiteSpace(componentId) || _settings is null
             ? null
-            : settings.GetComponentLayout(componentId);
+            : _settings.GetComponentLayout(componentId);
 
-        _componentId = componentId;
-
-        if (ReferenceEquals(_layout, layout))
+        if (string.Equals(_componentId, componentId, StringComparison.Ordinal)
+            && ReferenceEquals(_sourceLayout, live)
+            && _layout is not null)
         {
             RaiseAll();
             return;
         }
 
+        _componentId = componentId;
+        _sourceLayout = live;
         if (_layout is not null) _layout.PropertyChanged -= OnLayoutPropertyChanged;
-        _layout = layout;
+        _layout = live is null ? null : SettingsLayoutNormalizer.CloneLayout(live);
         if (_layout is not null) _layout.PropertyChanged += OnLayoutPropertyChanged;
 
         RaiseAll();
+    }
+
+    private void CommitDraft()
+    {
+        if (_layout is null || string.IsNullOrWhiteSpace(_componentId)) return;
+        _settingsService?.TryUpdate(settings =>
+        {
+            var live = settings.GetOrAddComponentLayout(_componentId);
+            SettingsLayoutNormalizer.CopyLayoutValues(_layout, live);
+        }, out _);
     }
 
     public bool IsSticker => !string.IsNullOrWhiteSpace(_componentId)
@@ -141,8 +169,19 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
 
     public void Reset()
     {
-        _layout?.Reset();
-        if (IsCustomText && _layout is not null) _layout.TextAlignment = 1;
+        if (_layout is null) return;
+        _suppressCommit = true;
+        try
+        {
+            _layout.Reset();
+            if (IsCustomText) _layout.TextAlignment = 1;
+        }
+        finally
+        {
+            _suppressCommit = false;
+        }
+
+        CommitDraft();
         RaiseAll();
     }
 
@@ -318,7 +357,7 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
         get
         {
             var hex = string.IsNullOrWhiteSpace(_layout?.FontColor)
-                ? Plugin.Settings?.FontColor
+                ? _settings?.FontColor
                 : _layout.FontColor;
             return Color.TryParse(hex, out var color) ? color : Colors.White;
         }
@@ -345,6 +384,7 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
     {
         if (_refreshing) return;
         RaiseAll();
+        if (!_suppressCommit) CommitDraft();
     }
 
     private void RaiseAll()

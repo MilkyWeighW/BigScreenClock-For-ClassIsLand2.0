@@ -1,15 +1,17 @@
-using System.IO;
 using System.Text;
-using Avalonia.Controls;
-using Avalonia.Interactivity;
-using Avalonia.Platform.Storage;
 using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.Services;
 
 namespace LargeScreenClockRevived.Settings;
 
-public partial class SettingsPage
+public sealed partial class SettingsPageViewModel
 {
+    public AsyncCommand SavePresetCommand { get; private set; } = null!;
+    public AsyncCommand ApplyPresetCommand { get; private set; } = null!;
+    public AsyncCommand DeletePresetCommand { get; private set; } = null!;
+    public AsyncCommand ExportPresetCommand { get; private set; } = null!;
+    public AsyncCommand ImportPresetCommand { get; private set; } = null!;
+
     public IReadOnlyList<SettingsPreset> PresetOptions => _settings.Presets.ToList();
 
     private SettingsPreset? _selectedPreset;
@@ -21,7 +23,7 @@ public partial class SettingsPage
         {
             if (ReferenceEquals(_selectedPreset, value)) return;
             _selectedPreset = value;
-            OnPropertyChanged(nameof(SelectedPreset));
+            OnPropertyChanged();
             OnPropertyChanged(nameof(HasSelectedPreset));
         }
     }
@@ -38,7 +40,7 @@ public partial class SettingsPage
             var next = value ?? "";
             if (string.Equals(_newPresetName, next, StringComparison.Ordinal)) return;
             _newPresetName = next;
-            OnPropertyChanged(nameof(NewPresetName));
+            OnPropertyChanged();
         }
     }
 
@@ -51,16 +53,16 @@ public partial class SettingsPage
         {
             if (string.Equals(_presetHint, value, StringComparison.Ordinal)) return;
             _presetHint = value;
-            OnPropertyChanged(nameof(PresetHint));
+            OnPropertyChanged();
         }
     }
 
-    private void SavePreset_Click(object? sender, RoutedEventArgs e)
+    private Task SavePresetAsync()
     {
         if (!_presetService.TrySaveCurrent(NewPresetName, out var preset, out var error))
         {
             PresetHint = error ?? "保存失败";
-            return;
+            return Task.CompletedTask;
         }
 
         NewPresetName = "";
@@ -68,43 +70,42 @@ public partial class SettingsPage
         OnPropertyChanged(nameof(PresetOptions));
         SelectedPreset = _settings.Presets.FirstOrDefault(p =>
             string.Equals(p.Name, preset!.Name, StringComparison.Ordinal)) ?? preset;
+        return Task.CompletedTask;
     }
 
-    private void ApplyPreset_Click(object? sender, RoutedEventArgs e)
+    private Task ApplyPresetAsync()
     {
-        if (SelectedPreset is null) return;
-
+        if (SelectedPreset is null) return Task.CompletedTask;
         if (!_presetService.TryApply(SelectedPreset, out var error))
         {
             PresetHint = error ?? "套用失败";
-            return;
+            return Task.CompletedTask;
         }
 
-        RefreshComponentItemsAfterReset();
+        ReloadComponentItemsFromSettings();
         HitokotoService.Restart();
         OnPropertyChanged(string.Empty);
         PresetHint = "已套用";
-
-        try { _previewViewModel?.RefreshForPreview(); }
-        catch { }
+        Preview.RefreshNow();
+        return Task.CompletedTask;
     }
 
-    private void DeletePreset_Click(object? sender, RoutedEventArgs e)
+    private Task DeletePresetAsync()
     {
-        if (SelectedPreset is not { } preset) return;
-
+        if (SelectedPreset is not { } preset) return Task.CompletedTask;
         if (!_presetService.TryDelete(preset, out var error))
         {
             PresetHint = error ?? "删除失败";
-            return;
+            return Task.CompletedTask;
         }
 
         SelectedPreset = _settings.Presets.FirstOrDefault();
         PresetHint = "已删除";
         OnPropertyChanged(nameof(PresetOptions));
+        return Task.CompletedTask;
     }
 
-    private async void ExportPreset_Click(object? sender, RoutedEventArgs e)
+    private async Task ExportPresetAsync()
     {
         if (SelectedPreset is not { } preset)
         {
@@ -114,20 +115,9 @@ public partial class SettingsPage
 
         try
         {
-            if (TopLevel.GetTopLevel(this) is not { } top) return;
             var fileName = SafeFileName(preset.Name);
-            var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-            {
-                Title = "导出预设",
-                SuggestedFileName = fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
-                    ? fileName
-                    : fileName + ".json",
-                FileTypeChoices =
-                [
-                    new FilePickerFileType("预设文件") { Patterns = ["*.json"] },
-                ],
-            });
-            var path = file?.TryGetLocalPath();
+            if (!fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) fileName += ".json";
+            var path = await _fileDialogs.SaveFileAsync("导出预设", fileName, ["*.json"]);
             if (string.IsNullOrWhiteSpace(path)) return;
 
             await File.WriteAllTextAsync(path, PresetStore.Export(preset), new UTF8Encoding(false));
@@ -140,26 +130,16 @@ public partial class SettingsPage
         }
     }
 
-    private async void ImportPreset_Click(object? sender, RoutedEventArgs e)
+    private async Task ImportPresetAsync()
     {
         try
         {
-            if (TopLevel.GetTopLevel(this) is not { } top) return;
-            var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "导入预设",
-                AllowMultiple = true,
-                FileTypeFilter =
-                [
-                    new FilePickerFileType("预设文件") { Patterns = ["*.json"] },
-                ],
-            });
-            if (files.Count == 0) return;
+            var paths = await _fileDialogs.OpenFilesAsync("导入预设", ["*.json"]);
+            if (paths.Count == 0) return;
 
             var imported = new List<SettingsPreset>();
-            foreach (var file in files)
+            foreach (var path in paths)
             {
-                var path = file.TryGetLocalPath();
                 if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) continue;
                 var text = await File.ReadAllTextAsync(path);
                 var fallback = Path.GetFileNameWithoutExtension(path);

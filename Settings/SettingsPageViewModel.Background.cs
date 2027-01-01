@@ -1,13 +1,11 @@
-
-
-using Avalonia.Controls;
-using Avalonia.Platform.Storage;
 using LargeScreenClockRevived.Models;
 
 namespace LargeScreenClockRevived.Settings;
 
-public partial class SettingsPage
+public sealed partial class SettingsPageViewModel
 {
+    public AsyncCommand PickBackgroundImageCommand { get; private set; } = null!;
+    public AsyncCommand ClearBackgroundImageCommand { get; private set; } = null!;
 
     public BackdropLayerSettings BaseLayer => _settings.BaseLayer;
 
@@ -18,12 +16,9 @@ public partial class SettingsPage
         {
             var clamped = Math.Clamp(value, 0, (int)BackgroundKind.CurrentScreen);
             if (_settings.BackgroundKind == clamped) return;
-
-            _settings.BackgroundKind = clamped;
-            OnPropertyChanged(nameof(BackgroundKindIndex));
-
+            Commit(s => s.BackgroundKind = clamped);
+            OnPropertyChanged();
             NotifyBackgroundKindVisibility();
-            SchedulePreviewSync();
         }
     }
 
@@ -60,16 +55,17 @@ public partial class SettingsPage
             if (IsCurrentScreenBackground)
             {
                 if (Math.Abs(_settings.CurrentScreenZoom - next) < 0.001) return;
-                _settings.CurrentScreenZoom = next;
+                Commit(s => s.CurrentScreenZoom = next);
             }
             else
             {
                 if (Math.Abs(_settings.WallpaperZoom - next) < 0.001) return;
-                _settings.WallpaperZoom = next;
+                Commit(s => s.WallpaperZoom = next);
             }
-            OnPropertyChanged(nameof(BackgroundZoom));
+
+            OnPropertyChanged();
             OnPropertyChanged(nameof(BackgroundZoomText));
-            SchedulePreviewSync();
+            Preview.ScheduleRefresh();
         }
     }
 
@@ -81,10 +77,10 @@ public partial class SettingsPage
         set
         {
             if (Math.Abs(_settings.WallpaperBlurRadius - value) < 0.01) return;
-            _settings.WallpaperBlurRadius = value;
-            OnPropertyChanged(nameof(WallpaperBlurRadius));
+            Commit(s => s.WallpaperBlurRadius = value);
+            OnPropertyChanged();
             OnPropertyChanged(nameof(WallpaperBlurRadiusText));
-            SchedulePreviewSync();
+            Preview.ScheduleRefresh();
         }
     }
 
@@ -96,8 +92,8 @@ public partial class SettingsPage
         set
         {
             if (Math.Abs(_settings.AnimationSpeed - value) < 0.005) return;
-            _settings.AnimationSpeed = value;
-            OnPropertyChanged(nameof(AnimationSpeed));
+            Commit(s => s.AnimationSpeed = value);
+            OnPropertyChanged();
             OnPropertyChanged(nameof(AnimationSpeedText));
         }
     }
@@ -105,11 +101,22 @@ public partial class SettingsPage
     public string AnimationSpeedText => $"{_settings.AnimationSpeed:0.00}×";
 
     public string BackgroundImageSummary
-            => BackgroundImageStore.ResolvePath(_settings.BackgroundImageFile) is null
-                ? "未选择"
-                : _settings.BackgroundImageFile;
+        => BackgroundImageStore.ResolvePath(_settings.BackgroundImageFile) is null
+            ? "未选择"
+            : _settings.BackgroundImageFile;
 
-    public string BackgroundImageHint { get; private set; } = "图片会复制到配置目录";
+    private string _backgroundImageHint = "图片会复制到配置目录";
+
+    public string BackgroundImageHint
+    {
+        get => _backgroundImageHint;
+        private set
+        {
+            if (string.Equals(_backgroundImageHint, value, StringComparison.Ordinal)) return;
+            _backgroundImageHint = value;
+            OnPropertyChanged();
+        }
+    }
 
     public int BackgroundImageStretchIndex
     {
@@ -117,59 +124,45 @@ public partial class SettingsPage
         set
         {
             if (_settings.BackgroundImageStretch == value) return;
-            _settings.BackgroundImageStretch = value;
-            OnPropertyChanged(nameof(BackgroundImageStretchIndex));
-            SchedulePreviewSync();
+            Commit(s => s.BackgroundImageStretch = value);
+            OnPropertyChanged();
         }
     }
 
-    private async void PickBackgroundImage_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private async Task PickBackgroundImageAsync()
     {
         try
         {
-            if (TopLevel.GetTopLevel(this) is not { } top) return;
-
-            var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "选择背景图片",
-                AllowMultiple = false,
-                FileTypeFilter =
-                [
-                    new FilePickerFileType("图片")
-                    {
-                        Patterns = ["*.jpg", "*.jpeg", "*.png", "*.bmp", "*.webp", "*.gif"],
-                    },
-                ],
-            });
-
-            if (files.Count == 0) return;
-            var source = files[0].TryGetLocalPath();
+            var source = await _fileDialogs.OpenFileAsync(
+                "选择背景图片",
+                ["*.jpg", "*.jpeg", "*.png", "*.bmp", "*.webp", "*.gif"]);
             if (string.IsNullOrWhiteSpace(source) || !File.Exists(source)) return;
 
             var imported = await Task.Run(() => BackgroundImageStore.Import(source, "background"));
-            _settings.BackgroundImageFile = imported;
+            Commit(s => s.BackgroundImageFile = imported);
             BackgroundImageHint = Path.GetFileName(source);
             NotifyBackgroundChanged();
         }
         catch (Exception ex)
         {
             BackgroundImageHint = "导入失败：" + ex.Message;
-            OnPropertyChanged(nameof(BackgroundImageHint));
         }
     }
 
-    private void ClearBackgroundImage_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private Task ClearBackgroundImageAsync()
     {
-        BackgroundImageStore.Clear(_settings);
+        BackgroundImageStore.ClearFile();
+        Commit(s => s.BackgroundImageFile = "");
         BackgroundImageHint = "已清除";
         NotifyBackgroundChanged();
+        return Task.CompletedTask;
     }
 
     private void NotifyBackgroundChanged()
     {
         OnPropertyChanged(nameof(BackgroundImageSummary));
         OnPropertyChanged(nameof(BackgroundImageHint));
-        RefreshBackgroundPreview();
+        Preview.ScheduleRefresh();
     }
 
     public double BackgroundDim
@@ -178,10 +171,10 @@ public partial class SettingsPage
         set
         {
             if (Math.Abs(_settings.BackgroundDim - value) < 0.01) return;
-            _settings.BackgroundDim = value;
-            OnPropertyChanged(nameof(BackgroundDim));
+            Commit(s => s.BackgroundDim = value);
+            OnPropertyChanged();
             OnPropertyChanged(nameof(BackgroundDimText));
-            RefreshBackgroundPreview();
+            Preview.ScheduleRefresh();
         }
     }
 

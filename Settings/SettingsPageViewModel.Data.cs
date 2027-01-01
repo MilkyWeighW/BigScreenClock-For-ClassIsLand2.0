@@ -1,24 +1,31 @@
-
-
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
 using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.Services;
 
 namespace LargeScreenClockRevived.Settings;
 
-public partial class SettingsPage
+public sealed partial class SettingsPageViewModel
 {
+    public AsyncCommand RefreshCamerasCommand { get; private set; } = null!;
+    public AsyncCommand RefreshMicrophonesCommand { get; private set; } = null!;
+    public AsyncCommand TestClockCommand { get; private set; } = null!;
+    public AsyncCommand OpenLogFolderCommand { get; private set; } = null!;
 
     public ObservableCollection<CameraDeviceItem> CameraDevices { get; } = new();
+
+    private string _cameraHint = "";
 
     public string CameraHint
     {
         get => _cameraHint;
         private set
         {
+            if (string.Equals(_cameraHint, value, StringComparison.Ordinal)) return;
             _cameraHint = value;
-            OnPropertyChanged(nameof(CameraHint));
+            OnPropertyChanged();
             OnPropertyChanged(nameof(HasCameraHint));
         }
     }
@@ -28,11 +35,11 @@ public partial class SettingsPage
     private async Task LoadCameraDevicesAsync()
     {
         var service = _cameraService;
-        var devices = await Task.Run(() => service?.EnumerateDevices() ?? new List<CameraDevice>());
+        var devices = await Task.Run(() => service.EnumerateDevices());
         ApplyCameraDevices(service, devices);
     }
 
-    private void ApplyCameraDevices(CameraActivityService? service, List<CameraDevice> devices)
+    private void ApplyCameraDevices(CameraActivityService service, List<CameraDevice> devices)
     {
         CameraDevices.Clear();
         if (devices.Count == 0)
@@ -43,44 +50,45 @@ public partial class SettingsPage
 
         if (!_settings.CameraListFilled)
         {
-            _settings.MonitoredCameras.Clear();
-            foreach (var d in devices)
-                _settings.MonitoredCameras.Add(new MonitoredCamera(d.Name, d.SymbolicLink).ToSettingValue());
-            _settings.CameraListFilled = true;
-            Plugin.SaveSettings();
+            Commit(s =>
+            {
+                s.MonitoredCameras.Clear();
+                foreach (var d in devices)
+                    s.MonitoredCameras.Add(new MonitoredCamera(d.Name, d.SymbolicLink).ToSettingValue());
+                s.CameraListFilled = true;
+            });
         }
 
         var displayNames = CameraDeviceNaming.DisplayNames(devices);
         for (var i = 0; i < devices.Count; i++)
         {
             var d = devices[i];
-            CameraDevices.Add(new CameraDeviceItem(d, displayNames[i], IsMonitored(d.Name, d.SymbolicLink), this));
+            CameraDevices.Add(new CameraDeviceItem(
+                d,
+                displayNames[i],
+                IsMonitored(d.Name, d.SymbolicLink),
+                OnCameraSelectionChanged));
         }
 
-        CameraHint = service?.LastError ?? "";
+        CameraHint = service.LastError ?? "";
     }
+
+    private void OnCameraSelectionChanged(CameraDeviceItem _) => SaveCameraSelection();
 
     private bool IsMonitored(string name, string link)
             => _settings.MonitoredCameras
                 .Select(MonitoredCamera.Parse)
                 .Any(m => m.Matches(name, link));
 
-    internal void SaveCameraSelection()
+    private void SaveCameraSelection()
     {
-        _settings.MonitoredCameras.Clear();
-        foreach (var d in CameraDevices.Where(d => d.IsSelected))
-            _settings.MonitoredCameras.Add(d.SettingValue);
-        _settings.CameraListFilled = true;
-        Plugin.SaveSettings();
-    }
-
-    public async void RefreshCameras_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => await LoadCameraDevicesAsync();
-
-    public void TestButton_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        try { _clockSessionController.Show(); }
-        catch { }
+        Commit(s =>
+        {
+            s.MonitoredCameras.Clear();
+            foreach (var d in CameraDevices.Where(d => d.IsSelected))
+                s.MonitoredCameras.Add(d.SettingValue);
+            s.CameraListFilled = true;
+        });
     }
 
     private const double ThresholdMin = 0.001;
@@ -95,78 +103,85 @@ public partial class SettingsPage
         get => Math.Log10(_settings.DecibelQuietThreshold);
         set
         {
-            _settings.DecibelQuietThreshold = Math.Clamp(Math.Pow(10, value), ThresholdMin, ThresholdMax);
-            ClampThresholds();
-            NotifyThresholdsChanged();
+            var next = Math.Clamp(Math.Pow(10, value), ThresholdMin, ThresholdMax);
+            CommitThresholds(s => s.DecibelQuietThreshold = next);
         }
     }
+
     public double DecibelGoodThresholdIndex
     {
         get => Math.Log10(_settings.DecibelGoodThreshold);
         set
         {
-            _settings.DecibelGoodThreshold = Math.Clamp(Math.Pow(10, value), ThresholdMin, ThresholdMax);
-            ClampThresholds();
-            NotifyThresholdsChanged();
+            var next = Math.Clamp(Math.Pow(10, value), ThresholdMin, ThresholdMax);
+            CommitThresholds(s => s.DecibelGoodThreshold = next);
         }
     }
+
     public double DecibelNormalThresholdIndex
     {
         get => Math.Log10(_settings.DecibelNormalThreshold);
         set
         {
-            _settings.DecibelNormalThreshold = Math.Clamp(Math.Pow(10, value), ThresholdMin, ThresholdMax);
-            ClampThresholds();
-            NotifyThresholdsChanged();
+            var next = Math.Clamp(Math.Pow(10, value), ThresholdMin, ThresholdMax);
+            CommitThresholds(s => s.DecibelNormalThreshold = next);
         }
     }
+
     public double DecibelNoisyThresholdIndex
     {
         get => Math.Log10(_settings.DecibelNoisyThreshold);
         set
         {
-            _settings.DecibelNoisyThreshold = Math.Clamp(Math.Pow(10, value), ThresholdMin, ThresholdMax);
-            ClampThresholds();
-            NotifyThresholdsChanged();
+            var next = Math.Clamp(Math.Pow(10, value), ThresholdMin, ThresholdMax);
+            CommitThresholds(s => s.DecibelNoisyThreshold = next);
         }
     }
 
     public string DecibelQuietThresholdText
     {
-        get => _settings.DecibelQuietThreshold.ToString("F4");
-        set { SetThreshold(nameof(DecibelQuietThresholdText), value, v => _settings.DecibelQuietThreshold = v); }
+        get => _settings.DecibelQuietThreshold.ToString("F4", CultureInfo.InvariantCulture);
+        set => SetThreshold(value, (s, v) => s.DecibelQuietThreshold = v);
     }
+
     public string DecibelGoodThresholdText
     {
-        get => _settings.DecibelGoodThreshold.ToString("F4");
-        set { SetThreshold(nameof(DecibelGoodThresholdText), value, v => _settings.DecibelGoodThreshold = v); }
+        get => _settings.DecibelGoodThreshold.ToString("F4", CultureInfo.InvariantCulture);
+        set => SetThreshold(value, (s, v) => s.DecibelGoodThreshold = v);
     }
+
     public string DecibelNormalThresholdText
     {
-        get => _settings.DecibelNormalThreshold.ToString("F4");
-        set { SetThreshold(nameof(DecibelNormalThresholdText), value, v => _settings.DecibelNormalThreshold = v); }
+        get => _settings.DecibelNormalThreshold.ToString("F4", CultureInfo.InvariantCulture);
+        set => SetThreshold(value, (s, v) => s.DecibelNormalThreshold = v);
     }
+
     public string DecibelNoisyThresholdText
     {
-        get => _settings.DecibelNoisyThreshold.ToString("F4");
-        set { SetThreshold(nameof(DecibelNoisyThresholdText), value, v => _settings.DecibelNoisyThreshold = v); }
+        get => _settings.DecibelNoisyThreshold.ToString("F4", CultureInfo.InvariantCulture);
+        set => SetThreshold(value, (s, v) => s.DecibelNoisyThreshold = v);
     }
 
-    private void SetThreshold(string propName, string value, Action<double> setter)
+    private void SetThreshold(string? value, Action<PluginSettings, double> apply)
     {
-        if (double.TryParse(value, out var v))
+        if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            && !double.TryParse(value, out parsed))
+            return;
+
+        var clamped = Math.Clamp(parsed, ThresholdMin, ThresholdMax);
+        CommitThresholds(s => apply(s, clamped));
+    }
+
+    private void CommitThresholds(Action<PluginSettings> apply)
+    {
+        Commit(s =>
         {
-            setter(Math.Clamp(v, ThresholdMin, ThresholdMax));
-            ClampThresholds();
-            NotifyThresholdsChanged();
-        }
-    }
-
-    private void ClampThresholds()
-    {
-        _settings.DecibelGoodThreshold = Math.Max(_settings.DecibelGoodThreshold, _settings.DecibelQuietThreshold);
-        _settings.DecibelNormalThreshold = Math.Max(_settings.DecibelNormalThreshold, _settings.DecibelGoodThreshold);
-        _settings.DecibelNoisyThreshold = Math.Max(_settings.DecibelNoisyThreshold, _settings.DecibelNormalThreshold);
+            apply(s);
+            s.DecibelGoodThreshold = Math.Max(s.DecibelGoodThreshold, s.DecibelQuietThreshold);
+            s.DecibelNormalThreshold = Math.Max(s.DecibelNormalThreshold, s.DecibelGoodThreshold);
+            s.DecibelNoisyThreshold = Math.Max(s.DecibelNoisyThreshold, s.DecibelNormalThreshold);
+        });
+        NotifyThresholdsChanged();
     }
 
     private void NotifyThresholdsChanged()
@@ -189,11 +204,13 @@ public partial class SettingsPage
         get => _settings.NoisySustainSeconds;
         set
         {
-            _settings.NoisySustainSeconds = value;
-            OnPropertyChanged(nameof(NoisySustainSeconds));
+            if (Math.Abs(_settings.NoisySustainSeconds - value) < 0.001) return;
+            Commit(s => s.NoisySustainSeconds = value);
+            OnPropertyChanged();
             OnPropertyChanged(nameof(NoisySustainSecondsText));
         }
     }
+
     public string NoisySustainSecondsText => $"{_settings.NoisySustainSeconds:0.#} 秒";
 
     public double FallWindowSeconds
@@ -201,11 +218,13 @@ public partial class SettingsPage
         get => _settings.FallWindowSeconds;
         set
         {
-            _settings.FallWindowSeconds = value;
-            OnPropertyChanged(nameof(FallWindowSeconds));
+            if (Math.Abs(_settings.FallWindowSeconds - value) < 0.001) return;
+            Commit(s => s.FallWindowSeconds = value);
+            OnPropertyChanged();
             OnPropertyChanged(nameof(FallWindowSecondsText));
         }
     }
+
     public string FallWindowSecondsText => $"{_settings.FallWindowSeconds:0.#} 秒";
 
     public double SamplingIntervalSeconds
@@ -213,11 +232,13 @@ public partial class SettingsPage
         get => _settings.SamplingIntervalSeconds;
         set
         {
-            _settings.SamplingIntervalSeconds = value;
-            OnPropertyChanged(nameof(SamplingIntervalSeconds));
+            if (Math.Abs(_settings.SamplingIntervalSeconds - value) < 0.0001) return;
+            Commit(s => s.SamplingIntervalSeconds = value);
+            OnPropertyChanged();
             OnPropertyChanged(nameof(SamplingIntervalSecondsText));
         }
     }
+
     public string SamplingIntervalSecondsText => $"{_settings.SamplingIntervalSeconds:0.##} 秒";
 
     public bool SkipFirst3Min
@@ -225,8 +246,9 @@ public partial class SettingsPage
         get => _settings.SkipFirst3Min;
         set
         {
-            _settings.SkipFirst3Min = value;
-            OnPropertyChanged(nameof(SkipFirst3Min));
+            if (_settings.SkipFirst3Min == value) return;
+            Commit(s => s.SkipFirst3Min = value);
+            OnPropertyChanged();
             OnPropertyChanged(nameof(SkipFirstMinutes));
         }
     }
@@ -236,11 +258,13 @@ public partial class SettingsPage
         get => _settings.SkipFirstMinutes;
         set
         {
-            _settings.SkipFirstMinutes = value;
-            OnPropertyChanged(nameof(SkipFirstMinutes));
+            if (_settings.SkipFirstMinutes == value) return;
+            Commit(s => s.SkipFirstMinutes = value);
+            OnPropertyChanged();
             OnPropertyChanged(nameof(SkipFirstMinutesText));
         }
     }
+
     public string SkipFirstMinutesText => $"{_settings.SkipFirstMinutes} 分钟";
 
     public bool EnableNoiseDebugLog
@@ -248,8 +272,9 @@ public partial class SettingsPage
         get => _settings.EnableNoiseDebugLog;
         set
         {
-            _settings.EnableNoiseDebugLog = value;
-            OnPropertyChanged(nameof(EnableNoiseDebugLog));
+            if (_settings.EnableNoiseDebugLog == value) return;
+            Commit(s => s.EnableNoiseDebugLog = value);
+            OnPropertyChanged();
         }
     }
 
@@ -258,11 +283,13 @@ public partial class SettingsPage
         get => _settings.LogRetentionDays;
         set
         {
-            _settings.LogRetentionDays = value;
-            OnPropertyChanged(nameof(LogRetentionDays));
+            if (_settings.LogRetentionDays == value) return;
+            Commit(s => s.LogRetentionDays = value);
+            OnPropertyChanged();
             OnPropertyChanged(nameof(LogRetentionDaysText));
         }
     }
+
     public string LogRetentionDaysText => $"{_settings.LogRetentionDays} 天";
 
     public bool LogKeepByDuration
@@ -270,8 +297,8 @@ public partial class SettingsPage
         get => _settings.LogKeepByDuration;
         set
         {
-            if (!value) return;
-            _settings.LogKeepByDuration = true;
+            if (!value || _settings.LogKeepByDuration) return;
+            Commit(s => s.LogKeepByDuration = true);
             NotifyLogKeepChanged();
         }
     }
@@ -281,8 +308,8 @@ public partial class SettingsPage
         get => !_settings.LogKeepByDuration;
         set
         {
-            if (!value) return;
-            _settings.LogKeepByDuration = false;
+            if (!value || !_settings.LogKeepByDuration) return;
+            Commit(s => s.LogKeepByDuration = false);
             NotifyLogKeepChanged();
         }
     }
@@ -304,9 +331,18 @@ public partial class SettingsPage
         get => _settings.LogKeepByDuration ? _settings.LogKeepMinutes : _settings.LogKeepMinKb;
         set
         {
-            if (_settings.LogKeepByDuration) _settings.LogKeepMinutes = (int)value;
-            else _settings.LogKeepMinKb = (int)value;
-            OnPropertyChanged(nameof(LogKeepValue));
+            if (_settings.LogKeepByDuration)
+            {
+                if (_settings.LogKeepMinutes == (int)value) return;
+                Commit(s => s.LogKeepMinutes = (int)value);
+            }
+            else
+            {
+                if (_settings.LogKeepMinKb == (int)value) return;
+                Commit(s => s.LogKeepMinKb = (int)value);
+            }
+
+            OnPropertyChanged();
             OnPropertyChanged(nameof(LogKeepValueText));
         }
     }
@@ -318,28 +354,36 @@ public partial class SettingsPage
     public string LogKeepValueText => _settings.LogKeepByDuration
         ? $"{_settings.LogKeepMinutes} 分钟" : $"{_settings.LogKeepMinKb} KB";
 
-    public void OpenLogFolder_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void OpenLogFolder()
     {
-        try
+        if (string.IsNullOrEmpty(_configFolder)) return;
+        Directory.CreateDirectory(_configFolder);
+        Process.Start(new ProcessStartInfo
         {
-            var dir = Plugin.ConfigFolder;
-            if (string.IsNullOrEmpty(dir)) return;
-            Directory.CreateDirectory(dir);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = dir,
-                UseShellExecute = true
-            });
-        }
-        catch { }
+            FileName = _configFolder,
+            UseShellExecute = true,
+        });
     }
 }
 
-public class CameraDeviceItem : INotifyPropertyChanged
+public sealed class CameraDeviceItem : INotifyPropertyChanged
 {
-    private readonly SettingsPage _parent;
+    private readonly Action<CameraDeviceItem> _onChanged;
     private readonly CameraDevice _device;
     private bool _isSelected;
+
+    public CameraDeviceItem(
+        CameraDevice device,
+        string displayName,
+        bool isSelected,
+        Action<CameraDeviceItem> onChanged)
+    {
+        _device = device;
+        _onChanged = onChanged;
+        Name = displayName;
+        PathTip = device.SymbolicLink.Length == 0 ? device.Name : device.SymbolicLink;
+        _isSelected = isSelected;
+    }
 
     public string Name { get; }
 
@@ -355,19 +399,9 @@ public class CameraDeviceItem : INotifyPropertyChanged
             if (_isSelected == value) return;
             _isSelected = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
-            _parent.SaveCameraSelection();
+            _onChanged(this);
         }
-    }
-
-    public CameraDeviceItem(CameraDevice device, string displayName, bool isSelected, SettingsPage parent)
-    {
-        _device = device;
-        Name = displayName;
-        PathTip = device.SymbolicLink.Length == 0 ? device.Name : device.SymbolicLink;
-        _isSelected = isSelected;
-        _parent = parent;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 }
-

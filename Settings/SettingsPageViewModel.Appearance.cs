@@ -1,27 +1,20 @@
-
-
-using System.ComponentModel;
 using Avalonia.Media;
-using Avalonia.Styling;
 using LargeScreenClockRevived.Helpers;
 using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.Services;
 
 namespace LargeScreenClockRevived.Settings;
 
-public partial class SettingsPage
+public sealed partial class SettingsPageViewModel
 {
-
-    private bool CiIsDark => ActualThemeVariant != ThemeVariant.Light;
-
     public int DateStyleIndex
     {
         get => _settings.DateStyle;
         set
         {
             if (_settings.DateStyle == value) return;
-            _settings.DateStyle = value;
-            OnPropertyChanged(nameof(DateStyleIndex));
+            Commit(s => s.DateStyle = value);
+            OnPropertyChanged();
             OnPropertyChanged(nameof(IsClassicalDateStyle));
         }
     }
@@ -34,8 +27,8 @@ public partial class SettingsPage
         set
         {
             if (string.Equals(_settings.ClassicalDateTemplate, value, StringComparison.Ordinal)) return;
-            _settings.ClassicalDateTemplate = value ?? "";
-            OnPropertyChanged(nameof(ClassicalDateTemplate));
+            Commit(s => s.ClassicalDateTemplate = value ?? "");
+            OnPropertyChanged();
         }
     }
 
@@ -47,8 +40,8 @@ public partial class SettingsPage
         set
         {
             if (Math.Abs(_settings.VolumeBarWidthPercent - value) < 0.01) return;
-            _settings.VolumeBarWidthPercent = value;
-            OnPropertyChanged(nameof(VolumeBarWidthPercent));
+            Commit(s => s.VolumeBarWidthPercent = value);
+            OnPropertyChanged();
             OnPropertyChanged(nameof(VolumeBarWidthPercentText));
         }
     }
@@ -61,8 +54,8 @@ public partial class SettingsPage
         set
         {
             if (_settings.ShowClockColon == value) return;
-            _settings.ShowClockColon = value;
-            OnPropertyChanged(nameof(ShowClockColon));
+            Commit(s => s.ShowClockColon = value);
+            OnPropertyChanged();
         }
     }
 
@@ -72,17 +65,18 @@ public partial class SettingsPage
         set
         {
             if (_settings.BackgroundSectionExpanded == value) return;
-            _settings.BackgroundSectionExpanded = value;
-            OnPropertyChanged(nameof(IsBackgroundSectionExpanded));
+            Commit(s => s.BackgroundSectionExpanded = value);
+            OnPropertyChanged();
         }
     }
 
-    private void RefreshBackgroundPreview() => SchedulePreviewSync();
+    private void RefreshBackgroundPreview() => Preview.ScheduleRefresh();
 
     private void ApplyThemeFromSettings()
     {
+        ClockThemeApplier.Apply(_settings, _darkTheme);
         NotifyAllColorsChanged();
-        SchedulePreviewSync();
+        Preview.ScheduleRefresh();
     }
 
     private void NotifyAllColorsChanged()
@@ -107,37 +101,37 @@ public partial class SettingsPage
     public bool ShowReminderPanel
     {
         get => _settings.ShowReminderPanel;
-        set { _settings.ShowReminderPanel = value; OnPropertyChanged(nameof(ShowReminderPanel)); }
+        set { if (_settings.ShowReminderPanel == value) return; Commit(s => s.ShowReminderPanel = value); OnPropertyChanged(); }
     }
 
     public bool ShowWeatherReminder
     {
         get => _settings.ShowWeatherReminder;
-        set { _settings.ShowWeatherReminder = value; OnPropertyChanged(nameof(ShowWeatherReminder)); }
+        set { if (_settings.ShowWeatherReminder == value) return; Commit(s => s.ShowWeatherReminder = value); OnPropertyChanged(); }
     }
 
     public bool ShowAlertsReminder
     {
         get => _settings.ShowAlertsReminder;
-        set { _settings.ShowAlertsReminder = value; OnPropertyChanged(nameof(ShowAlertsReminder)); }
+        set { if (_settings.ShowAlertsReminder == value) return; Commit(s => s.ShowAlertsReminder = value); OnPropertyChanged(); }
     }
 
     public bool ShowTextReminder
     {
         get => _settings.ShowTextReminder;
-        set { _settings.ShowTextReminder = value; OnPropertyChanged(nameof(ShowTextReminder)); }
+        set { if (_settings.ShowTextReminder == value) return; Commit(s => s.ShowTextReminder = value); OnPropertyChanged(); }
     }
 
     public bool ShowRainReminder
     {
         get => _settings.ShowRainReminder;
-        set { _settings.ShowRainReminder = value; OnPropertyChanged(nameof(ShowRainReminder)); }
+        set { if (_settings.ShowRainReminder == value) return; Commit(s => s.ShowRainReminder = value); OnPropertyChanged(); }
     }
 
     public bool ShowCameraReminder
     {
         get => _settings.ShowCameraReminder;
-        set { _settings.ShowCameraReminder = value; OnPropertyChanged(nameof(ShowCameraReminder)); }
+        set { if (_settings.ShowCameraReminder == value) return; Commit(s => s.ShowCameraReminder = value); OnPropertyChanged(); }
     }
 
     public double CameraAlertFontSize
@@ -147,8 +141,8 @@ public partial class SettingsPage
         {
             if (Math.Abs(_settings.CameraAlertFontSize - value) < 0.01) return;
             BeginLayoutAdjust();
-            _settings.CameraAlertFontSize = value;
-            OnPropertyChanged(nameof(CameraAlertFontSize));
+            Commit(s => s.CameraAlertFontSize = value);
+            OnPropertyChanged();
             OnPropertyChanged(nameof(CameraAlertFontSizeText));
         }
     }
@@ -158,33 +152,29 @@ public partial class SettingsPage
     public bool ShowEarthquakeReminder
     {
         get => _settings.ShowEarthquakeReminder;
-        set { _settings.ShowEarthquakeReminder = value; OnPropertyChanged(nameof(ShowEarthquakeReminder)); }
+        set { if (_settings.ShowEarthquakeReminder == value) return; Commit(s => s.ShowEarthquakeReminder = value); OnPropertyChanged(); }
     }
+
+    private bool _quakeAvailable;
 
     public bool ShowEarthquakePluginHint => !_quakeAvailable;
 
     private bool CheckEarthquakePlugin()
     {
-        try
-        {
-            return _earthquakeReader.IsAvailable();
-        }
-        catch
-        {
-            return false;
-        }
+        try { return _earthquakeReader.IsAvailable(); }
+        catch { return false; }
     }
 
     public bool ShowEmojiSubtitles
     {
         get => _settings.ShowEmojiSubtitles;
-        set { _settings.ShowEmojiSubtitles = value; OnPropertyChanged(nameof(ShowEmojiSubtitles)); }
+        set { if (_settings.ShowEmojiSubtitles == value) return; Commit(s => s.ShowEmojiSubtitles = value); OnPropertyChanged(); }
     }
 
     public bool ShowTrayMenuEntry
     {
         get => _settings.ShowTrayMenuEntry;
-        set { _settings.ShowTrayMenuEntry = value; OnPropertyChanged(nameof(ShowTrayMenuEntry)); }
+        set { if (_settings.ShowTrayMenuEntry == value) return; Commit(s => s.ShowTrayMenuEntry = value); OnPropertyChanged(); }
     }
 
     public string HitokotoApiUrl
@@ -194,8 +184,8 @@ public partial class SettingsPage
         {
             var next = (value ?? "").Trim();
             if (string.Equals(_settings.HitokotoApiUrl, next, StringComparison.Ordinal)) return;
-            _settings.HitokotoApiUrl = next;
-            OnPropertyChanged(nameof(HitokotoApiUrl));
+            Commit(s => s.HitokotoApiUrl = next);
+            OnPropertyChanged();
             HitokotoService.Restart();
         }
     }
@@ -207,8 +197,8 @@ public partial class SettingsPage
         {
             var next = value ?? "";
             if (string.Equals(_settings.HitokotoSeparator, next, StringComparison.Ordinal)) return;
-            _settings.HitokotoSeparator = next;
-            OnPropertyChanged(nameof(HitokotoSeparator));
+            Commit(s => s.HitokotoSeparator = next);
+            OnPropertyChanged();
             HitokotoService.Restart();
         }
     }
@@ -220,8 +210,8 @@ public partial class SettingsPage
         {
             var next = Math.Clamp(value, 0, 1);
             if (_settings.HitokotoOverflowMode == next) return;
-            _settings.HitokotoOverflowMode = next;
-            OnPropertyChanged(nameof(HitokotoOverflowMode));
+            Commit(s => s.HitokotoOverflowMode = next);
+            OnPropertyChanged();
             OnPropertyChanged(nameof(IsHitokotoRetryMode));
             HitokotoService.Restart();
         }
@@ -236,8 +226,8 @@ public partial class SettingsPage
         {
             var next = Math.Clamp((int)Math.Round(value), 10, 120);
             if (_settings.HitokotoMaxLength == next) return;
-            _settings.HitokotoMaxLength = next;
-            OnPropertyChanged(nameof(HitokotoMaxLength));
+            Commit(s => s.HitokotoMaxLength = next);
+            OnPropertyChanged();
             OnPropertyChanged(nameof(HitokotoMaxLengthText));
             HitokotoService.Restart();
         }
@@ -248,7 +238,7 @@ public partial class SettingsPage
     public bool PauseWhenMinimized
     {
         get => _settings.PauseWhenMinimized;
-        set { _settings.PauseWhenMinimized = value; OnPropertyChanged(nameof(PauseWhenMinimized)); }
+        set { if (_settings.PauseWhenMinimized == value) return; Commit(s => s.PauseWhenMinimized = value); OnPropertyChanged(); }
     }
 
     public int MinimizePauseMinutes
@@ -256,8 +246,9 @@ public partial class SettingsPage
         get => _settings.MinimizePauseMinutes;
         set
         {
-            _settings.MinimizePauseMinutes = value;
-            OnPropertyChanged(nameof(MinimizePauseMinutes));
+            if (_settings.MinimizePauseMinutes == value) return;
+            Commit(s => s.MinimizePauseMinutes = value);
+            OnPropertyChanged();
             OnPropertyChanged(nameof(MinimizePauseMinutesText));
         }
     }
@@ -279,21 +270,15 @@ public partial class SettingsPage
                 ? ""
                 : (value ?? "");
             if (string.Equals(_settings.GlobalFontFamily, family, StringComparison.Ordinal)) return;
-            _settings.GlobalFontFamily = family;
-            OnPropertyChanged(nameof(GlobalFontFamilyOption));
+            Commit(s => s.GlobalFontFamily = family);
+            OnPropertyChanged();
         }
     }
 
     public Color RainColorValue
     {
         get => DisplayColor(_settings.RainColor);
-        set
-        {
-            _settings.RainColor = value.ToString();
-            OnPropertyChanged(nameof(RainColorValue));
-            OnPropertyChanged(nameof(RainColorBrush));
-            OnPropertyChanged(nameof(RainColorHex));
-        }
+        set { Commit(s => s.RainColor = value.ToString()); NotifyColor(nameof(RainColorValue), nameof(RainColorBrush), nameof(RainColorHex)); }
     }
 
     private static Color DisplayColor(string hex)
@@ -305,49 +290,30 @@ public partial class SettingsPage
     public Color BackgroundColorValue
     {
         get => DisplayColor(_settings.BackgroundColor);
-        set
-        {
-            _settings.BackgroundColor = value.ToString();
-            OnPropertyChanged(nameof(BackgroundColorValue));
-            OnPropertyChanged(nameof(BackgroundColorBrush));
-            OnPropertyChanged(nameof(BackgroundColorHex));
-        }
+        set { Commit(s => s.BackgroundColor = value.ToString()); NotifyColor(nameof(BackgroundColorValue), nameof(BackgroundColorBrush), nameof(BackgroundColorHex)); }
     }
 
     public Color FontColorValue
     {
         get => DisplayColor(_settings.FontColor);
-        set
-        {
-            _settings.FontColor = value.ToString();
-            OnPropertyChanged(nameof(FontColorValue));
-            OnPropertyChanged(nameof(FontColorBrush));
-            OnPropertyChanged(nameof(FontColorHex));
-        }
+        set { Commit(s => s.FontColor = value.ToString()); NotifyColor(nameof(FontColorValue), nameof(FontColorBrush), nameof(FontColorHex)); }
     }
 
     public Color ProgressColorValue
     {
         get => DisplayColor(_settings.ProgressColor);
-        set
-        {
-            _settings.ProgressColor = value.ToString();
-            OnPropertyChanged(nameof(ProgressColorValue));
-            OnPropertyChanged(nameof(ProgressColorBrush));
-            OnPropertyChanged(nameof(ProgressColorHex));
-        }
+        set { Commit(s => s.ProgressColor = value.ToString()); NotifyColor(nameof(ProgressColorValue), nameof(ProgressColorBrush), nameof(ProgressColorHex)); }
     }
 
     public Color NoiseTitleColorValue
     {
         get => DisplayColor(_settings.NoiseTitleColor);
-        set
-        {
-            _settings.NoiseTitleColor = value.ToString();
-            OnPropertyChanged(nameof(NoiseTitleColorValue));
-            OnPropertyChanged(nameof(NoiseTitleColorBrush));
-            OnPropertyChanged(nameof(NoiseTitleColorHex));
-        }
+        set { Commit(s => s.NoiseTitleColor = value.ToString()); NotifyColor(nameof(NoiseTitleColorValue), nameof(NoiseTitleColorBrush), nameof(NoiseTitleColorHex)); }
+    }
+
+    private void NotifyColor(params string[] names)
+    {
+        foreach (var name in names) OnPropertyChanged(name);
     }
 
     public IBrush BackgroundColorBrush => new SolidColorBrush(BackgroundColorValue);
@@ -358,7 +324,6 @@ public partial class SettingsPage
     public string ProgressColorHex => ToHexRgb(ProgressColorValue);
     public IBrush NoiseTitleColorBrush => new SolidColorBrush(NoiseTitleColorValue);
     public string NoiseTitleColorHex => ToHexRgb(NoiseTitleColorValue);
-
     public IBrush RainColorBrush => new SolidColorBrush(RainColorValue);
     public string RainColorHex => ToHexRgb(RainColorValue);
 

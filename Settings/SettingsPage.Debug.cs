@@ -9,26 +9,6 @@ namespace LargeScreenClockRevived.Settings;
 
 public partial class SettingsPage
 {
-    public bool DebugShowComponentOutlines
-    {
-        get => _settings.DebugShowComponentOutlines;
-        set
-        {
-            _settings.DebugShowComponentOutlines = value;
-            OnPropertyChanged(nameof(DebugShowComponentOutlines));
-        }
-    }
-
-    public bool DebugWindowedMode
-    {
-        get => _settings.DebugWindowedMode;
-        set
-        {
-            _settings.DebugWindowedMode = value;
-            OnPropertyChanged(nameof(DebugWindowedMode));
-        }
-    }
-
     private void InstallDebugSettings()
     {
         var panel = new StackPanel { Spacing = 8, Margin = new Thickness(0, 12, 0, 0) };
@@ -41,11 +21,11 @@ public partial class SettingsPage
         panel.Children.Add(CreateDebugToggle(
             "组件渲染区域标记",
             "显示名称与实际尺寸，全屏中可按 F9 切换",
-            nameof(DebugShowComponentOutlines)));
+            nameof(SettingsPageViewModel.DebugShowComponentOutlines)));
         panel.Children.Add(CreateDebugToggle(
             "窗口化显示",
             "可移动、可缩放窗口，全屏中可按 F8 切换",
-            nameof(DebugWindowedMode)));
+            nameof(SettingsPageViewModel.DebugWindowedMode)));
         RunSettingsPanel.Children.Insert(0, panel);
     }
 
@@ -63,7 +43,7 @@ public partial class SettingsPage
 
         var toggle = new ToggleSwitch { VerticalAlignment = VerticalAlignment.Center };
         toggle.Bind(ToggleSwitch.IsCheckedProperty,
-            new Binding(propertyName) { Source = this, Mode = BindingMode.TwoWay });
+            new Binding(propertyName) { Source = _viewModel, Mode = BindingMode.TwoWay });
         Grid.SetColumn(toggle, 1);
         grid.Children.Add(toggle);
         return grid;

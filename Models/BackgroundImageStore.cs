@@ -98,11 +98,7 @@ public static class BackgroundImageStore
         return name;
     }
 
-    public static void Clear(PluginSettings settings)
-    {
-        RemoveExisting();
-        settings.BackgroundImageFile = "";
-    }
+    public static void ClearFile() => RemoveExisting();
 
     private const int ToneSampleWidth = 48;
 

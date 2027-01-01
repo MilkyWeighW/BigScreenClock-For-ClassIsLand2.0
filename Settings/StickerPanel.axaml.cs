@@ -5,7 +5,9 @@ using System.Runtime.CompilerServices;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using LargeScreenClockRevived.Models;
+using LargeScreenClockRevived.Services;
 
 namespace LargeScreenClockRevived.Settings;
 
@@ -23,7 +25,8 @@ public partial class StickerPanel : UserControl
     protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        _viewModel.Attach(Plugin.Settings);
+        var page = this.FindAncestorOfType<SettingsPage>();
+        _viewModel.Attach(page?.ViewModel.Settings ?? Plugin.Settings, page?.ViewModel.SettingsService);
     }
 
     protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
@@ -93,6 +96,7 @@ public partial class StickerPanel : UserControl
 public sealed class StickerPanelViewModel : INotifyPropertyChanged
 {
     private PluginSettings? _settings;
+    private SettingsService? _settingsService;
     private string _hint = "";
 
     private readonly HashSet<ImageInstance> _hookedInstances = new();
@@ -112,16 +116,18 @@ public sealed class StickerPanelViewModel : INotifyPropertyChanged
         }
     }
 
-    public void Attach(PluginSettings? settings)
+    public void Attach(PluginSettings? settings, SettingsService? settingsService = null)
     {
         if (ReferenceEquals(_settings, settings))
         {
+            _settingsService = settingsService;
             Refresh();
             return;
         }
 
         Detach();
         _settings = settings;
+        _settingsService = settingsService;
         if (_settings is null) return;
 
         _settings.PropertyChanged -= OnSettingsPropertyChanged;

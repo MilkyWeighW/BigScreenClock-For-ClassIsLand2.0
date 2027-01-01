@@ -1,26 +1,19 @@
-
-
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
-using System.IO;
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
-using Avalonia.Interactivity;
-using Avalonia.Platform.Storage;
 using ClassIsland.Core.Controls;
 using LargeScreenClockRevived.Models;
+using LargeScreenClockRevived.Services;
 using FluentAvalonia.UI.Controls;
 
 namespace LargeScreenClockRevived.Settings;
 
-public partial class SettingsPage
+public sealed partial class SettingsPageViewModel
 {
-
     public ObservableCollection<ComponentSettingItem> ComponentItems { get; } = new();
-
     public ObservableCollection<ComponentSettingItem> EnabledItems { get; } = new();
-
     public ObservableCollection<ComponentSettingItem> DisabledItems { get; } = new();
 
     private ComponentSettingItem? _selectedComponent;
@@ -32,7 +25,7 @@ public partial class SettingsPage
         {
             if (ReferenceEquals(_selectedComponent, value)) return;
             _selectedComponent = value;
-            OnPropertyChanged(nameof(SelectedComponent));
+            OnPropertyChanged();
             OnPropertyChanged(nameof(HasSelectedComponent));
             OnPropertyChanged(nameof(SelectedOrderText));
             RaiseSelectionFlags();
@@ -85,156 +78,114 @@ public partial class SettingsPage
         }
     }
 
+    private bool _suppressListRebuild;
+    private bool _suppressLayoutCommit;
+    private bool _rebuildingItems;
+
     private void InitializeComponentItems()
     {
-        foreach (var item in ComponentItems)
-        {
-            item.Layout.PropertyChanged -= OnComponentLayoutChanged;
-            item.DetachLayout();
-        }
-        ComponentItems.Clear();
-
-        AddCatalogComponentItems();
-        AddStickerComponentItems();
-
-        RebuildLists();
-
-        Loaded += (_, _) =>
-                {
-                    HookComponentLayouts();
-
-                    _settings.PropertyChanged -= OnComponentsSettingsChanged;
-                    _settings.PropertyChanged += OnComponentsSettingsChanged;
-                };
-        Unloaded += (_, _) =>
-        {
-            UnhookComponentLayouts();
-            _settings.PropertyChanged -= OnComponentsSettingsChanged;
-        };
+        ReloadComponentItemsFromSettings();
     }
 
-    private void AddCatalogComponentItems()
+    private void ReloadComponentItemsFromSettings()
     {
-        for (var i = 0; i < ComponentCatalog.All.Count; i++)
+        if (_rebuildingItems) return;
+        _rebuildingItems = true;
+        try
         {
-            var descriptor = ComponentCatalog.All[i];
-            ComponentItems.Add(new ComponentSettingItem(descriptor, _settings.GetComponentLayout(descriptor.Id), i));
-        }
-    }
+            foreach (var item in ComponentItems) item.DetachLayout();
+            ComponentItems.Clear();
 
-    private void AddStickerComponentItems()
-    {
-        for (var i = 0; i < _settings.ImageInstances.Count; i++)
+            for (var i = 0; i < ComponentCatalog.All.Count; i++)
+            {
+                var descriptor = ComponentCatalog.All[i];
+                AddDraftItem(descriptor, i);
+            }
+
+            for (var i = 0; i < _settings.ImageInstances.Count; i++)
+            {
+                var instance = _settings.ImageInstances[i];
+                var descriptor = new ComponentDescriptor(
+                    instance.ComponentId,
+                    "贴纸 " + (i + 1),
+                    "自定义图片",
+                    "\uE9B2");
+                AddDraftItem(descriptor, ComponentCatalog.All.Count + i);
+            }
+
+            RebuildLists();
+        }
+        finally
         {
-            var instance = _settings.ImageInstances[i];
-            var descriptor = new ComponentDescriptor(
-                instance.ComponentId,
-                "贴纸 " + (i + 1),
-                "自定义图片",
-                "\uE9B2");
-            ComponentItems.Add(new ComponentSettingItem(
-                descriptor,
-                _settings.GetComponentLayout(instance.ComponentId),
-                ComponentCatalog.All.Count + i));
+            _rebuildingItems = false;
         }
     }
 
-    private void OnComponentsSettingsChanged(object? sender, PropertyChangedEventArgs e)
+    private void AddDraftItem(ComponentDescriptor descriptor, int catalogIndex)
     {
-        if (e.PropertyName is not nameof(PluginSettings.ImageInstances)) return;
-        RefreshStickerComponentItems();
+        var live = _settings.GetComponentLayout(descriptor.Id);
+        var draft = SettingsLayoutNormalizer.CloneLayout(live);
+        var item = new ComponentSettingItem(descriptor, draft, catalogIndex, OnDraftLayoutChanged);
+        ComponentItems.Add(item);
+    }
+
+    private void OnDraftLayoutChanged(ComponentSettingItem item, string? propertyName)
+    {
+        if (_suppressLayoutCommit || _rebuildingItems) return;
+
+        if (propertyName is nameof(ComponentLayout.Enabled) or nameof(ComponentLayout.Order))
+        {
+            Commit(item.Descriptor.Id);
+            RebuildLists();
+            return;
+        }
+
+        Commit(item.Descriptor.Id);
+    }
+
+    private void Commit(string componentId)
+    {
+        var item = ComponentItems.FirstOrDefault(x =>
+            string.Equals(x.Descriptor.Id, componentId, StringComparison.Ordinal));
+        if (item is null) return;
+
+        Commit(s =>
+        {
+            var live = s.GetOrAddComponentLayout(item.Descriptor.Id);
+            SettingsLayoutNormalizer.CopyLayoutValues(item.Layout, live);
+        });
+    }
+
+    private void CommitAllDraftLayouts()
+    {
+        var snapshots = ComponentItems.ToList();
+        Commit(s =>
+        {
+            foreach (var item in snapshots)
+            {
+                var live = s.GetOrAddComponentLayout(item.Descriptor.Id);
+                SettingsLayoutNormalizer.CopyLayoutValues(item.Layout, live);
+            }
+        });
     }
 
     private void RefreshStickerComponentItems()
     {
-        if (_suppressListRebuild) return;
+        if (_suppressListRebuild || _rebuildingItems) return;
 
         var expected = _settings.ImageInstances.Select(instance => instance.ComponentId).ToList();
         var current = ComponentItems.Where(IsStickerItem).Select(item => item.Descriptor.Id).ToList();
         if (expected.SequenceEqual(current)) return;
 
-        foreach (var item in ComponentItems.Where(IsStickerItem).ToList())
-        {
-            item.Layout.PropertyChanged -= OnComponentLayoutChanged;
-            item.DetachLayout();
-        }
-        foreach (var item in ComponentItems.Where(IsStickerItem).ToList())
-            ComponentItems.Remove(item);
-
-        AddStickerComponentItems();
-        if (_layoutsHooked)
-        {
-            foreach (var item in ComponentItems.Where(IsStickerItem))
-            {
-                item.Layout.PropertyChanged += OnComponentLayoutChanged;
-                item.AttachLayout();
-            }
-        }
-
-        RebuildLists();
+        ReloadComponentItemsFromSettings();
     }
 
     private static bool IsStickerItem(ComponentSettingItem item)
         => ComponentIds.TryGetImageInstanceId(item.Descriptor.Id, out _);
 
-    private void RefreshComponentItemsAfterReset()
-    {
-        foreach (var item in ComponentItems)
-        {
-            item.Layout.PropertyChanged -= OnComponentLayoutChanged;
-            item.DetachLayout();
-        }
-        ComponentItems.Clear();
-
-        AddCatalogComponentItems();
-        AddStickerComponentItems();
-
-        _layoutsHooked = false;
-        RebuildLists();
-        HookComponentLayouts();
-    }
-
-    private bool _layoutsHooked;
-    private void HookComponentLayouts()
-    {
-        if (_layoutsHooked) return;
-        foreach (var item in ComponentItems)
-        {
-            item.Layout.PropertyChanged += OnComponentLayoutChanged;
-            item.AttachLayout();
-        }
-        _layoutsHooked = true;
-    }
-
-    private void UnhookComponentLayouts()
-    {
-        if (!_layoutsHooked) return;
-        foreach (var item in ComponentItems)
-        {
-            item.Layout.PropertyChanged -= OnComponentLayoutChanged;
-            item.DetachLayout();
-        }
-        _layoutsHooked = false;
-    }
-
-    private void OnComponentLayoutChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (_suppressListRebuild) return;
-        switch (e.PropertyName)
-        {
-            case nameof(ComponentLayout.Enabled):
-            case nameof(ComponentLayout.Order):
-                RebuildLists();
-                break;
-        }
-    }
-
-    private bool _suppressListRebuild;
-
     private void RebuildLists()
     {
         var previous = SelectedComponent;
-
         var ordered = ComponentItems
             .OrderBy(EffectiveOrder)
             .ThenBy(item => item.CatalogIndex)
@@ -251,15 +202,15 @@ public partial class SettingsPage
         OnPropertyChanged(nameof(HasDisabledItems));
 
         SelectedComponent = previous is not null && enabled.Contains(previous)
-                    ? previous
-                    : PickNear(ordered, enabled, previous);
+            ? previous
+            : PickNear(ordered, enabled, previous);
         OnPropertyChanged(nameof(SelectedOrderText));
     }
 
     private static ComponentSettingItem? PickNear(
-            IReadOnlyList<ComponentSettingItem> ordered,
-            IReadOnlyList<ComponentSettingItem> enabled,
-            ComponentSettingItem? previous)
+        IReadOnlyList<ComponentSettingItem> ordered,
+        IReadOnlyList<ComponentSettingItem> enabled,
+        ComponentSettingItem? previous)
     {
         if (enabled.Count == 0) return null;
         if (previous is null) return enabled[0];
@@ -297,9 +248,9 @@ public partial class SettingsPage
         }
     }
 
-    private void AddComponent_Click(object? sender, RoutedEventArgs e)
+    public void AddComponent(ComponentSettingItem? item)
     {
-        if (sender is not Control { DataContext: ComponentSettingItem item }) return;
+        if (item is null) return;
 
         var maxOrder = ComponentItems
             .Where(other => !ReferenceEquals(other, item))
@@ -307,7 +258,9 @@ public partial class SettingsPage
             .DefaultIfEmpty(-1)
             .Max();
 
+        var previousSuppress = _suppressLayoutCommit;
         _suppressListRebuild = true;
+        _suppressLayoutCommit = true;
         try
         {
             item.Layout.Order = maxOrder + 1;
@@ -316,23 +269,37 @@ public partial class SettingsPage
         finally
         {
             _suppressListRebuild = false;
+            _suppressLayoutCommit = previousSuppress;
         }
 
+        CommitAllDraftLayouts();
         RebuildLists();
         SelectedComponent = item;
     }
 
-    private void ResetComponent_Click(object? sender, RoutedEventArgs e)
+    public void ResetComponent(ComponentSettingItem? item)
     {
-        var target = (sender as Control)?.DataContext as ComponentSettingItem ?? SelectedComponent;
-        target?.Layout.Reset();
+        item ??= SelectedComponent;
+        if (item is null) return;
+
+        var previousSuppress = _suppressLayoutCommit;
+        _suppressLayoutCommit = true;
+        try
+        {
+            item.Layout.Reset();
+            if (string.Equals(item.Descriptor.Id, ViewModels.FullScreenClockViewModel.CustomTextComponentId,
+                    StringComparison.Ordinal))
+                item.Layout.TextAlignment = 1;
+        }
+        finally
+        {
+            _suppressLayoutCommit = previousSuppress;
+        }
+
+        Commit(item.Descriptor.Id);
     }
 
-    private void MoveEarlier_Click(object? sender, RoutedEventArgs e) => MoveSelectedComponent(-1);
-
-    private void MoveLater_Click(object? sender, RoutedEventArgs e) => MoveSelectedComponent(+1);
-
-    private void MoveSelectedComponent(int delta)
+    public void MoveSelectedComponent(int delta)
     {
         if (SelectedComponent is null) return;
 
@@ -355,7 +322,9 @@ public partial class SettingsPage
         reordered.RemoveAt(from);
         reordered.Insert(to, moved);
 
+        var previousSuppress = _suppressLayoutCommit;
         _suppressListRebuild = true;
+        _suppressLayoutCommit = true;
         try
         {
             var order = 0;
@@ -370,45 +339,44 @@ public partial class SettingsPage
         finally
         {
             _suppressListRebuild = false;
+            _suppressLayoutCommit = previousSuppress;
         }
 
+        CommitAllDraftLayouts();
         RebuildLists();
         SelectedComponent = moved;
     }
-
 }
 
 public sealed class ComponentSettingItem : INotifyPropertyChanged
 {
-    public ComponentSettingItem(ComponentDescriptor descriptor, ComponentLayout layout, int catalogIndex)
+    private readonly Action<ComponentSettingItem, string?>? _onLayoutChanged;
+
+    public ComponentSettingItem(
+        ComponentDescriptor descriptor,
+        ComponentLayout layout,
+        int catalogIndex,
+        Action<ComponentSettingItem, string?>? onLayoutChanged = null)
     {
         Descriptor = descriptor;
         Layout = layout;
         CatalogIndex = catalogIndex;
-
+        _onLayoutChanged = onLayoutChanged;
         IconSource = new FluentIconSource(descriptor.Glyph);
-
         AttachLayout();
     }
 
     public ComponentDescriptor Descriptor { get; }
-
     public ComponentLayout Layout { get; }
-
     public int CatalogIndex { get; }
-
     public IconSource IconSource { get; }
-
     public string Name => Descriptor.Name;
-
     public string Description => Descriptor.Description;
-
     public string Glyph => Descriptor.Glyph;
 
     public double ScalePercent
     {
         get => Layout.Scale * 100;
-
         set => Layout.Scale = SnapPercent(Math.Clamp(value, ComponentLayout.MinScale * 100, ComponentLayout.MaxScale * 100)) / 100;
     }
 
@@ -527,6 +495,8 @@ public sealed class ComponentSettingItem : INotifyPropertyChanged
                 OnPropertyChanged(nameof(OpacityPercentText));
                 break;
         }
+
+        _onLayoutChanged?.Invoke(this, e.PropertyName);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

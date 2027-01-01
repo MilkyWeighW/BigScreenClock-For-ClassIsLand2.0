@@ -1,12 +1,11 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
 using LargeScreenClockRevived.Services;
 
 namespace LargeScreenClockRevived.Settings;
 
-public partial class SettingsPage
+public sealed partial class SettingsPageViewModel
 {
     public ObservableCollection<MicrophoneOption> MicrophoneOptions { get; } = new();
 
@@ -34,9 +33,12 @@ public partial class SettingsPage
                 && string.Equals(_settings.MicrophoneDeviceName, name, StringComparison.Ordinal))
                 return;
 
-            _settings.MicrophoneDeviceName = name;
-            _settings.MicrophoneDeviceId = value.Id;
-            OnPropertyChanged(nameof(SelectedMicrophoneOption));
+            Commit(s =>
+            {
+                s.MicrophoneDeviceName = name;
+                s.MicrophoneDeviceId = value.Id;
+            });
+            OnPropertyChanged();
             OnPropertyChanged(nameof(MicrophoneLabel));
         }
     }
@@ -63,14 +65,12 @@ public partial class SettingsPage
 
     private void SubscribeMicrophoneEvents()
     {
-        if (_decibelService is null) return;
         _decibelService.PropertyChanged -= OnDecibelPropertyChanged;
         _decibelService.PropertyChanged += OnDecibelPropertyChanged;
     }
 
     private void UnsubscribeMicrophoneEvents()
     {
-        if (_decibelService is null) return;
         _decibelService.PropertyChanged -= OnDecibelPropertyChanged;
     }
 
@@ -80,25 +80,21 @@ public partial class SettingsPage
             or nameof(DecibelMeterService.IsMonitoring)))
             return;
 
+        if (!_active) return;
         Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(MicrophoneLabel)));
-    }
-
-    private void RefreshMicrophones_Click(object? sender, RoutedEventArgs e)
-    {
-        RefreshMicrophoneOptions();
     }
 }
 
 public sealed class MicrophoneOption
 {
-    public int Id { get; }
-    public string Name { get; }
-
     public MicrophoneOption(int id, string name)
     {
         Id = id;
         Name = name;
     }
+
+    public int Id { get; }
+    public string Name { get; }
 
     public override string ToString() => Name;
 }
