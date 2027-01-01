@@ -14,14 +14,17 @@ namespace LargeScreenClockRevived.Views;
 
 public partial class FullScreenClockWindow : Window
 {
-    public const int FadeDurationBaseMs = 480;
+    /// <summary>默认动画速率下的入场/退场时长：0.75s。</summary>
+    public const int FadeDurationBaseMs = 750;
 
     private const int TopmostGuardIntervalMs = 2000;
 
     private DispatcherTimer? _hideCursorTimer;
     private DispatcherTimer? _fadeTimer;
 
-    private static readonly Easing FadeEasing = new QuadraticEaseIn();
+    // 入场与退场都使用非线性缓动；缩放与透明度共用同一条缓动曲线，保持同步。
+    private static readonly Easing EnterEasing = new CubicEaseOut();
+    private static readonly Easing ExitEasing = new CubicEaseIn();
 
     private bool _isFadingOut;
     private int _enterFadeGeneration;
@@ -173,8 +176,8 @@ public partial class FullScreenClockWindow : Window
     public bool CancelHideFade()
     {
         if (!_isFadingOut) return false;
-        var from = GetBackgroundProgress();
-        StartBackgroundTransition(from, 1, CurrentFadeDurationMs(), null);
+        var from = GetAnimationProgress();
+        StartAnimationTransition(from, 1, CurrentFadeDurationMs(), null);
         return true;
     }
 
@@ -248,18 +251,22 @@ public partial class FullScreenClockWindow : Window
             }
             else
             {
-                SetBackgroundProgress(1);
+                SetAnimationProgress(1);
             }
             return;
         }
 
-        SetBackgroundProgress(0);
+        SetAnimationProgress(0);
         var duration = CurrentFadeDurationMs();
-        StartBackgroundTransition(0, 1, duration, null);
+        StartAnimationTransition(0, 1, duration, null);
     }
 
+    /// <summary>按默认动画速率归一化：默认配置下时长正好是 0.75s，调速设置按比例缩短/延长。</summary>
     public static int FadeDurationMs(double animationSpeed)
-        => (int)Math.Round(FadeDurationBaseMs / Math.Clamp(animationSpeed, 0.5, 2.0));
+    {
+        var speed = Math.Clamp(animationSpeed, 0.5, 2.0);
+        return (int)Math.Round(FadeDurationBaseMs * PluginSettings.DefaultAnimationSpeed / speed);
+    }
 
     private int CurrentFadeDurationMs()
         => FadeDurationMs(_windowSettings.AnimationSpeed);
@@ -271,29 +278,29 @@ public partial class FullScreenClockWindow : Window
 
         if (!IsVisible)
         {
-            SetBackgroundProgress(1);
+            SetAnimationProgress(1);
             Hide();
             Surface?.ReleaseHiddenResources();
             return;
         }
 
-        var from = GetBackgroundProgress();
-        StartBackgroundTransition(from, 0, CurrentFadeDurationMs(), () =>
+        var from = GetAnimationProgress();
+        StartAnimationTransition(from, 0, CurrentFadeDurationMs(), () =>
         {
             Hide();
             Surface?.ReleaseHiddenResources();
         });
     }
 
-    private double GetBackgroundProgress() => Surface?.BackgroundAnimationProgress ?? Opacity;
+    private double GetAnimationProgress() => Surface?.AnimationProgress ?? Opacity;
 
-    private void SetBackgroundProgress(double value)
+    private void SetAnimationProgress(double value)
     {
-        if (Surface is { } surface) surface.SetBackgroundAnimationProgress(value);
+        if (Surface is { } surface) surface.SetAnimationProgress(value);
         else Opacity = value;
     }
 
-    private void StartBackgroundTransition(double from, double to, int durationMs, Action? completed)
+    private void StartAnimationTransition(double from, double to, int durationMs, Action? completed)
     {
         _fadeTimer?.Stop();
         _fadeTimer = null;
@@ -301,10 +308,11 @@ public partial class FullScreenClockWindow : Window
         from = Math.Clamp(from, 0, 1);
         to = Math.Clamp(to, 0, 1);
         _isFadingOut = to <= 0;
+        var easing = to >= from ? EnterEasing : ExitEasing;
 
         void SetFade(double value)
         {
-            SetBackgroundProgress(value);
+            SetAnimationProgress(value);
         }
 
         if (durationMs <= 0)
@@ -331,7 +339,7 @@ public partial class FullScreenClockWindow : Window
         {
             var elapsed = (DateTime.UtcNow - start).TotalMilliseconds;
             var t = Math.Clamp(elapsed / durationMs, 0, 1);
-            var eased = FadeEasing.Ease(t);
+            var eased = easing.Ease(t);
             SetFade(from + (to - from) * eased);
 
             if (t < 1) return;

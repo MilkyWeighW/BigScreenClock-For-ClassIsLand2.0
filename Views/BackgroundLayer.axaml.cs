@@ -24,7 +24,18 @@ public partial class BackgroundLayer : UserControl
         set => ClipBorder.CornerRadius = value;
     }
 
+    /// <summary>图片按 UniformToFill 在缩放 1.0 时刚好铺满背景（不会露黑边）。</summary>
+    public const double CoverScale = 1.0;
+
     private readonly ScaleTransform _targetScale = new(1, 1);
+
+    /// <summary>
+    /// 入场/退场进度：0 = 图片按 CoverScale 刚好铺满背景，1 = 图片达到配置的缩放比例。
+    /// 默认 1，保证设置页预览与运行中始终使用配置比例。
+    /// </summary>
+    private double _introProgress = 1.0;
+
+    private double _configuredZoom = CoverScale;
 
     private bool _attached;
     private bool _appliedOnce;
@@ -87,6 +98,34 @@ public partial class BackgroundLayer : UserControl
         ApplyCore(settings, isPreview);
     }
 
+    public double IntroProgress => _introProgress;
+
+    public double ConfiguredZoom => _configuredZoom;
+
+    /// <summary>
+    /// 设置入场/退场进度：只改变图片的缩放比例，背景层本身始终不透明且铺满，
+    /// 不通过把整层透明度归零来制造“黑屏 → 加载 → 放大”的过程。
+    /// </summary>
+    public void SetIntroProgress(double progress)
+    {
+        _introProgress = Math.Clamp(progress, 0, 1);
+        ApplyTargetScale();
+    }
+
+    /// <summary>计算入场/退场当前缩放：从刚好铺满背景的 1.0 到配置比例，始终不小于铺满比例。</summary>
+    public static double ResolveIntroScale(double configuredZoom, double progress)
+    {
+        var zoom = Math.Max(CoverScale, configuredZoom);
+        return CoverScale + (zoom - CoverScale) * Math.Clamp(progress, 0, 1);
+    }
+
+    private void ApplyTargetScale()
+    {
+        var scale = ResolveIntroScale(_configuredZoom, _introProgress);
+        _targetScale.ScaleX = scale;
+        _targetScale.ScaleY = scale;
+    }
+
     public async Task PrepareForFadeInAsync(PluginSettings settings)
     {
         if (_disposed) return;
@@ -99,7 +138,11 @@ public partial class BackgroundLayer : UserControl
         SolidFill.Transitions = null;
         PriorImage.Transitions = null;
         PriorImage.Opacity = 0;
+        Opacity = 1;
+        SetIntroProgress(0);
 
+        // 当前画面已由显示流程截取；这里等待它的模糊结果（背景图 a）完成，
+        // 确保窗口显示前 a 已就位，第一帧直接铺满背景，不再现加载。
         Apply(settings, isPreview: false);
         if (_pendingImageLoad is { } load)
         {
@@ -113,6 +156,8 @@ public partial class BackgroundLayer : UserControl
         PriorImage.Transitions = null;
         TargetImage.Opacity = (BackgroundKind)settings.BackgroundKind == BackgroundKind.SolidColor ||
                              _targetBitmap is null ? 0 : 1;
+        Opacity = 1;
+        SetIntroProgress(0);
     }
 
     private void ApplyCore(PluginSettings settings, bool isPreview)
@@ -259,13 +304,13 @@ public partial class BackgroundLayer : UserControl
 
     private void ApplyImagePresentation(PluginSettings settings, double zoom)
     {
-        _targetScale.ScaleX = zoom;
-        _targetScale.ScaleY = zoom;
+        _configuredZoom = Math.Max(CoverScale, zoom);
         TargetImage.Stretch = Stretch.UniformToFill;
         SolidFill.Background = GetSolidBrush(settings.BackgroundColor);
 
         SolidFill.Opacity = 1;
         TargetImage.Opacity = _targetBitmap is not null ? 1 : 0;
+        ApplyTargetScale();
     }
 
     private void ApplyCustomImage(PluginSettings settings)
@@ -312,8 +357,7 @@ public partial class BackgroundLayer : UserControl
             _appliedImageFile = settings.BackgroundImageFile;
         }
 
-        _targetScale.ScaleX = Math.Clamp(settings.WallpaperZoom, 1.0, 1.8);
-        _targetScale.ScaleY = Math.Clamp(settings.WallpaperZoom, 1.0, 1.8);
+        _configuredZoom = Math.Max(CoverScale, Math.Clamp(settings.WallpaperZoom, 1.0, 1.8));
         TargetImage.Stretch = settings.BackgroundImageStretch switch
         {
             1 => Stretch.Uniform,
@@ -324,6 +368,7 @@ public partial class BackgroundLayer : UserControl
         SolidFill.Background = GetSolidBrush(settings.BackgroundColor);
         SolidFill.Opacity = 1;
         TargetImage.Opacity = 1;
+        ApplyTargetScale();
     }
 
     private void ApplySolidColor(PluginSettings settings)
@@ -341,8 +386,8 @@ public partial class BackgroundLayer : UserControl
         TargetImage.Opacity = 0;
         SolidFill.Opacity = 1;
 
-        _targetScale.ScaleX = 1;
-        _targetScale.ScaleY = 1;
+        _configuredZoom = CoverScale;
+        ApplyTargetScale();
         _appliedImageFile = null;
     }
 

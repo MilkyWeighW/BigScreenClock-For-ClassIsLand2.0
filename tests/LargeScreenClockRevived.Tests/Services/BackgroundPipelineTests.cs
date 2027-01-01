@@ -1,12 +1,34 @@
 using Avalonia;
 using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.Services;
+using LargeScreenClockRevived.Views;
 using Xunit;
 
 namespace LargeScreenClockRevived.Tests.Services;
 
 public sealed class BackgroundPipelineTests
 {
+    [Fact]
+    public void IntroScaleStartsFullyCoveringAndReachesConfiguredZoomWithoutShrinkingBelowCover()
+    {
+        Assert.Equal(1.0, BackgroundLayer.ResolveIntroScale(1.24, 0), 6);
+        Assert.Equal(1.24, BackgroundLayer.ResolveIntroScale(1.24, 1), 6);
+        Assert.True(BackgroundLayer.ResolveIntroScale(1.24, 0.5) > 1.0);
+        Assert.True(BackgroundLayer.ResolveIntroScale(1.24, 0.5) < 1.24);
+        Assert.Equal(1.0, BackgroundLayer.ResolveIntroScale(0.8, 0), 6);
+        Assert.Equal(1.0, BackgroundLayer.ResolveIntroScale(0.8, 1), 6);
+        Assert.Equal(1.0, BackgroundLayer.ResolveIntroScale(1.24, -1), 6);
+        Assert.Equal(1.24, BackgroundLayer.ResolveIntroScale(1.24, 2), 6);
+    }
+
+    [Fact]
+    public void IntroAnimationDefaultsToThreeQuarterSecondAndScalesWithAnimationSpeed()
+    {
+        Assert.Equal(750, FullScreenClockWindow.FadeDurationMs(PluginSettings.DefaultAnimationSpeed));
+        Assert.True(FullScreenClockWindow.FadeDurationMs(2.0) < 750);
+        Assert.True(FullScreenClockWindow.FadeDurationMs(0.5) > 750);
+    }
+
     [Fact]
     public void CompositorRulesPreserveDownscaleAndPreviewBehavior()
     {

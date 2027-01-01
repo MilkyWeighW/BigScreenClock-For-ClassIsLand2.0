@@ -51,13 +51,11 @@ public partial class ClockSurface : UserControl
         set => SetValue(SurfaceDesignHeightProperty, value);
     }
 
-    private const double BackgroundIntroScale = 0.92;
-    private readonly ScaleTransform _backgroundScale = new(1, 1);
-    private double _backgroundProgress = 1;
+    private double _animationProgress = 1;
 
     public Control ContentLayerRoot => ContentLayer;
 
-    public double BackgroundAnimationProgress => _backgroundProgress;
+    public double AnimationProgress => _animationProgress;
 
     public new BackgroundLayer Background => BackLayer;
 
@@ -72,9 +70,6 @@ public partial class ClockSurface : UserControl
     public ClockSurface()
     {
         InitializeComponent();
-
-        BackLayer.RenderTransformOrigin = RelativePoint.Center;
-        BackLayer.RenderTransform = _backgroundScale;
 
         SizeChanged += (_, _) =>
         {
@@ -325,23 +320,29 @@ public partial class ClockSurface : UserControl
     {
         if (IsPreview) return;
 
+        // 第一帧：背景图 a 已经按刚好铺满背景的比例就位且可见，
+        // 时钟层只靠透明度 0% 隐藏，不出现黑屏或黑边。
         Opacity = 1;
-        ContentLayer.Opacity = 1;
-        SetBackgroundAnimationProgress(0);
         SyncStickerHosts();
+        SetAnimationProgress(0);
 
         if (Settings is { } settings)
             await BackLayer.PrepareForFadeInAsync(settings);
+
+        if (IsPreview) return;
+        SetAnimationProgress(0);
     }
 
-    public void SetBackgroundAnimationProgress(double progress)
+    /// <summary>
+    /// 入场/退场统一进度：0 = 时钟层完全透明、背景缩放到刚好铺满；1 = 时钟层完全显示、背景达到配置比例。
+    /// </summary>
+    public void SetAnimationProgress(double progress)
     {
         var clamped = Math.Clamp(progress, 0, 1);
-        _backgroundProgress = clamped;
-        BackLayer.Opacity = clamped;
-        var scale = BackgroundIntroScale + (1 - BackgroundIntroScale) * clamped;
-        _backgroundScale.ScaleX = scale;
-        _backgroundScale.ScaleY = scale;
+        _animationProgress = clamped;
+        ContentLayer.Opacity = clamped;
+        EarthquakeAlertLayer.Opacity = clamped;
+        BackLayer.SetIntroProgress(clamped);
     }
 
     private void ApplyComponentVisibility()
