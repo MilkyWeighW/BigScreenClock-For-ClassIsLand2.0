@@ -61,7 +61,7 @@ public class Plugin : PluginBase
         _settingsPersistence = settingsPersistence;
         var settingsService = new SettingsService(settingsPath, Settings, settingsPersistence);
         _settingsService = settingsService;
-        if (loadOutcome.WasReset)
+        if (loadOutcome.NeedsSave)
             settingsService.RequestSave();
 
         if (!_processExitHooked)

@@ -1,10 +1,11 @@
 using System.Diagnostics;
+using LargeScreenClockRevived.Helpers;
 using LargeScreenClockRevived.Models;
 using Microsoft.Extensions.Hosting;
 
 namespace LargeScreenClockRevived.Services;
 
-public sealed record SettingsLoadOutcome(PluginSettings Settings, bool WasReset);
+public sealed record SettingsLoadOutcome(PluginSettings Settings, bool WasReset, bool NeedsSave = false);
 
 public sealed class SettingsService : IDisposable
 {
@@ -64,8 +65,9 @@ public sealed class SettingsService : IDisposable
             }
         }
 
+        var themeRepaired = ClockThemeApplier.ReleaseThemeFollowedColors(settings);
         SettingsLayoutNormalizer.Normalize(settings);
-        if (wasReset) return new SettingsLoadOutcome(settings, true);
+        if (wasReset) return new SettingsLoadOutcome(settings, true, true);
 
         try { PresetStore.TrimInflatedPresets(settings); }
         catch (Exception ex)
@@ -73,7 +75,7 @@ public sealed class SettingsService : IDisposable
             Debug.WriteLine($"[SettingsService] 清理预设失败：{ex.Message}");
         }
 
-        return new SettingsLoadOutcome(settings, false);
+        return new SettingsLoadOutcome(settings, false, themeRepaired);
     }
 
     public bool TryUpdate(Action<PluginSettings> mutate, out string? error)

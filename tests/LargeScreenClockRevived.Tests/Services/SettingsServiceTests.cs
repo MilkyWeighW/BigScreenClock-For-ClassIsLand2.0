@@ -221,6 +221,39 @@ public sealed class SettingsServiceTests
     }
 
     [Fact]
+    public void LoadRestoresPreviousPaletteWhenThemeFollowingMatchesLightPalette()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "lscr-settings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path = Path.Combine(directory, "Settings.json");
+            var settings = new PluginSettings();
+            settings.DarkColors.Background = "#101010";
+            settings.DarkColors.Font = "#f0f0f0";
+            settings.BackgroundColor = settings.LightColors.Background;
+            settings.FontColor = settings.LightColors.Font;
+            settings.NoiseTitleColor = settings.LightColors.NoiseTitle;
+            settings.ProgressColor = settings.LightColors.Progress;
+            settings.RainColor = settings.LightColors.Rain;
+            settings.AppliedPaletteVariant = ClockTheme.VariantLight;
+            File.WriteAllBytes(path, SettingsStore.Serialize(settings));
+
+            var outcome = SettingsService.Load(path);
+
+            Assert.False(outcome.WasReset);
+            Assert.True(outcome.NeedsSave);
+            Assert.Equal(ClockTheme.VariantDark, outcome.Settings.AppliedPaletteVariant);
+            Assert.Equal("#101010", outcome.Settings.BackgroundColor);
+            Assert.Equal("#f0f0f0", outcome.Settings.FontColor);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void PresetServiceSavesAppliesAndDeletesWithSingleTransactions()
     {
         var (service, settings, saves, notifications) = CreateService();
