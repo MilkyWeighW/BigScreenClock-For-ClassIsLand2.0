@@ -205,6 +205,11 @@ public sealed partial class SettingsPageViewModel : INotifyPropertyChanged, IDis
         DeletePresetCommand = new AsyncCommand((_, _) => DeletePresetAsync());
         ExportPresetCommand = new AsyncCommand((_, _) => ExportPresetAsync());
         ImportPresetCommand = new AsyncCommand((_, _) => ImportPresetAsync());
+        OpenPresetsFolderCommand = new AsyncCommand((_, _) =>
+        {
+            OpenPresetsFolder();
+            return Task.CompletedTask;
+        });
         ResetAllSettingsCommand = new AsyncCommand((_, _) => ResetAllSettingsAsync());
         PickBackgroundImageCommand = new AsyncCommand((_, _) => PickBackgroundImageAsync());
         ClearBackgroundImageCommand = new AsyncCommand((_, _) => ClearBackgroundImageAsync());

@@ -52,7 +52,7 @@ public class Plugin : PluginBase
     {
         ConfigFolder = PluginConfigFolder;
 
-        var settingsPath = Path.Combine(ConfigFolder, "Settings.json");
+        var settingsPath = Path.Combine(ConfigFolder, "Settings.toml");
         var loadOutcome = SettingsService.Load(settingsPath);
         Settings = loadOutcome.Settings;
         Settings.AdjustingLayout = false;

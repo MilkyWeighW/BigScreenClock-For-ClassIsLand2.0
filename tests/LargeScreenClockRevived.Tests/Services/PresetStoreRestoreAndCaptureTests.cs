@@ -1,7 +1,8 @@
 using System.Globalization;
-using System.Text.Json;
 using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.Services;
+using Tomlyn;
+using Tomlyn.Model;
 using Xunit;
 
 namespace LargeScreenClockRevived.Tests.Services;
@@ -9,9 +10,9 @@ namespace LargeScreenClockRevived.Tests.Services;
 public sealed class PresetStoreRestoreAndCaptureTests
 {
     [Fact]
-    public void RestoreEmptyJsonUsesProductionDefaults()
+    public void RestoreKeepsDefaultsForMissingFields()
     {
-        var settings = PresetStore.Restore("{}");
+        var settings = PresetStore.Restore("showDecibelMeter = true");
 
         Assert.NotNull(settings);
         Assert.Equal(0.005, settings.DecibelQuietThreshold);
@@ -53,28 +54,26 @@ public sealed class PresetStoreRestoreAndCaptureTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    [InlineData("{")]
-    [InlineData("null")]
-    [InlineData("[]")]
+    [InlineData("windowTitle = [")]
+    [InlineData("not toml")]
     [InlineData("42")]
-    public void RestoreReturnsNullForUnusableJson(string? json)
+    [InlineData("[]")]
+    public void RestoreReturnsNullForUnusableToml(string? toml)
     {
-        Assert.Null(PresetStore.Restore(json));
+        Assert.Null(PresetStore.Restore(toml));
     }
 
     [Fact]
-    public void RestoreIsCaseInsensitiveAndKeepsDefaultsForMissingFields()
+    public void RestoreKeepsDefaultsForMissingFieldsAndIgnoresUnknownFields()
     {
-        const string json = """
-            {
-              "DECIBELNOISYTHRESHOLD": 0.09,
-              "showDecibelMeter": false,
-              "windowTitle": "custom",
-              "unknownFutureField": 123
-            }
+        const string toml = """
+            decibelNoisyThreshold = 0.09
+            showDecibelMeter = false
+            windowTitle = "custom"
+            unknownFutureField = 123
             """;
 
-        var settings = PresetStore.Restore(json);
+        var settings = PresetStore.Restore(toml);
 
         Assert.NotNull(settings);
         Assert.Equal(0.09, settings.DecibelNoisyThreshold);
@@ -91,16 +90,15 @@ public sealed class PresetStoreRestoreAndCaptureTests
             WindowTitle = "captured",
             ShowDecibelMeter = false,
         };
-        settings.Presets.Add(new SettingsPreset { Name = "nested", Json = "{}" });
+        settings.Presets.Add(new SettingsPreset { Name = "nested", Content = "" });
 
-        var json = PresetStore.Capture(settings);
-        using var document = JsonDocument.Parse(json);
-        var root = document.RootElement;
+        var toml = PresetStore.Capture(settings);
+        var root = Toml.ToModel(toml);
 
-        Assert.False(root.TryGetProperty("presets", out _));
-        Assert.False(root.TryGetProperty("Presets", out _));
-        Assert.Equal("captured", root.GetProperty("windowTitle").GetString());
-        Assert.False(root.GetProperty("showDecibelMeter").GetBoolean());
+        Assert.False(root.ContainsKey("presets"));
+        Assert.False(root.ContainsKey("Presets"));
+        Assert.Equal("captured", root["windowTitle"]);
+        Assert.Equal(false, root["showDecibelMeter"]);
     }
 
     [Fact]
@@ -112,26 +110,23 @@ public sealed class PresetStoreRestoreAndCaptureTests
             DecibelNoisyThreshold = 0.09,
             ShowDecibelMeter = false,
         };
-        source.Presets.Add(new SettingsPreset { Name = "nested", Json = "{}" });
+        source.Presets.Add(new SettingsPreset { Name = "nested", Content = "" });
         var captured = PresetStore.Capture(source);
-        var exported = PresetStore.Export(new SettingsPreset
+        var exported = PresetStore.ExportDocument(new SettingsPreset
         {
             Name = "  lesson preset  ",
-            Json = captured,
+            Content = captured,
             CreatedAt = "2026-12-31T12:34:56",
         });
 
-        using (var document = JsonDocument.Parse(exported))
-        {
-            var root = document.RootElement;
-            Assert.Equal("LargeScreenClockRevived.Preset", root.GetProperty("format").GetString());
-            Assert.Equal(1, root.GetProperty("version").GetInt32());
-            Assert.Equal("lesson preset", root.GetProperty("name").GetString());
-            Assert.Equal("2026-12-31T12:34:56", root.GetProperty("createdAt").GetString());
-            var settings = root.GetProperty("settings");
-            Assert.Equal("captured", settings.GetProperty("windowTitle").GetString());
-            Assert.False(settings.TryGetProperty("presets", out _));
-        }
+        var root = Toml.ToModel(exported);
+        Assert.Equal("LargeScreenClockRevived.Preset", root["format"]);
+        Assert.Equal(1L, root["version"]);
+        Assert.Equal("lesson preset", root["name"]);
+        Assert.Equal("2026-12-31T12:34:56", root["createdAt"]);
+        var settings = Assert.IsType<TomlTable>(root["settings"]);
+        Assert.Equal("captured", settings["windowTitle"]);
+        Assert.False(settings.ContainsKey("presets"));
 
         var imported = PresetStore.Import(exported, "fallback");
         var preset = Assert.Single(imported);
@@ -139,7 +134,7 @@ public sealed class PresetStoreRestoreAndCaptureTests
         Assert.Equal("lesson preset", preset.Name);
         Assert.Equal("2026-12-31T12:34:56", preset.CreatedAt);
 
-        var restored = PresetStore.Restore(preset.Json);
+        var restored = PresetStore.Restore(preset.Content);
         Assert.NotNull(restored);
         Assert.Equal("captured", restored.WindowTitle);
         Assert.Equal(0.09, restored.DecibelNoisyThreshold);
@@ -150,18 +145,17 @@ public sealed class PresetStoreRestoreAndCaptureTests
     [Fact]
     public void ExportUsesDefaultsForBlankMetadataAndMalformedSettings()
     {
-        var exported = PresetStore.Export(new SettingsPreset
+        var exported = PresetStore.ExportDocument(new SettingsPreset
         {
             Name = "   ",
-            Json = "{broken",
+            Content = "windowTitle = [",
             CreatedAt = "   ",
         });
 
-        using var document = JsonDocument.Parse(exported);
-        var root = document.RootElement;
-        var createdAt = root.GetProperty("createdAt").GetString() ?? "";
+        var root = Toml.ToModel(exported);
+        var createdAt = root["createdAt"] as string ?? "";
 
-        Assert.Equal("\u9884\u8BBE", root.GetProperty("name").GetString());
+        Assert.Equal("\u9884\u8BBE", root["name"]);
         Assert.NotEmpty(createdAt);
         Assert.True(DateTime.TryParseExact(
             createdAt,
@@ -169,7 +163,7 @@ public sealed class PresetStoreRestoreAndCaptureTests
             CultureInfo.InvariantCulture,
             DateTimeStyles.None,
             out _));
-        Assert.Equal(JsonValueKind.Object, root.GetProperty("settings").ValueKind);
-        Assert.Empty(root.GetProperty("settings").EnumerateObject());
+        var settings = Assert.IsType<TomlTable>(root["settings"]);
+        Assert.Empty(settings);
     }
 }

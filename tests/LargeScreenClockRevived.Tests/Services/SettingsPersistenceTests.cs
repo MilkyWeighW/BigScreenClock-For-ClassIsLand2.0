@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
-using System.Text.Json;
+using System.Text;
+using Tomlyn;
 using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.Services;
 using Xunit;
@@ -11,10 +12,10 @@ public sealed class SettingsPersistenceTests
     private static PluginSettings NewSettings(string title = "initial")
         => new() { WindowTitle = title };
 
-    private static string ReadJson(string path)
+    private static string ReadTitle(string path)
     {
-        using var document = JsonDocument.Parse(File.ReadAllText(path));
-        return document.RootElement.GetProperty("windowTitle").GetString() ?? "";
+        var model = Toml.ToModel(File.ReadAllText(path));
+        return model["windowTitle"] as string ?? "";
     }
 
     [Fact]
@@ -24,7 +25,7 @@ public sealed class SettingsPersistenceTests
         Directory.CreateDirectory(directory);
         try
         {
-            var path = Path.Combine(directory, "Settings.json");
+            var path = Path.Combine(directory, "Settings.toml");
             var settings = NewSettings();
             var writes = 0;
             var persistence = new SettingsPersistence(
@@ -51,7 +52,7 @@ public sealed class SettingsPersistenceTests
 
             Assert.True(result.Success);
             Assert.True(writes <= 2, $"expected coalesced writes, got {writes}");
-            Assert.Equal("v49", ReadJson(path));
+            Assert.Equal("v49", ReadTitle(path));
             await persistence.StopAsync(CancellationToken.None);
         }
         finally
@@ -67,7 +68,7 @@ public sealed class SettingsPersistenceTests
         Directory.CreateDirectory(directory);
         try
         {
-            var path = Path.Combine(directory, "Settings.json");
+            var path = Path.Combine(directory, "Settings.toml");
             var settings = NewSettings("one");
             var active = 0;
             var maxActive = 0;
@@ -110,7 +111,7 @@ public sealed class SettingsPersistenceTests
 
             Assert.True(result.Success);
             Assert.Equal(1, maxActive);
-            Assert.Equal("third", ReadJson(path));
+            Assert.Equal("third", ReadTitle(path));
             await persistence.StopAsync(CancellationToken.None);
         }
         finally
@@ -126,7 +127,7 @@ public sealed class SettingsPersistenceTests
         Directory.CreateDirectory(directory);
         try
         {
-            var path = Path.Combine(directory, "Settings.json");
+            var path = Path.Combine(directory, "Settings.toml");
             var settings = NewSettings();
             var attempts = 0;
             var failures = new ConcurrentQueue<SettingsSaveResult>();
@@ -171,7 +172,7 @@ public sealed class SettingsPersistenceTests
         Directory.CreateDirectory(directory);
         try
         {
-            var path = Path.Combine(directory, "Settings.json");
+            var path = Path.Combine(directory, "Settings.toml");
             var settings = NewSettings();
             var writes = 0;
             var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -197,7 +198,7 @@ public sealed class SettingsPersistenceTests
 
             Assert.All(results, result => Assert.True(result.Success));
             Assert.Equal(1, writes);
-            Assert.Equal("shared", ReadJson(path));
+            Assert.Equal("shared", ReadTitle(path));
             await persistence.StopAsync(CancellationToken.None);
         }
         finally
@@ -213,7 +214,7 @@ public sealed class SettingsPersistenceTests
         Directory.CreateDirectory(directory);
         try
         {
-            var path = Path.Combine(directory, "Settings.json");
+            var path = Path.Combine(directory, "Settings.toml");
             var settings = NewSettings("old");
             var persistence = new SettingsPersistence(
                 path,
@@ -229,7 +230,7 @@ public sealed class SettingsPersistenceTests
             stopwatch.Stop();
 
             Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(5));
-            Assert.Equal("latest", ReadJson(path));
+            Assert.Equal("latest", ReadTitle(path));
             Assert.Empty(Directory.GetFiles(directory, "*.tmp"));
         }
         finally
@@ -245,7 +246,7 @@ public sealed class SettingsPersistenceTests
         Directory.CreateDirectory(directory);
         try
         {
-            var path = Path.Combine(directory, "Settings.json");
+            var path = Path.Combine(directory, "Settings.toml");
             var settings = NewSettings("retry");
             var attempts = 0;
             var firstFailure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -279,7 +280,7 @@ public sealed class SettingsPersistenceTests
             Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(5));
             Assert.Equal(2, attempts);
             Assert.True(persistence.LastResult?.Success);
-            Assert.Equal("retry", ReadJson(path));
+            Assert.Equal("retry", ReadTitle(path));
         }
         finally
         {
@@ -294,7 +295,7 @@ public sealed class SettingsPersistenceTests
         Directory.CreateDirectory(directory);
         try
         {
-            var path = Path.Combine(directory, "Settings.json");
+            var path = Path.Combine(directory, "Settings.toml");
             var settings = NewSettings("pending");
             var persistence = new SettingsPersistence(
                 path,
@@ -305,7 +306,7 @@ public sealed class SettingsPersistenceTests
             persistence.RequestSave();
             persistence.FlushForExit();
 
-            Assert.Equal("pending", ReadJson(path));
+            Assert.Equal("pending", ReadTitle(path));
             Assert.Empty(Directory.GetFiles(directory, "*.tmp"));
             Assert.True(persistence.LastResult?.Success);
         }
@@ -322,14 +323,14 @@ public sealed class SettingsPersistenceTests
         Directory.CreateDirectory(directory);
         try
         {
-            var path = Path.Combine(directory, "Settings.json");
+            var path = Path.Combine(directory, "Settings.toml");
             var first = NewSettings("first");
             var second = NewSettings("second");
 
             SettingsStore.WriteAtomic(path, SettingsStore.Serialize(first));
             SettingsStore.WriteAtomic(path, SettingsStore.Serialize(second));
 
-            Assert.Equal("second", ReadJson(path));
+            Assert.Equal("second", ReadTitle(path));
             Assert.Empty(Directory.GetFiles(directory, "*.tmp"));
         }
         finally
@@ -345,7 +346,7 @@ public sealed class SettingsPersistenceTests
         Directory.CreateDirectory(directory);
         try
         {
-            var path = Path.Combine(directory, "Settings.json");
+            var path = Path.Combine(directory, "Settings.toml");
             var settings = NewSettings("before");
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -373,8 +374,8 @@ public sealed class SettingsPersistenceTests
 
             Assert.True(result.Success);
             Assert.NotNull(captured);
-            using var document = JsonDocument.Parse(captured!);
-            Assert.Equal("before", document.RootElement.GetProperty("windowTitle").GetString());
+            var snapshot = Toml.ToModel(Encoding.UTF8.GetString(captured!));
+            Assert.Equal("before", snapshot["windowTitle"] as string);
             await persistence.StopAsync(CancellationToken.None);
         }
         finally
@@ -390,7 +391,7 @@ public sealed class SettingsPersistenceTests
         Directory.CreateDirectory(directory);
         try
         {
-            var path = Path.Combine(directory, "Settings.json");
+            var path = Path.Combine(directory, "Settings.toml");
             var settings = NewSettings("recover");
             var attempts = 0;
             var persistence = new SettingsPersistence(
@@ -415,7 +416,7 @@ public sealed class SettingsPersistenceTests
 
             var recovered = await persistence.FlushAsync();
             Assert.True(recovered.Success);
-            Assert.Equal("recover", ReadJson(path));
+            Assert.Equal("recover", ReadTitle(path));
             await persistence.StopAsync(CancellationToken.None);
         }
         finally
@@ -431,7 +432,7 @@ public sealed class SettingsPersistenceTests
         Directory.CreateDirectory(directory);
         try
         {
-            var targetDirectory = Path.Combine(directory, "Settings.json");
+            var targetDirectory = Path.Combine(directory, "Settings.toml");
             Directory.CreateDirectory(targetDirectory);
 
             var error = Record.Exception(() => SettingsStore.WriteAtomic(

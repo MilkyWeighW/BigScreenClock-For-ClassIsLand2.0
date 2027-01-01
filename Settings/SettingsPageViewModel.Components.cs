@@ -105,7 +105,7 @@ public sealed partial class SettingsPageViewModel
                 var instance = _settings.ImageInstances[i];
                 var descriptor = new ComponentDescriptor(
                     instance.ComponentId,
-                    "贴纸 " + (i + 1),
+                    ResolveInstanceName(instance.Name, "贴纸", i),
                     "自定义图片",
                     "\uE9B2");
                 AddDraftItem(descriptor, ComponentCatalog.All.Count + i);
@@ -116,7 +116,7 @@ public sealed partial class SettingsPageViewModel
                 var instance = _settings.TextInstances[i];
                 var descriptor = new ComponentDescriptor(
                     instance.ComponentId,
-                    "自定义文本 " + (i + 1),
+                    ResolveInstanceName(instance.Name, "自定义文本", i),
                     "多段文本与变量",
                     "\uE8D2");
                 AddDraftItem(descriptor, ComponentCatalog.All.Count + _settings.ImageInstances.Count + i);
@@ -199,10 +199,41 @@ public sealed partial class SettingsPageViewModel
             .Where(item => IsStickerItem(item) || IsTextItem(item))
             .Select(item => item.Descriptor.Id)
             .ToList();
-        if (expected.SequenceEqual(current)) return;
+        if (!expected.SequenceEqual(current))
+        {
+            ReloadComponentItemsFromSettings();
+            return;
+        }
 
-        ReloadComponentItemsFromSettings();
+        foreach (var item in ComponentItems)
+        {
+            if (ComponentIds.TryGetImageInstanceId(item.Descriptor.Id, out var imageId))
+            {
+                for (var i = 0; i < _settings.ImageInstances.Count; i++)
+                {
+                    var instance = _settings.ImageInstances[i];
+                    if (!string.Equals(instance.Id, imageId, StringComparison.Ordinal)) continue;
+                    item.UpdateName(ResolveInstanceName(instance.Name, "贴纸", i));
+                    break;
+                }
+            }
+            else if (ComponentIds.TryGetTextInstanceId(item.Descriptor.Id, out var textId))
+            {
+                for (var i = 0; i < _settings.TextInstances.Count; i++)
+                {
+                    var instance = _settings.TextInstances[i];
+                    if (!string.Equals(instance.Id, textId, StringComparison.Ordinal)) continue;
+                    item.UpdateName(ResolveInstanceName(instance.Name, "自定义文本", i));
+                    break;
+                }
+            }
+        }
     }
+
+    private static string ResolveInstanceName(string? customName, string fallbackPrefix, int zeroBasedIndex)
+        => string.IsNullOrWhiteSpace(customName)
+            ? $"{fallbackPrefix} {zeroBasedIndex + 1}"
+            : customName.Trim();
 
     private static bool IsStickerItem(ComponentSettingItem item)
         => ComponentIds.TryGetImageInstanceId(item.Descriptor.Id, out _);
@@ -383,13 +414,15 @@ public sealed class ComponentSettingItem : INotifyPropertyChanged
 {
     private readonly Action<ComponentSettingItem, string?>? _onLayoutChanged;
 
+    private ComponentDescriptor _descriptor;
+
     public ComponentSettingItem(
         ComponentDescriptor descriptor,
         ComponentLayout layout,
         int catalogIndex,
         Action<ComponentSettingItem, string?>? onLayoutChanged = null)
     {
-        Descriptor = descriptor;
+        _descriptor = descriptor;
         Layout = layout;
         CatalogIndex = catalogIndex;
         _onLayoutChanged = onLayoutChanged;
@@ -397,13 +430,21 @@ public sealed class ComponentSettingItem : INotifyPropertyChanged
         AttachLayout();
     }
 
-    public ComponentDescriptor Descriptor { get; }
+    public ComponentDescriptor Descriptor => _descriptor;
     public ComponentLayout Layout { get; }
     public int CatalogIndex { get; }
     public IconSource IconSource { get; }
-    public string Name => Descriptor.Name;
-    public string Description => Descriptor.Description;
-    public string Glyph => Descriptor.Glyph;
+    public string Name => _descriptor.Name;
+    public string Description => _descriptor.Description;
+    public string Glyph => _descriptor.Glyph;
+
+    public void UpdateName(string name)
+    {
+        if (string.Equals(_descriptor.Name, name, StringComparison.Ordinal)) return;
+        _descriptor = _descriptor with { Name = name };
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(Descriptor));
+    }
 
     public double ScalePercent
     {

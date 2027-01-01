@@ -1,40 +1,14 @@
 using System.Diagnostics;
-using System.Text.Encodings.Web;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using System.Text.Unicode;
 using LargeScreenClockRevived.Models;
 
 namespace LargeScreenClockRevived.Services;
 
 public static class SettingsStore
 {
-    private static readonly JsonSerializerOptions WriteOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
-    };
-
-    private static readonly JsonSerializerOptions ReadOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-    };
-
-    public static PluginSettings? Deserialize(string json)
-    {
-        if (string.IsNullOrWhiteSpace(json)) return null;
-        try { return JsonSerializer.Deserialize<PluginSettings>(json, ReadOptions); }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[SettingsStore] 解析设置 JSON 失败：{ex.Message}");
-            return null;
-        }
-    }
+    public static PluginSettings? Deserialize(string? toml) => SettingsToml.Deserialize(toml);
 
     public static byte[] Serialize(PluginSettings settings)
-        => JsonSerializer.SerializeToUtf8Bytes(settings, WriteOptions);
+        => SettingsToml.SerializeUtf8(settings);
 
     public static void WriteAtomic(string path, ReadOnlyMemory<byte> content)
     {

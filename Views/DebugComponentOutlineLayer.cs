@@ -129,7 +129,10 @@ internal sealed class DebugComponentOutlineLayer : Canvas
         {
             for (var i = 0; i < settings.ImageInstances.Count; i++)
                 if (string.Equals(settings.ImageInstances[i].Id, instanceId, StringComparison.Ordinal))
-                    return $"贴纸 {i + 1}";
+                {
+                    var custom = settings.ImageInstances[i].Name;
+                    return string.IsNullOrWhiteSpace(custom) ? $"贴纸 {i + 1}" : custom.Trim();
+                }
         }
 
         if (ComponentIds.TryGetTextInstanceId(host.ComponentId, out var textInstanceId) &&
@@ -137,7 +140,10 @@ internal sealed class DebugComponentOutlineLayer : Canvas
         {
             for (var i = 0; i < textSettings.TextInstances.Count; i++)
                 if (string.Equals(textSettings.TextInstances[i].Id, textInstanceId, StringComparison.Ordinal))
-                    return $"自定义文本 {i + 1}";
+                {
+                    var custom = textSettings.TextInstances[i].Name;
+                    return string.IsNullOrWhiteSpace(custom) ? $"自定义文本 {i + 1}" : custom.Trim();
+                }
         }
 
         return ComponentCatalog.Find(host.ComponentId)?.Name ?? host.ComponentId;

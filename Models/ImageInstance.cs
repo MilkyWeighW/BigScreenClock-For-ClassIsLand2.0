@@ -6,6 +6,7 @@ namespace LargeScreenClockRevived.Models;
 public sealed class ImageInstance : INotifyPropertyChanged
 {
     private string _id = Guid.NewGuid().ToString("N")[..8];
+    private string _name = "";
     private string _file = "";
     private int _stretch;
 
@@ -13,6 +14,13 @@ public sealed class ImageInstance : INotifyPropertyChanged
     {
         get => _id;
         set => Set(ref _id, SanitizeId(value));
+    }
+
+    /// <summary>自定义名称；留空时使用默认的「贴纸 N」显示名。</summary>
+    public string Name
+    {
+        get => _name;
+        set => Set(ref _name, value ?? "");
     }
 
     public string File
@@ -30,7 +38,7 @@ public sealed class ImageInstance : INotifyPropertyChanged
     [System.Text.Json.Serialization.JsonIgnore]
     public string ComponentId => ComponentIds.ImagePrefix + Id;
 
-    public ImageInstance Clone() => new() { Id = Id, File = File, Stretch = Stretch };
+    public ImageInstance Clone() => new() { Id = Id, Name = Name, File = File, Stretch = Stretch };
 
     private static string SanitizeId(string? value)
     {

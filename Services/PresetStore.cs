@@ -1,41 +1,17 @@
-using System.Text.Encodings.Web;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using System.Text.Json.Serialization;
-using System.Text.Unicode;
+using System.Globalization;
 using LargeScreenClockRevived.Models;
+using Tomlyn;
+using Tomlyn.Model;
 
 namespace LargeScreenClockRevived.Services;
 
 public static class PresetStore
 {
-    private const string FileFormat = "LargeScreenClockRevived.Preset";
-
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        PropertyNameCaseInsensitive = true,
-        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
-    };
-
-    private static readonly JsonSerializerOptions FileOptions = new(Options)
-    {
-        WriteIndented = true,
-    };
+    public const string FileFormat = "LargeScreenClockRevived.Preset";
+    public const int FileVersion = 1;
 
     public static string Capture(PluginSettings settings)
-    {
-        var node = JsonSerializer.SerializeToNode(settings, Options);
-        if (node is JsonObject obj)
-        {
-
-            obj.Remove("presets");
-            obj.Remove(nameof(PluginSettings.Presets));
-        }
-
-        return node?.ToJsonString(Options) ?? "{}";
-    }
+        => SettingsToml.Serialize(settings, includePresets: false);
 
     public static int TrimInflatedPresets(PluginSettings settings, long maxBytes = 2L * 1024 * 1024)
     {
@@ -43,36 +19,34 @@ public static class PresetStore
         for (var i = settings.Presets.Count - 1; i >= 0; i--)
         {
             var preset = settings.Presets[i];
-            var json = preset.Json;
-            if (string.IsNullOrWhiteSpace(json))
+            var content = preset.Content;
+            if (string.IsNullOrWhiteSpace(content))
             {
                 settings.Presets.RemoveAt(i);
                 touched++;
                 continue;
             }
 
-            if (json.Length <= maxBytes && !json.Contains("\"presets\"", StringComparison.Ordinal)
-                && !json.Contains("\"Presets\"", StringComparison.Ordinal))
+            if (content.Length <= maxBytes && !ContainsPresetsKey(content))
                 continue;
 
             try
             {
-                if (JsonNode.Parse(json) is JsonObject obj)
-                {
-                    obj.Remove("presets");
-                    obj.Remove(nameof(PluginSettings.Presets));
-                    preset.Json = obj.ToJsonString(Options);
-                }
-
-                if (preset.Json.Length > maxBytes)
+                if (!SettingsToml.TryParse(content, out var root))
                 {
                     settings.Presets.RemoveAt(i);
                     touched++;
+                    continue;
                 }
-                else
+
+                root.Remove("presets");
+                preset.Content = Toml.FromModel(root);
+                if (preset.Content.Length > maxBytes)
                 {
-                    touched++;
+                    settings.Presets.RemoveAt(i);
                 }
+
+                touched++;
             }
             catch
             {
@@ -84,123 +58,147 @@ public static class PresetStore
         return touched;
     }
 
-    public static PluginSettings? Restore(string? json)
+    public static PluginSettings? Restore(string? toml)
     {
-        if (string.IsNullOrWhiteSpace(json)) return null;
-        try { return JsonSerializer.Deserialize<PluginSettings>(json, Options); }
-        catch { return null; }
+        if (string.IsNullOrWhiteSpace(toml)) return null;
+        if (!SettingsToml.TryParse(toml, out var root)) return null;
+        try
+        {
+            root.Remove("presets");
+            return SettingsToml.FromTable(root, includePresets: false);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
-    public static string Export(SettingsPreset preset)
+    public static string ExportDocument(SettingsPreset preset)
     {
-        JsonNode settings;
-        try { settings = JsonNode.Parse(preset.Json) ?? new JsonObject(); }
-        catch { settings = new JsonObject(); }
+        var settings = new TomlTable();
+        if (SettingsToml.TryParse(preset.Content, out var parsed))
+        {
+            parsed.Remove("presets");
+            settings = parsed;
+        }
 
-        var root = new JsonObject
+        var root = new TomlTable
         {
             ["format"] = FileFormat,
-            ["version"] = 1,
-            ["name"] = string.IsNullOrWhiteSpace(preset.Name) ? "预设" : preset.Name.Trim(),
-            ["createdAt"] = string.IsNullOrWhiteSpace(preset.CreatedAt)
-                ? DateTime.Now.ToString("s")
-                : preset.CreatedAt,
+            ["version"] = (long)FileVersion,
+            ["name"] = CleanName(preset.Name) ?? "预设",
+            ["createdAt"] = NormalizeCreatedAt(preset.CreatedAt),
             ["settings"] = settings,
         };
-        return root.ToJsonString(FileOptions);
+        return Toml.FromModel(root);
     }
 
-    public static IReadOnlyList<SettingsPreset> Import(string? json, string? fallbackName = null)
+    public static IReadOnlyList<SettingsPreset> Import(string? toml, string? fallbackName = null)
     {
         var result = new List<SettingsPreset>();
-        if (string.IsNullOrWhiteSpace(json)) return result;
-
-        JsonNode? root;
-        try { root = JsonNode.Parse(json.TrimStart('\uFEFF')); }
-        catch { return result; }
-        if (root is null) return result;
+        if (string.IsNullOrWhiteSpace(toml)) return result;
+        if (!SettingsToml.TryParse(toml.TrimStart('\uFEFF'), out var root)) return result;
 
         var fallback = CleanName(fallbackName) ?? "导入预设";
-        if (root is JsonArray array)
+        if (root.TryGetValue("presets", out var presetsValue) && presetsValue is TomlTableArray presetsArray)
         {
-            AddImported(array, fallback, result);
+            var index = 1;
+            foreach (var item in presetsArray)
+            {
+                var name = presetsArray.Count > 1 ? $"{fallback} {index++}" : fallback;
+                if (item is TomlTable table && ReadPreset(table, name) is { } preset)
+                    result.Add(preset);
+            }
             return result;
         }
 
-        if (root is not JsonObject obj) return result;
-        var nested = Find(obj, "presets");
-        if (nested is JsonArray presets)
+        if (root.TryGetValue("preset", out var nestedValue) && nestedValue is TomlTable nested)
         {
-            AddImported(presets, fallback, result);
+            var preset = ReadPreset(nested, fallback);
+            if (preset is not null) result.Add(preset);
             return result;
         }
 
-        var preset = ReadPreset(obj, fallback);
-        if (preset is not null) result.Add(preset);
+        var direct = ReadPreset(root, fallback);
+        if (direct is not null) result.Add(direct);
         return result;
     }
 
-    private static void AddImported(JsonArray items, string fallback, List<SettingsPreset> result)
+    private static SettingsPreset? ReadPreset(TomlTable table, string fallback)
     {
-        var index = 1;
-        foreach (var item in items)
+        string name;
+        string created;
+        try
         {
-            var name = items.Count > 1 ? $"{fallback} {index++}" : fallback;
-            if (item is JsonObject obj && ReadPreset(obj, name) is { } preset)
-                result.Add(preset);
+            name = CleanName(GetString(table, "name")) ?? fallback;
+            created = GetString(table, "createdAt") ?? DateTime.Now.ToString("s", CultureInfo.InvariantCulture);
+        }
+        catch
+        {
+            return null;
+        }
+
+        TomlTable? settingsTable = null;
+        if (table.TryGetValue("settings", out var settingsValue) && settingsValue is not null)
+        {
+            if (settingsValue is TomlTable direct)
+            {
+                settingsTable = direct;
+            }
+            else if (settingsValue is string text && SettingsToml.TryParse(text, out var parsed))
+            {
+                settingsTable = parsed;
+            }
+        }
+        else
+        {
+            settingsTable = table;
+        }
+
+        if (settingsTable is null) return null;
+
+        PluginSettings? restored;
+        try
+        {
+            settingsTable.Remove("presets");
+            restored = SettingsToml.FromTable(settingsTable, includePresets: false);
+        }
+        catch
+        {
+            return null;
+        }
+
+        return new SettingsPreset
+        {
+            Name = name,
+            CreatedAt = created,
+            Content = SettingsToml.Serialize(restored, includePresets: false),
+        };
+    }
+
+    private static bool ContainsPresetsKey(string toml)
+    {
+        try
+        {
+            return Toml.ToModel(toml).ContainsKey("presets");
+        }
+        catch
+        {
+            return true;
         }
     }
 
-    private static SettingsPreset? ReadPreset(JsonObject obj, string fallback)
+    private static string? GetString(TomlTable table, string key)
     {
-        var name = CleanName(AsString(Find(obj, "name"))) ?? fallback;
-        var created = AsString(Find(obj, "createdAt")) ?? DateTime.Now.ToString("s");
-
-        JsonNode? settingsNode = null;
-        if (Find(obj, "settings") is { } settings)
-            settingsNode = settings is JsonValue value && value.TryGetValue<string>(out var text)
-                ? ParseNode(text)
-                : settings.DeepClone();
-        else if (Find(obj, "json") is JsonValue jsonValue && jsonValue.TryGetValue<string>(out var presetJson))
-            settingsNode = ParseNode(presetJson);
-        else if (Find(obj, "preset") is JsonObject presetObject)
-            return ReadPreset(presetObject, name);
-        else
-            settingsNode = obj.DeepClone();
-
-        if (settingsNode is not JsonObject settingsObject) return null;
-        Remove(settingsObject, "presets");
-
-        var normalized = settingsObject.ToJsonString(Options);
-        if (Restore(normalized) is null) return null;
-
-        return new SettingsPreset { Name = name, Json = normalized, CreatedAt = created };
+        if (!table.TryGetValue(key, out var value) || value is null) return null;
+        if (value is string text) return text;
+        throw new FormatException($"字段 {key} 应为字符串");
     }
 
-    private static JsonNode? ParseNode(string text)
-    {
-        try { return JsonNode.Parse(text); }
-        catch { return null; }
-    }
-
-    private static JsonNode? Find(JsonObject obj, string name)
-    {
-        if (obj.TryGetPropertyValue(name, out var exact)) return exact;
-        foreach (var pair in obj)
-            if (string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase))
-                return pair.Value;
-        return null;
-    }
-
-    private static void Remove(JsonObject obj, string name)
-    {
-        foreach (var key in obj.Select(pair => pair.Key)
-                     .Where(key => string.Equals(key, name, StringComparison.OrdinalIgnoreCase)).ToList())
-            obj.Remove(key);
-    }
-
-    private static string? AsString(JsonNode? node)
-        => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+    private static string NormalizeCreatedAt(string? createdAt)
+        => string.IsNullOrWhiteSpace(createdAt)
+            ? DateTime.Now.ToString("s", CultureInfo.InvariantCulture)
+            : createdAt;
 
     private static string? CleanName(string? name)
     {

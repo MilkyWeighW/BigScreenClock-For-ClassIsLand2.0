@@ -26,7 +26,7 @@
 
 ## 结构与数据流
 
-1. `Plugin.Initialize` 通过 `SettingsStore` 读取 `Settings.json`，执行各项版本迁移，再注册服务。
+1. `Plugin.Initialize` 通过 `SettingsStore` 使用 `Tomlyn` 读取 TOML 配置 `Settings.toml`（解析失败直接回退默认配置），再注册服务。
 2. `SettingsPage` 直接绑定 `PluginSettings` 与设置页视图模型；修改后经防抖队列异步落盘，退出时同步刷盘。
 3. `FullScreenClockViewModel` 聚合课程、天气、提醒、音量和一言状态，驱动 `ClockSurface` 与 `BackgroundLayer`。
 4. `ComponentHost` 按 `ComponentLayout` 应用缩放、位置、透明度、字体和文字材质；各组件可独立重叠。
@@ -43,10 +43,10 @@
 
 ## 设置与迁移
 
-- 运行配置位于 ClassIsland 的插件配置目录，主文件为 `Settings.json`。
+- 运行配置位于 ClassIsland 的插件配置目录，主文件为 `Settings.toml`（TOML 结构化配置）。
 - 背景图与贴纸图片复制到配置目录下的资源目录，原图移动不影响插件。
 - 新增或改变默认值时，提升 `PluginSettings` 中的对应迁移版本，只在旧值精确匹配时修正，避免覆盖用户自定义。
-- 预设保存 JSON 快照；`PresetStore` 负责导出包装格式、旧格式和多预设数组的兼容导入。
+- 预设内容以 TOML 保存；`PresetStore` 负责预设内容的捕获、恢复与导入导出文档，`PresetArchive` 负责将预设及引用的贴纸/背景图等文件打包为 zip 输出到配置目录下的 `presets` 文件夹并支持解压导入。
 
 ## 构建与版本
 

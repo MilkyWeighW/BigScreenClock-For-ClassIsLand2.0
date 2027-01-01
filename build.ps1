@@ -141,7 +141,9 @@ function New-CipxPackage([string]$OutputDir) {
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
     try {
-        Copy-Item -LiteralPath (Join-Path $OutputDir "$assembly.dll") -Destination $stage
+        Get-ChildItem -LiteralPath $OutputDir -Filter '*.dll' -File | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $stage
+        }
         Copy-Item -LiteralPath (Join-Path $OutputDir 'manifest.yml') -Destination $stage
         Copy-Item -LiteralPath (Join-Path $root 'USER_README.md') -Destination (Join-Path $stage 'README.md')
         Copy-Item -LiteralPath (Join-Path $root 'icon.png') -Destination $stage

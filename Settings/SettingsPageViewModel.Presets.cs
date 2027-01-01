@@ -1,4 +1,4 @@
-using System.Text;
+using System.Diagnostics;
 using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.Services;
 
@@ -11,6 +11,11 @@ public sealed partial class SettingsPageViewModel
     public AsyncCommand DeletePresetCommand { get; private set; } = null!;
     public AsyncCommand ExportPresetCommand { get; private set; } = null!;
     public AsyncCommand ImportPresetCommand { get; private set; } = null!;
+    public AsyncCommand OpenPresetsFolderCommand { get; private set; } = null!;
+
+    public string PresetsFolderPath => string.IsNullOrWhiteSpace(_configFolder)
+        ? ""
+        : PresetArchive.GetPresetsFolder(_configFolder);
 
     public IReadOnlyList<SettingsPreset> PresetOptions => _settings.Presets.ToList();
 
@@ -115,18 +120,13 @@ public sealed partial class SettingsPageViewModel
 
         try
         {
-            var fileName = SafeFileName(preset.Name);
-            if (!fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) fileName += ".json";
-            var path = await _fileDialogs.SaveFileAsync("导出预设", fileName, ["*.json"]);
-            if (string.IsNullOrWhiteSpace(path)) return;
-
-            await File.WriteAllTextAsync(path, PresetStore.Export(preset), new UTF8Encoding(false));
-            PresetHint = "已导出";
+            var path = await Task.Run(() => PresetArchive.Export(_configFolder, preset));
+            PresetHint = $"已导出到 {PresetArchive.PresetsFolderName}/{Path.GetFileName(path)}";
         }
         catch (Exception ex)
         {
-            PresetHint = "导出失败";
-            System.Diagnostics.Debug.WriteLine(ex);
+            PresetHint = "导出失败：" + ex.Message;
+            Debug.WriteLine(ex);
         }
     }
 
@@ -134,16 +134,14 @@ public sealed partial class SettingsPageViewModel
     {
         try
         {
-            var paths = await _fileDialogs.OpenFilesAsync("导入预设", ["*.json"]);
+            var paths = await _fileDialogs.OpenFilesAsync("导入预设", ["*.zip"]);
             if (paths.Count == 0) return;
 
             var imported = new List<SettingsPreset>();
             foreach (var path in paths)
             {
                 if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) continue;
-                var text = await File.ReadAllTextAsync(path);
-                var fallback = Path.GetFileNameWithoutExtension(path);
-                imported.AddRange(PresetStore.Import(text, fallback));
+                imported.AddRange(await Task.Run(() => PresetArchive.Import(path, _configFolder)));
             }
 
             if (imported.Count == 0)
@@ -164,15 +162,20 @@ public sealed partial class SettingsPageViewModel
         }
         catch (Exception ex)
         {
-            PresetHint = "导入失败";
-            System.Diagnostics.Debug.WriteLine(ex);
+            PresetHint = "导入失败：" + ex.Message;
+            Debug.WriteLine(ex);
         }
     }
 
-    private static string SafeFileName(string? name)
+    private void OpenPresetsFolder()
     {
-        var invalid = Path.GetInvalidFileNameChars();
-        var text = new string((name ?? "预设").Select(ch => invalid.Contains(ch) ? '_' : ch).ToArray()).Trim();
-        return string.IsNullOrWhiteSpace(text) ? "预设" : text;
+        var folder = PresetsFolderPath;
+        if (string.IsNullOrWhiteSpace(folder)) return;
+        Directory.CreateDirectory(folder);
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = folder,
+            UseShellExecute = true,
+        });
     }
 }

@@ -826,6 +826,13 @@
                                 </StackPanel>
                             </controls2:SettingsExpanderItem.Footer>
                         </controls2:SettingsExpanderItem>
+                        <controls2:SettingsExpanderItem Content="预设文件夹"
+                                                        Description="导出的预设 zip 与打包文件保存于此目录">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <Button Content="打开 presets 文件夹" FontSize="13" Padding="12,5" CornerRadius="6"
+                                        Cursor="Hand" Click="OpenPresetsFolder_Click"/>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
                         <controls2:SettingsExpanderItem Content="保存当前设置">
                             <controls2:SettingsExpanderItem.Footer>
                                 <StackPanel Orientation="Horizontal" Spacing="8">

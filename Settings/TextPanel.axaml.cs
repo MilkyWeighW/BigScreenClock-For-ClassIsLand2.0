@@ -174,6 +174,7 @@ public sealed class TextRow : INotifyPropertyChanged
         Instance = instance;
         _layout = layout;
         _layout.PropertyChanged += OnLayoutPropertyChanged;
+        Instance.PropertyChanged += OnInstancePropertyChanged;
     }
 
     public TextInstance Instance { get; }
@@ -185,6 +186,18 @@ public sealed class TextRow : INotifyPropertyChanged
         {
             if (string.Equals(_title, value, StringComparison.Ordinal)) return;
             _title = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string Name
+    {
+        get => Instance.Name;
+        set
+        {
+            var next = value ?? "";
+            if (string.Equals(Instance.Name, next, StringComparison.Ordinal)) return;
+            Instance.Name = next;
             OnPropertyChanged();
         }
     }
@@ -216,7 +229,17 @@ public sealed class TextRow : INotifyPropertyChanged
             OnPropertyChanged(nameof(TextContent));
     }
 
-    public void Detach() => _layout.PropertyChanged -= OnLayoutPropertyChanged;
+    private void OnInstancePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(TextInstance.Name) or null or "")
+            OnPropertyChanged(nameof(Name));
+    }
+
+    public void Detach()
+    {
+        _layout.PropertyChanged -= OnLayoutPropertyChanged;
+        Instance.PropertyChanged -= OnInstancePropertyChanged;
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

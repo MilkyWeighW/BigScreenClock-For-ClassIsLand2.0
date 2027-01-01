@@ -22,7 +22,7 @@ public sealed class PresetService
         var preset = new SettingsPreset
         {
             Name = UniquePresetName(baseName),
-            Json = PresetStore.Capture(_settingsService.Settings),
+            Content = PresetStore.Capture(_settingsService.Settings),
             CreatedAt = DateTime.Now.ToString("s"),
         };
 
@@ -76,7 +76,7 @@ public sealed class PresetService
                 settings.Presets.Add(new SettingsPreset
                 {
                     Name = name,
-                    Json = preset.Json,
+                    Content = preset.Content,
                     CreatedAt = preset.CreatedAt,
                 });
                 count++;
@@ -103,7 +103,7 @@ public sealed class PresetService
         => new()
         {
             Name = preset.Name,
-            Json = preset.Json,
+            Content = preset.Content,
             CreatedAt = preset.CreatedAt,
         };
 }

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.Services;
 using Xunit;
@@ -138,7 +137,7 @@ public sealed class SettingsServiceTests
         var baselineSaves = saves();
         var baselineNotifications = notifications();
 
-        var success = service.TryApplyPreset(new SettingsPreset { Name = "bad", Json = "{broken" }, out var error);
+        var success = service.TryApplyPreset(new SettingsPreset { Name = "bad", Content = "broken = [" }, out var error);
 
         Assert.False(success);
         Assert.NotNull(error);
@@ -151,7 +150,7 @@ public sealed class SettingsServiceTests
     public void TryApplyPresetAppliesExplicitMappingAndPreservesPresetsAndSystemFields()
     {
         var (service, settings, saves, notifications) = CreateService();
-        settings.Presets.Add(new SettingsPreset { Name = "existing", Json = "{}" });
+        settings.Presets.Add(new SettingsPreset { Name = "existing", Content = "" });
         var source = new PluginSettings
         {
             WindowTitle = "preset title",
@@ -170,7 +169,7 @@ public sealed class SettingsServiceTests
         source.ComponentLayouts["date"].OffsetY = 12;
         var sourceColors = new ThemeColorSet { Background = "#010203", Font = "#FEFEFE" };
         source.LightColors = sourceColors;
-        var preset = new SettingsPreset { Name = "full", Json = PresetStore.Capture(source) };
+        var preset = new SettingsPreset { Name = "full", Content = PresetStore.Capture(source) };
         var baselineSaves = saves();
         var baselineNotifications = notifications();
 
@@ -204,11 +203,7 @@ public sealed class SettingsServiceTests
         settings.WindowTitle = "changed";
         settings.ShowDecibelMeter = false;
         settings.GlobalFontFamily = "Custom";
-        settings.Presets.Add(new SettingsPreset { Name = "keep", Json = "{}" });
-        settings.AdditionalData = new Dictionary<string, JsonElement>
-        {
-            ["futureOnly"] = JsonDocument.Parse("true").RootElement.Clone(),
-        };
+        settings.Presets.Add(new SettingsPreset { Name = "keep", Content = "" });
         var baselineSaves = saves();
         var baselineNotifications = notifications();
 
@@ -220,7 +215,6 @@ public sealed class SettingsServiceTests
         Assert.Equal("", settings.GlobalFontFamily);
         Assert.Single(settings.Presets);
         Assert.Equal("keep", settings.Presets[0].Name);
-        Assert.Null(settings.AdditionalData);
         Assert.True(settings.ComponentLayouts.ContainsKey("clockHour"));
         Assert.Equal(baselineSaves + 1, saves());
         Assert.Equal(baselineNotifications + 1, notifications());
@@ -233,8 +227,8 @@ public sealed class SettingsServiceTests
         Directory.CreateDirectory(directory);
         try
         {
-            var path = Path.Combine(directory, "Settings.json");
-            File.WriteAllText(path, "{ definitely broken");
+            var path = Path.Combine(directory, "Settings.toml");
+            File.WriteAllText(path, "windowTitle = [ definitely broken");
 
             var outcome = SettingsService.Load(path);
 
@@ -259,14 +253,14 @@ public sealed class SettingsServiceTests
         Directory.CreateDirectory(directory);
         try
         {
-            var path = Path.Combine(directory, "Settings.json");
+            var path = Path.Combine(directory, "Settings.toml");
             File.WriteAllText(path, """
-                {
-                  "windowTitle": "legacy",
-                  "componentLayouts": {
-                    "clock": { "scale": 0.5, "offsetX": 12, "enabled": true }
-                  }
-                }
+                windowTitle = "legacy"
+
+                [componentLayouts.clock]
+                scale = 0.5
+                offsetX = 12
+                enabled = true
                 """);
 
             var outcome = SettingsService.Load(path);
@@ -291,7 +285,7 @@ public sealed class SettingsServiceTests
         Directory.CreateDirectory(directory);
         try
         {
-            var path = Path.Combine(directory, "Settings.json");
+            var path = Path.Combine(directory, "Settings.toml");
             var settings = new PluginSettings();
             settings.DarkColors.Background = "#101010";
             settings.DarkColors.Font = "#f0f0f0";

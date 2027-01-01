@@ -211,6 +211,9 @@ public partial class SettingsPage : ClassIsland.Core.Abstractions.Controls.Setti
     private void ImportPreset_Click(object? sender, RoutedEventArgs e)
         => _viewModel.ImportPresetCommand.Execute(null);
 
+    private void OpenPresetsFolder_Click(object? sender, RoutedEventArgs e)
+        => _viewModel.OpenPresetsFolderCommand.Execute(null);
+
     private void DeletePreset_Click(object? sender, RoutedEventArgs e)
         => _viewModel.DeletePresetCommand.Execute(null);
 

@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Text.Json;
 using LargeScreenClockRevived.Models;
 
 namespace LargeScreenClockRevived.Services;
@@ -95,7 +94,6 @@ public static class SettingsMapper
         {
             CopyPresetValues(source, target);
             target.AppliedPaletteVariant = source.AppliedPaletteVariant;
-            target.AdditionalData = CloneAdditionalData(source.AdditionalData);
 
             target.Presets.Clear();
             foreach (var preset in source.Presets)
@@ -103,14 +101,12 @@ public static class SettingsMapper
                 target.Presets.Add(new SettingsPreset
                 {
                     Name = preset.Name,
-                    Json = preset.Json,
+                    Content = preset.Content,
                     CreatedAt = preset.CreatedAt,
                 });
             }
         }
     }
-
-    public static void ClearAdditionalData(PluginSettings target) => target.AdditionalData = null;
 
     private static ObservableCollection<ImageInstance> CloneImageInstances(IEnumerable<ImageInstance> source)
         => new(source.Select(instance => instance.Clone()));
@@ -138,16 +134,6 @@ public static class SettingsMapper
             result[id] = SettingsLayoutNormalizer.CloneLayout(layout);
         }
 
-        return result;
-    }
-
-    private static Dictionary<string, JsonElement>? CloneAdditionalData(
-        Dictionary<string, JsonElement>? source)
-    {
-        if (source is null || source.Count == 0) return null;
-        var result = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        foreach (var (key, value) in source)
-            result[key] = value.Clone();
         return result;
     }
 }

@@ -167,6 +167,7 @@ public sealed class StickerPanelViewModel : INotifyPropertyChanged
     private void OnInstancePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(ImageInstance.File)
+            or nameof(ImageInstance.Name)
             or nameof(ImageInstance.Stretch)
             or null
             or "")
@@ -276,11 +277,13 @@ public sealed class StickerPanelViewModel : INotifyPropertyChanged
 
         var instances = _settings.ImageInstances;
         var matched = new List<StickerRow>();
-        foreach (var instance in instances)
+        for (var instanceIndex = 0; instanceIndex < instances.Count; instanceIndex++)
         {
+            var instance = instances[instanceIndex];
             var row = Items.FirstOrDefault(r => ReferenceEquals(r.Instance, instance));
             if (row is null) row = new StickerRow(instance);
             else row.Refresh();
+            row.Title = "贴纸 " + (instanceIndex + 1);
             matched.Add(row);
         }
 
@@ -311,7 +314,30 @@ public sealed class StickerRow : INotifyPropertyChanged
 
     public ImageInstance Instance { get; }
 
-    public string Title => "贴纸";
+    private string _title = "贴纸";
+
+    public string Title
+    {
+        get => _title;
+        set
+        {
+            if (string.Equals(_title, value, StringComparison.Ordinal)) return;
+            _title = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string Name
+    {
+        get => Instance.Name;
+        set
+        {
+            var next = value ?? "";
+            if (string.Equals(Instance.Name, next, StringComparison.Ordinal)) return;
+            Instance.Name = next;
+            OnPropertyChanged();
+        }
+    }
 
     public string FileName => string.IsNullOrWhiteSpace(Instance.File)
         ? "未选择图片（大屏上不显示）"
@@ -328,7 +354,11 @@ public sealed class StickerRow : INotifyPropertyChanged
         }
     }
 
-    public void Refresh() => OnPropertyChanged(nameof(FileName));
+    public void Refresh()
+    {
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(FileName));
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

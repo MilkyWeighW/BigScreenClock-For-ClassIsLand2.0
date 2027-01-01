@@ -108,7 +108,7 @@ public sealed class SettingsService : IDisposable
             return false;
         }
 
-        var snapshot = PresetStore.Restore(preset.Json);
+        var snapshot = PresetStore.Restore(preset.Content);
         if (snapshot is null)
         {
             error = "预设内容无效";
@@ -123,7 +123,6 @@ public sealed class SettingsService : IDisposable
         }
 
         staged.AppliedPaletteVariant = Settings.AppliedPaletteVariant;
-        staged.AdditionalData = null;
         return ValidateAndCommit(staged, out error);
     }
 
@@ -137,7 +136,7 @@ public sealed class SettingsService : IDisposable
             staged.Presets.Add(new SettingsPreset
             {
                 Name = preset.Name,
-                Json = preset.Json,
+                Content = preset.Content,
                 CreatedAt = preset.CreatedAt,
             });
         }

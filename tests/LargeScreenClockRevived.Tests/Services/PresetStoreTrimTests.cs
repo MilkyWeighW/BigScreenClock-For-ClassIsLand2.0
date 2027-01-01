@@ -1,4 +1,3 @@
-using System.Text.Json;
 using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.Services;
 using Xunit;
@@ -13,29 +12,29 @@ public sealed class PresetStoreTrimTests
         var normal = new SettingsPreset
         {
             Name = "normal",
-            Json = "{\"windowTitle\":\"ok\"}",
+            Content = "windowTitle = \"ok\"",
         };
-        var blank = new SettingsPreset { Name = "blank", Json = "   " };
+        var blank = new SettingsPreset { Name = "blank", Content = "   " };
         var nested = new SettingsPreset
         {
             Name = "nested",
-            Json = "{\"windowTitle\":\"nested\",\"presets\":[{\"name\":\"nested\"}]}",
+            Content = "windowTitle = \"nested\"\n\n[[presets]]\nname = \"nested\"\n",
         };
-        var malformedWithMarker = new SettingsPreset
+        var malformed = new SettingsPreset
         {
             Name = "malformed",
-            Json = "{\"presets\": [",
+            Content = "windowTitle = [",
         };
         var oversized = new SettingsPreset
         {
             Name = "oversized",
-            Json = "{\"windowTitle\":\"" + new string('x', 100) + "\"}",
+            Content = "windowTitle = \"" + new string('x', 100) + "\"",
         };
         var settings = new PluginSettings();
         settings.Presets.Add(normal);
         settings.Presets.Add(blank);
         settings.Presets.Add(nested);
-        settings.Presets.Add(malformedWithMarker);
+        settings.Presets.Add(malformed);
         settings.Presets.Add(oversized);
 
         var touched = PresetStore.TrimInflatedPresets(settings, maxBytes: 64);
@@ -44,10 +43,10 @@ public sealed class PresetStoreTrimTests
         Assert.Equal(2, settings.Presets.Count);
         Assert.Same(normal, settings.Presets[0]);
         Assert.Same(nested, settings.Presets[1]);
-        Assert.DoesNotContain("\n", nested.Json);
-        using var document = JsonDocument.Parse(nested.Json);
-        Assert.Equal("nested", document.RootElement.GetProperty("windowTitle").GetString());
-        Assert.False(document.RootElement.TryGetProperty("presets", out _));
+        Assert.DoesNotContain("[[presets]]", nested.Content);
+        var restored = PresetStore.Restore(nested.Content);
+        Assert.NotNull(restored);
+        Assert.Equal("nested", restored.WindowTitle);
     }
 
     [Fact]
@@ -56,7 +55,7 @@ public sealed class PresetStoreTrimTests
         var preset = new SettingsPreset
         {
             Name = "normal",
-            Json = "{\"windowTitle\":\"ok\"}",
+            Content = "windowTitle = \"ok\"",
         };
         var settings = new PluginSettings();
         settings.Presets.Add(preset);
@@ -65,6 +64,6 @@ public sealed class PresetStoreTrimTests
 
         Assert.Equal(0, touched);
         Assert.Same(preset, Assert.Single(settings.Presets));
-        Assert.Equal("{\"windowTitle\":\"ok\"}", preset.Json);
+        Assert.Equal("windowTitle = \"ok\"", preset.Content);
     }
 }

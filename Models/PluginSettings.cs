@@ -86,9 +86,6 @@ public class PluginSettings : INotifyPropertyChanged
         _baseLayer.PropertyChanged += OnBackdropLayerPropertyChanged;
     }
 
-    [JsonExtensionData]
-    public Dictionary<string, JsonElement>? AdditionalData { get; set; }
-
     private int _notificationSuspend;
     private bool _notificationPending;
 

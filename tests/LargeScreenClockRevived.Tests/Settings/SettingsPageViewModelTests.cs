@@ -87,17 +87,17 @@ public sealed class SettingsPageViewModelTests
     }
 
     [Fact]
-    public async Task PresetExportAndImportUseFileDialogServiceAndTransactions()
+    public async Task PresetExportAndImportUsePresetsFolderAndTransactions()
     {
         using var fixture = new Fixture();
         var viewModel = fixture.CreateViewModel();
         viewModel.NewPresetName = "Exported";
         await viewModel.SavePresetCommand.ExecuteAsync();
 
-        var path = Path.Combine(fixture.Directory, "preset.json");
-        fixture.Dialogs.SavePath = path;
+        var path = Path.Combine(fixture.Directory, "presets", "Exported.zip");
         await viewModel.ExportPresetCommand.ExecuteAsync();
         Assert.True(File.Exists(path));
+        Assert.Equal(Path.Combine(fixture.Directory, "presets"), viewModel.PresetsFolderPath);
 
         await viewModel.DeletePresetCommand.ExecuteAsync();
         Assert.Empty(viewModel.PresetOptions);
@@ -108,6 +108,30 @@ public sealed class SettingsPageViewModelTests
         Assert.Single(viewModel.PresetOptions);
         Assert.Equal("Exported", viewModel.PresetOptions[0].Name);
         Assert.Equal(saves + 1, fixture.SaveRequests());
+    }
+
+    [Fact]
+    public void CustomStickerAndTextNamesAppearInComponentList()
+    {
+        using var fixture = new Fixture();
+        var sticker = fixture.Settings.AddImageInstance("a.png");
+        var text = fixture.Settings.AddTextInstance();
+        var viewModel = fixture.CreateViewModel();
+        viewModel.Activate(new Size(1280, 720));
+
+        Assert.Equal("贴纸 1", viewModel.ComponentItems
+            .First(item => item.Descriptor.Id == sticker.ComponentId).Name);
+        Assert.Equal("自定义文本 1", viewModel.ComponentItems
+            .First(item => item.Descriptor.Id == text.ComponentId).Name);
+
+        sticker.Name = "班徽";
+        text.Name = "欢迎语";
+
+        Assert.Equal("班徽", viewModel.ComponentItems
+            .First(item => item.Descriptor.Id == sticker.ComponentId).Name);
+        Assert.Equal("欢迎语", viewModel.ComponentItems
+            .First(item => item.Descriptor.Id == text.ComponentId).Name);
+        viewModel.Dispose();
     }
 
     [Fact]
@@ -176,7 +200,7 @@ public sealed class SettingsPageViewModelTests
             SettingsLayoutNormalizer.Normalize(Settings);
             Settings.PropertyChanged += (_, _) => Interlocked.Increment(ref _notifications);
             Service = new SettingsService(
-                Path.Combine(Directory, "Settings.json"),
+                Path.Combine(Directory, "Settings.toml"),
                 Settings,
                 persistence: null,
                 requestSave: () => Interlocked.Increment(ref _saves));

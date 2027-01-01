@@ -32,6 +32,8 @@
                                 <StackPanel Grid.Column="0" Spacing="4">
                                     <TextBlock Text="{Binding Title}" FontSize="13"
                                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                    <TextBox FontSize="12" Watermark="自定义名称（可选，默认显示序号）"
+                                             Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
                                     <TextBox AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"
                                              Watermark="支持 {date} {time} {weekday} {lunar} {course} {next}"
                                              Text="{Binding TextContent, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
