@@ -188,14 +188,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
 
             UpdateAlertItems();
         }
-        else if (args.PropertyName is nameof(PluginSettings.ShowEmojiSubtitles))
-        {
-
-            OnPropertyChanged(nameof(RainSubtitle));
-            OnPropertyChanged(nameof(HasRainSubtitle));
-            UpdateWeatherSubtitle();
-            UpdateDateSubtitle();
-        }
         else if (args.PropertyName is nameof(PluginSettings.ShowBellTime))
         {
 

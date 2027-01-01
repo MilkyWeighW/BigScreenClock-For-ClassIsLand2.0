@@ -2,7 +2,12 @@ namespace LargeScreenClockRevived.Models;
 
 public sealed record ScheduleSnapshot(IReadOnlyList<TimeSlot> Slots, int? OffsetSeconds = null);
 
-public sealed record WeekCourseEntry(int Period, TimeSpan Start, TimeSpan End, string SubjectName);
+public sealed record WeekCourseEntry(
+    int Period,
+    TimeSpan Start,
+    TimeSpan End,
+    string SubjectName,
+    bool BreakBefore = false);
 
 public sealed record WeekCourseDay(DateTime Date, IReadOnlyList<WeekCourseEntry> Courses);
 

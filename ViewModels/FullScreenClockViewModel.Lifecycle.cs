@@ -106,8 +106,6 @@ public partial class FullScreenClockViewModel
             CurrentDate = BuildDateText(now);
         }
 
-        UpdateDateSubtitle();
-
         ApplyClassroomStateFromProvider(fromClassEvent: false);
         UpdateCourseInfo(now);
         RefreshCustomText(now);

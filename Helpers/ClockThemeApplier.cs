@@ -27,14 +27,6 @@ public static class ClockThemeApplier
     public static ClockThemePalette ResolvePalette(PluginSettings settings, bool ciIsDark)
             => ClockTheme.Resolve(ClockThemeMode.Follow, ciIsDark);
 
-    public static void MigrateLegacySettings(PluginSettings settings)
-    {
-        if (settings.AppliedPaletteVariant != ClockTheme.VariantUnknown) return;
-
-        Capture(settings, ClockTheme.VariantDark);
-        settings.AppliedPaletteVariant = ClockTheme.VariantDark;
-    }
-
     public static ThemeColorSet SetOf(PluginSettings settings, int variant)
             => variant == ClockTheme.VariantLight ? settings.LightColors : settings.DarkColors;
 

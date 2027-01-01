@@ -4,12 +4,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace LargeScreenClockRevived.Services;
 
-public sealed record SettingsLoadOutcome(
-    PluginSettings Settings,
-    bool WasMigrated,
-    bool WasRecovered,
-    string? BackupPath,
-    SettingsMigrationResult Migration);
+public sealed record SettingsLoadOutcome(PluginSettings Settings, bool WasReset);
 
 public sealed class SettingsService : IDisposable
 {
@@ -43,13 +38,10 @@ public sealed class SettingsService : IDisposable
         return Persistence?.RequestSave() ?? 0;
     }
 
-    public static SettingsLoadOutcome Load(string path, SettingsMigrationPipeline? pipeline = null)
+    public static SettingsLoadOutcome Load(string path)
     {
-        pipeline ??= new SettingsMigrationPipeline();
         var settings = new PluginSettings();
-        var wasRecovered = false;
-        var loadedFromFile = false;
-        string? backupPath = null;
+        var wasReset = false;
 
         if (File.Exists(path))
         {
@@ -63,26 +55,25 @@ public sealed class SettingsService : IDisposable
             var parsed = text is null ? null : SettingsStore.Deserialize(text);
             if (parsed is null)
             {
-                wasRecovered = true;
-                backupPath = BackupFile(path, path + ".corrupt.bak");
-                Debug.WriteLine($"[SettingsService] 配置文件损坏，已备份并回退默认设置：{path}");
+                wasReset = true;
+                Debug.WriteLine($"[SettingsService] 配置文件无法解析，已重置为默认设置：{path}");
             }
             else
             {
                 settings = parsed;
-                loadedFromFile = true;
             }
         }
 
-        var migration = pipeline.Run(settings, loadedFromFile);
-        var wasMigrated = migration.Changed;
-        if (wasMigrated && loadedFromFile)
+        SettingsLayoutNormalizer.Normalize(settings);
+        if (wasReset) return new SettingsLoadOutcome(settings, true);
+
+        try { PresetStore.TrimInflatedPresets(settings); }
+        catch (Exception ex)
         {
-            var migrationBackup = BackupFile(path, path + ".bak");
-            backupPath ??= migrationBackup;
+            Debug.WriteLine($"[SettingsService] 清理预设失败：{ex.Message}");
         }
 
-        return new SettingsLoadOutcome(settings, wasMigrated, wasRecovered, backupPath, migration);
+        return new SettingsLoadOutcome(settings, false);
     }
 
     public bool TryUpdate(Action<PluginSettings> mutate, out string? error)
@@ -129,13 +120,6 @@ public sealed class SettingsService : IDisposable
             SettingsLayoutNormalizer.Normalize(staged);
         }
 
-        staged.SchemaVersion = Settings.SchemaVersion;
-        staged.ClockSplitMigrationVersion = Settings.ClockSplitMigrationVersion;
-        staged.StickerFontMigrationVersion = Settings.StickerFontMigrationVersion;
-        staged.ComponentVisibilityMigrationVersion = Settings.ComponentVisibilityMigrationVersion;
-        staged.ComponentDefaultsMigrationVersion = Settings.ComponentDefaultsMigrationVersion;
-        staged.BackgroundDimMigrationVersion = Settings.BackgroundDimMigrationVersion;
-        staged.StickerMigrationVersion = Settings.StickerMigrationVersion;
         staged.AppliedPaletteVariant = Settings.AppliedPaletteVariant;
         staged.AdditionalData = null;
         return ValidateAndCommit(staged, out error);
@@ -145,13 +129,6 @@ public sealed class SettingsService : IDisposable
     {
         var staged = new PluginSettings();
         SettingsLayoutNormalizer.Normalize(staged);
-        staged.SchemaVersion = Settings.SchemaVersion;
-        staged.ClockSplitMigrationVersion = Settings.ClockSplitMigrationVersion;
-        staged.StickerFontMigrationVersion = Settings.StickerFontMigrationVersion;
-        staged.ComponentVisibilityMigrationVersion = Settings.ComponentVisibilityMigrationVersion;
-        staged.ComponentDefaultsMigrationVersion = Settings.ComponentDefaultsMigrationVersion;
-        staged.BackgroundDimMigrationVersion = Settings.BackgroundDimMigrationVersion;
-        staged.StickerMigrationVersion = Settings.StickerMigrationVersion;
         staged.AppliedPaletteVariant = Settings.AppliedPaletteVariant;
         foreach (var preset in Settings.Presets)
         {
@@ -181,21 +158,6 @@ public sealed class SettingsService : IDisposable
         }
 
         BatchApplied?.Invoke(this, EventArgs.Empty);
-    }
-
-    private static string? BackupFile(string source, string destination)
-    {
-        try
-        {
-            if (!File.Exists(source)) return null;
-            File.Copy(source, destination, overwrite: true);
-            return destination;
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[SettingsService] 备份配置失败：{ex.Message}");
-            return null;
-        }
     }
 
     private void OnSettingsPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

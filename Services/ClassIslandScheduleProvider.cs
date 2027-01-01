@@ -60,19 +60,18 @@ public sealed class ClassIslandScheduleProvider : IScheduleProvider
 
     public async Task<IReadOnlyList<WeekCourseDay>> ReadWeekAsync(
         DateTime today,
+        int days = 7,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-
-        var daysUntilSunday = ((int)DayOfWeek.Sunday - (int)today.DayOfWeek + 7) % 7;
-        if (daysUntilSunday <= 0) return Array.Empty<WeekCourseDay>();
+        days = Math.Clamp(days, 1, 30);
 
         var lessons = GetLessonsService();
         var profile = GetProfileService()?.Profile;
         if (lessons is not null || profile is not null)
-            return BuildWeekFromServices(today, daysUntilSunday, lessons, profile, cancellationToken);
+            return BuildWeekFromServices(today, days, lessons, profile, cancellationToken);
 
-        return await ReadWeekFromDiskAsync(today, cancellationToken).ConfigureAwait(false);
+        return await ReadWeekFromDiskAsync(today, days, cancellationToken).ConfigureAwait(false);
     }
 
     public ClassroomState GetCurrentState(
@@ -208,6 +207,7 @@ public sealed class ClassIslandScheduleProvider : IScheduleProvider
 
     private async Task<IReadOnlyList<WeekCourseDay>> ReadWeekFromDiskAsync(
         DateTime today,
+        int days,
         CancellationToken cancellationToken)
     {
         var settingsJson = await _settingsProvider.ReadRawSettingsJsonAsync(cancellationToken).ConfigureAwait(false);
@@ -217,7 +217,7 @@ public sealed class ClassIslandScheduleProvider : IScheduleProvider
         if (string.IsNullOrWhiteSpace(profileJson)) return Array.Empty<WeekCourseDay>();
 
         cancellationToken.ThrowIfCancellationRequested();
-        return CiScheduleJsonParser.ParseWeek(profileJson, today);
+        return CiScheduleJsonParser.ParseWeek(profileJson, today, days);
     }
 
     private async Task<int?> ReadTimeOffsetSecondsAsync(CancellationToken cancellationToken)
@@ -239,14 +239,15 @@ public sealed class ClassIslandScheduleProvider : IScheduleProvider
 
     private IReadOnlyList<WeekCourseDay> BuildWeekFromServices(
         DateTime today,
-        int daysUntilSunday,
+        int dayCount,
         ILessonsService? lessons,
         Profile? profile,
         CancellationToken cancellationToken)
     {
         var days = new List<WeekCourseDay>();
-        for (var date = today.AddDays(1); date <= today.AddDays(daysUntilSunday); date = date.AddDays(1))
+        for (var offset = 1; offset <= dayCount; offset++)
         {
+            var date = today.AddDays(offset);
             cancellationToken.ThrowIfCancellationRequested();
             var plan = ResolveWeekPlan(lessons, profile, date);
             if (plan is null) continue;
@@ -353,8 +354,15 @@ public sealed class ClassIslandScheduleProvider : IScheduleProvider
         var classes = plan.Classes;
         var subjects = profile?.Subjects;
         var classIndex = 0;
+        var dividerPending = false;
         foreach (var item in layoutItems)
         {
+            if (item.TimeType == 2)
+            {
+                if (entries.Count > 0) dividerPending = true;
+                continue;
+            }
+
             if (item.TimeType != 0) continue;
 
             var period = classIndex + 1;
@@ -371,7 +379,8 @@ public sealed class ClassIslandScheduleProvider : IScheduleProvider
                 string.IsNullOrWhiteSpace(subject.Name))
                 continue;
 
-            entries.Add(new WeekCourseEntry(period, item.StartTime, item.EndTime, subject.Name));
+            entries.Add(new WeekCourseEntry(period, item.StartTime, item.EndTime, subject.Name, dividerPending));
+            dividerPending = false;
         }
 
         return entries;

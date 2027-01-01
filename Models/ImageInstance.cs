@@ -56,8 +56,6 @@ public static class ComponentIds
 
     public const string ImagePrefix = "image:";
 
-    public const string LegacyImage = "image";
-
     public static bool TryGetImageInstanceId(string? componentId, out string instanceId)
     {
         instanceId = "";

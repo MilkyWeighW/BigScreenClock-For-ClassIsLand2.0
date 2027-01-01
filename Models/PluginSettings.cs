@@ -58,7 +58,6 @@ public class PluginSettings : INotifyPropertyChanged
     private bool _showAlertsReminder = true;
     private bool _showTextReminder = true;
     private bool _showRainReminder = true;
-    private bool _showEmojiSubtitles = true;
     private string _hitokotoApiUrl = DefaultHitokotoApiUrl;
     private string _hitokotoSeparator = " · ";
     private int _hitokotoOverflowMode;
@@ -85,14 +84,6 @@ public class PluginSettings : INotifyPropertyChanged
         _imageInstances.CollectionChanged += OnImageInstancesChanged;
         _baseLayer.PropertyChanged += OnBackdropLayerPropertyChanged;
     }
-
-    public int SchemaVersion
-    {
-        get => _schemaVersion;
-        set { _schemaVersion = value; OnPropertyChanged(); }
-    }
-
-    private int _schemaVersion;
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }
@@ -226,21 +217,6 @@ public class PluginSettings : INotifyPropertyChanged
         set { _bgStretch = Math.Clamp(value, 0, 2); OnPropertyChanged(); }
     }
 
-    public string CustomImageFile
-    {
-        get => _customImageFile;
-        set { _customImageFile = value ?? ""; OnPropertyChanged(); }
-    }
-
-    public int CustomImageStretch
-    {
-        get => _customImageStretch;
-        set { _customImageStretch = Math.Clamp(value, 0, 2); OnPropertyChanged(); }
-    }
-
-    private string _customImageFile = "";
-    private int _customImageStretch;
-
     private ObservableCollection<ImageInstance> _imageInstances = new();
 
     public ObservableCollection<ImageInstance> ImageInstances
@@ -280,14 +256,6 @@ public class PluginSettings : INotifyPropertyChanged
 
     private void OnImageInstancePropertyChanged(object? sender, PropertyChangedEventArgs e)
         => OnPropertyChanged(nameof(ImageInstances));
-
-    public int StickerMigrationVersion
-    {
-        get => _stickerVer;
-        set { _stickerVer = value; OnPropertyChanged(); }
-    }
-
-    private int _stickerVer = 1;
 
     public ImageInstance AddImageInstance(string? file = null, int stretch = 0)
     {
@@ -623,12 +591,6 @@ public class PluginSettings : INotifyPropertyChanged
         set { _showRainReminder = value; OnPropertyChanged(); }
     }
 
-    public bool ShowEmojiSubtitles
-    {
-        get => _showEmojiSubtitles;
-        set { _showEmojiSubtitles = value; OnPropertyChanged(); }
-    }
-
     public string HitokotoApiUrl
     {
         get => _hitokotoApiUrl;
@@ -739,52 +701,10 @@ public class PluginSettings : INotifyPropertyChanged
         }
     }
 
-    public int ComponentVisibilityMigrationVersion
-    {
-        get => _compVisibleVer;
-        set { _compVisibleVer = value; OnPropertyChanged(); }
-    }
-
-    private int _compVisibleVer = 1;
-
-    public int BackgroundDimMigrationVersion
-    {
-        get => _dimMigrateVer;
-        set { _dimMigrateVer = value; OnPropertyChanged(); }
-    }
-
-    private int _dimMigrateVer = 1;
-
-    public int ComponentDefaultsMigrationVersion
-    {
-        get => _compDefaultVer;
-        set { _compDefaultVer = value; OnPropertyChanged(); }
-    }
-
-    private int _compDefaultVer = 1;
-
-    public int ClockSplitMigrationVersion
-    {
-        get => _clockMigrateVer;
-        set { _clockMigrateVer = value; OnPropertyChanged(); }
-    }
-
-    private int _clockMigrateVer = 1;
-
     public static readonly string[] ClockComponentIds =
         {
         "clockHour", "clockMinute", "clockSecond", "clockMs",
     };
-
-    public const string LegacyClockComponentId = "clock";
-
-    public int StickerFontMigrationVersion
-    {
-        get => _stickerFontVer;
-        set { _stickerFontVer = value; OnPropertyChanged(); }
-    }
-
-    private int _stickerFontVer = 1;
 
     private void SubscribeComponentLayout(ComponentLayout? layout)
     {

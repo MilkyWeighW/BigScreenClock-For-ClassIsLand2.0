@@ -98,7 +98,7 @@ public sealed class ClockViewModelIsolationTests
         public Task<ScheduleSnapshot?> ReadTodayAsync(DateTime date, CancellationToken cancellationToken = default)
             => Task.FromResult<ScheduleSnapshot?>(null);
 
-        public Task<IReadOnlyList<WeekCourseDay>> ReadWeekAsync(DateTime today, CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<WeekCourseDay>> ReadWeekAsync(DateTime today, int days = 7, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<WeekCourseDay>>(Array.Empty<WeekCourseDay>());
 
         public ClassroomState GetCurrentState(DateTime now, LessonTimeline timeline, CancellationToken cancellationToken = default)

@@ -165,12 +165,6 @@ public sealed partial class SettingsPageViewModel
         catch { return false; }
     }
 
-    public bool ShowEmojiSubtitles
-    {
-        get => _settings.ShowEmojiSubtitles;
-        set { if (_settings.ShowEmojiSubtitles == value) return; Commit(s => s.ShowEmojiSubtitles = value); OnPropertyChanged(); }
-    }
-
     public bool ShowTrayMenuEntry
     {
         get => _settings.ShowTrayMenuEntry;

@@ -24,8 +24,6 @@ public static class SettingsMapper
         target.BackgroundSectionExpanded = source.BackgroundSectionExpanded;
         target.BackgroundImageFile = source.BackgroundImageFile;
         target.BackgroundImageStretch = source.BackgroundImageStretch;
-        target.CustomImageFile = source.CustomImageFile;
-        target.CustomImageStretch = source.CustomImageStretch;
         target.ImageInstances = CloneImageInstances(source.ImageInstances);
         target.GlobalFontFamily = source.GlobalFontFamily;
         target.BackgroundDim = source.BackgroundDim;
@@ -73,7 +71,6 @@ public static class SettingsMapper
         target.ShowAlertsReminder = source.ShowAlertsReminder;
         target.ShowTextReminder = source.ShowTextReminder;
         target.ShowRainReminder = source.ShowRainReminder;
-        target.ShowEmojiSubtitles = source.ShowEmojiSubtitles;
         target.HitokotoApiUrl = source.HitokotoApiUrl;
         target.ShowTrayMenuEntry = source.ShowTrayMenuEntry;
         target.PauseWhenMinimized = source.PauseWhenMinimized;
@@ -97,13 +94,6 @@ public static class SettingsMapper
         {
             CopyPresetValues(source, target);
             target.AppliedPaletteVariant = source.AppliedPaletteVariant;
-            target.ClockSplitMigrationVersion = source.ClockSplitMigrationVersion;
-            target.StickerFontMigrationVersion = source.StickerFontMigrationVersion;
-            target.ComponentVisibilityMigrationVersion = source.ComponentVisibilityMigrationVersion;
-            target.ComponentDefaultsMigrationVersion = source.ComponentDefaultsMigrationVersion;
-            target.BackgroundDimMigrationVersion = source.BackgroundDimMigrationVersion;
-            target.StickerMigrationVersion = source.StickerMigrationVersion;
-            target.SchemaVersion = source.SchemaVersion;
             target.AdditionalData = CloneAdditionalData(source.AdditionalData);
 
             target.Presets.Clear();

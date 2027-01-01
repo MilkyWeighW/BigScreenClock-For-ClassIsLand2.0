@@ -120,7 +120,7 @@ public static class CiScheduleJsonParser
         }
     }
 
-    public static IReadOnlyList<WeekCourseDay> ParseWeek(string profileJson, DateTime today)
+    public static IReadOnlyList<WeekCourseDay> ParseWeek(string profileJson, DateTime today, int days = 7)
     {
         if (string.IsNullOrWhiteSpace(profileJson)) return Array.Empty<WeekCourseDay>();
 
@@ -132,12 +132,11 @@ public static class CiScheduleJsonParser
             if (!CiDataLocator.TryGetProperty(root, "ClassPlans", out var classPlans)) return Array.Empty<WeekCourseDay>();
             CiDataLocator.TryGetProperty(root, "Subjects", out var subjects);
 
-            var daysUntilSunday = ((int)DayOfWeek.Sunday - (int)today.DayOfWeek + 7) % 7;
-            if (daysUntilSunday <= 0) return Array.Empty<WeekCourseDay>();
-
-            var days = new List<WeekCourseDay>();
-            for (var date = today.AddDays(1); date <= today.AddDays(daysUntilSunday); date = date.AddDays(1))
+            var dayCount = Math.Clamp(days, 1, 30);
+            var result = new List<WeekCourseDay>();
+            for (var offset = 1; offset <= dayCount; offset++)
             {
+                var date = today.AddDays(offset);
                 if (!TryFindPlan(classPlans, (int)date.DayOfWeek, allowFallback: false, out var plan)) continue;
                 if (!TryResolveLayout(root, layouts, plan, out var layout)) continue;
                 if (!TryGetLayoutItems(layout, out var items)) continue;
@@ -145,6 +144,7 @@ public static class CiScheduleJsonParser
                 CiDataLocator.TryGetProperty(plan, "Classes", out var classesElement);
                 var hasClasses = classesElement.ValueKind == JsonValueKind.Array;
                 var classIndex = 0;
+                var dividerPending = false;
                 var entries = new List<WeekCourseEntry>();
 
                 foreach (var item in items.EnumerateArray())
@@ -155,6 +155,11 @@ public static class CiScheduleJsonParser
                     if (CiDataLocator.TryGetProperty(item, "TimeType", out var timeTypeElement)
                         && TryReadInt(timeTypeElement, out var parsedTimeType))
                         timeType = parsedTimeType;
+                    if (timeType == 2)
+                    {
+                        if (entries.Count > 0) dividerPending = true;
+                        continue;
+                    }
                     if (timeType != 0) continue;
 
                     if (!TryReadSlotTime(item, isStart: true, out var start)
@@ -191,14 +196,15 @@ public static class CiScheduleJsonParser
                     var subjectName = LookupSubjectName(subjects, subjectId);
                     if (string.IsNullOrWhiteSpace(subjectName)) continue;
 
-                    entries.Add(new WeekCourseEntry(period, start, end, subjectName));
+                    entries.Add(new WeekCourseEntry(period, start, end, subjectName, dividerPending));
+                    dividerPending = false;
                 }
 
                 if (entries.Count > 0)
-                    days.Add(new WeekCourseDay(date, entries));
+                    result.Add(new WeekCourseDay(date, entries));
             }
 
-            return days;
+            return result;
         }
         catch
         {

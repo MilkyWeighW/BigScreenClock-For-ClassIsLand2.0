@@ -222,7 +222,10 @@ public partial class ClockSurface : UserControl
     }
 
     private void OnNoisySegmentsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
-        => UpdatePreviewPlaceholders();
+    {
+        ApplyComponentVisibility();
+        UpdatePreviewPlaceholders();
+    }
 
     private void OnPluginSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
@@ -331,7 +334,9 @@ public partial class ClockSurface : UserControl
         UpdateClockSeparators();
 
         Set(DateHost, null);
-        Set(CounterHost, null);
+        Set(CounterHost, v => v.NoisyDisplaySegments.Count > 0
+                             || v.IsRecordingVisible
+                             || (IsPreview && (Settings?.ShowNoisyCounter ?? false)));
 
         Set(WeatherHost, v => v.ShowWeatherInFirstRow);
         Set(RainHost, v => v.ShowRainMergedInFirstRow);
@@ -666,6 +671,7 @@ public partial class ClockSurface : UserControl
                     or nameof(FullScreenClockViewModel.ShowRainMergedInFirstRow)
                     or nameof(FullScreenClockViewModel.ShowTextMergedInFirstRow)
                     or nameof(FullScreenClockViewModel.HasExpandedAlert)
+                    or nameof(FullScreenClockViewModel.IsRecordingVisible)
                     or nameof(FullScreenClockViewModel.ShowDecibelMeter)
                     or nameof(FullScreenClockViewModel.ShowReminderPanel)
                     or nameof(FullScreenClockViewModel.ShowEarthquakeAlert)

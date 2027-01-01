@@ -87,8 +87,6 @@
                 <StackPanel x:Name="DateBlock" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <TextBlock Text="{Binding CurrentDate}" FontSize="{StaticResource ComponentFontSize}" Foreground="White"
                                HorizontalAlignment="Center" TextAlignment="Center" PointerPressed="DateText_PointerPressed"/>
-                    <TextBlock Text="{Binding DateSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White"
-                               HorizontalAlignment="Center" TextAlignment="Center" IsVisible="{Binding HasDateSubtitle}"/>
                 </StackPanel>
                 </views:ComponentHost>
             </Grid>
@@ -358,11 +356,11 @@
                      HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,48,0"
                      IsHitTestVisible="False">
         <StackPanel Spacing="6" MaxWidth="620" HorizontalAlignment="Center">
-            <TextBlock Text="本周剩余课程" FontSize="16" FontWeight="SemiBold"
+            <TextBlock Text="剩余课程" FontSize="16" FontWeight="SemiBold"
                        Foreground="White" Opacity="0.85" TextWrapping="NoWrap"
                        HorizontalAlignment="Center" TextAlignment="Center"/>
             <TextBlock Text="{Binding WeekCoursesText}" FontSize="18" Foreground="White"
-                       TextWrapping="Wrap" LineHeight="26" TextAlignment="Center"/>
+                       TextWrapping="NoWrap" LineHeight="26" TextAlignment="Center"/>
         </StackPanel>
         </views:ComponentHost>
 

@@ -152,6 +152,22 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
         set => SetCourseVisible(8, value);
     }
 
+    public double CourseDays
+    {
+        get => _layout?.CourseDays ?? ComponentLayout.DefaultCourseDays;
+        set
+        {
+            if (_layout is null) return;
+            var next = (int)Math.Round(Math.Clamp(value, ComponentLayout.MinCourseDays, ComponentLayout.MaxCourseDays));
+            if (_layout.CourseDays == next) return;
+            _layout.CourseDays = next;
+            OnPropertyChanged(nameof(CourseDays));
+            OnPropertyChanged(nameof(CourseDaysText));
+        }
+    }
+
+    public string CourseDaysText => $"{CourseDays} 天";
+
     private bool IsCourseVisible(int bit) => ((_layout?.CourseHiddenMask ?? 0) & bit) == 0;
 
     private void SetCourseVisible(int bit, bool visible)
@@ -408,6 +424,8 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(CourseShowTime));
             OnPropertyChanged(nameof(CourseShowPeriod));
             OnPropertyChanged(nameof(CourseShowSubject));
+            OnPropertyChanged(nameof(CourseDays));
+            OnPropertyChanged(nameof(CourseDaysText));
             OnPropertyChanged(nameof(TextContent));
             OnPropertyChanged(nameof(TextCarousel));
             OnPropertyChanged(nameof(TextCarouselSeconds));

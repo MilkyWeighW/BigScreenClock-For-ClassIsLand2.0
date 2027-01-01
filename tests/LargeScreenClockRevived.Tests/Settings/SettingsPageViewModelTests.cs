@@ -153,7 +153,6 @@ public sealed class SettingsPageViewModelTests
             System.IO.Directory.CreateDirectory(Directory);
             Settings = new PluginSettings();
             SettingsLayoutNormalizer.Normalize(Settings);
-            Settings.SchemaVersion = SettingsMigrationPipeline.CurrentSchemaVersion;
             Settings.PropertyChanged += (_, _) => Interlocked.Increment(ref _notifications);
             Service = new SettingsService(
                 Path.Combine(Directory, "Settings.json"),
@@ -262,7 +261,7 @@ public sealed class SettingsPageViewModelTests
         public event EventHandler? TimeStateChanged { add { } remove { } }
         public Task<ScheduleSnapshot?> ReadTodayAsync(DateTime date, CancellationToken cancellationToken = default)
             => Task.FromResult<ScheduleSnapshot?>(null);
-        public Task<IReadOnlyList<WeekCourseDay>> ReadWeekAsync(DateTime today, CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<WeekCourseDay>> ReadWeekAsync(DateTime today, int days = 7, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<WeekCourseDay>>(Array.Empty<WeekCourseDay>());
         public ClassroomState GetCurrentState(DateTime now, LessonTimeline timeline, CancellationToken cancellationToken = default)
             => ClassroomState.Idle;

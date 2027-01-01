@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
-using System.Text;
 using LargeScreenClockRevived.Models;
 
 namespace LargeScreenClockRevived.ViewModels;
@@ -9,11 +7,10 @@ public partial class FullScreenClockViewModel
 {
     public const string WeekCoursesComponentId = "weekCourses";
 
-    private static readonly CultureInfo ChineseCulture = CultureInfo.GetCultureInfo("zh-CN");
-
     private string _weekCoursesText = "";
     private DateTime _weekCoursesDate;
     private int _weekCoursesHiddenMask = -1;
+    private int _weekCoursesDays = -1;
     private int _weekCoursesRefreshCountdown;
     private CancellationTokenSource? _weekCoursesCts;
 
@@ -26,9 +23,11 @@ public partial class FullScreenClockViewModel
     private void RefreshWeekCourses(DateTime now, bool force = false)
     {
         var layout = _settings.GetComponentLayout(WeekCoursesComponentId);
+        var days = Math.Clamp(layout.CourseDays, ComponentLayout.MinCourseDays, ComponentLayout.MaxCourseDays);
         if (!force &&
             _weekCoursesDate == now.Date &&
             _weekCoursesHiddenMask == layout.CourseHiddenMask &&
+            _weekCoursesDays == days &&
             _weekCoursesRefreshCountdown > 0)
         {
             _weekCoursesRefreshCountdown--;
@@ -37,11 +36,12 @@ public partial class FullScreenClockViewModel
 
         _weekCoursesDate = now.Date;
         _weekCoursesHiddenMask = layout.CourseHiddenMask;
+        _weekCoursesDays = days;
         _weekCoursesRefreshCountdown = 15;
-        _ = ReloadWeekCoursesAsync(now.Date, layout.CourseHiddenMask);
+        _ = ReloadWeekCoursesAsync(now.Date, layout.CourseHiddenMask, days);
     }
 
-    private async Task ReloadWeekCoursesAsync(DateTime today, int hiddenMask)
+    private async Task ReloadWeekCoursesAsync(DateTime today, int hiddenMask, int days)
     {
         _weekCoursesCts?.Cancel();
         var cts = new CancellationTokenSource();
@@ -49,9 +49,9 @@ public partial class FullScreenClockViewModel
 
         try
         {
-            var days = await _scheduleProvider.ReadWeekAsync(today, cts.Token);
+            var weekDays = await _scheduleProvider.ReadWeekAsync(today, days, cts.Token);
             if (cts.IsCancellationRequested || !ReferenceEquals(_weekCoursesCts, cts)) return;
-            WeekCoursesText = FormatWeekCourses(days, hiddenMask);
+            WeekCoursesText = WeekCoursesFormatter.Format(weekDays, hiddenMask);
         }
         catch (OperationCanceledException)
         {
@@ -59,7 +59,7 @@ public partial class FullScreenClockViewModel
         catch (Exception ex)
         {
             Debug.WriteLine($"[ViewModel] 读取剩余课程失败：{ex}");
-            if (ReferenceEquals(_weekCoursesCts, cts)) WeekCoursesText = "暂无剩余课程";
+            if (ReferenceEquals(_weekCoursesCts, cts)) WeekCoursesText = WeekCoursesFormatter.EmptyText;
         }
         finally
         {
@@ -74,38 +74,4 @@ public partial class FullScreenClockViewModel
         _weekCoursesCts = null;
     }
 
-    private static string FormatWeekCourses(IReadOnlyList<WeekCourseDay> days, int hiddenMask)
-    {
-        var builder = new StringBuilder();
-        foreach (var day in days)
-        {
-            var lines = BuildWeekCourseDayLines(day, hiddenMask);
-            if (lines.Count == 0) continue;
-
-            if ((hiddenMask & 1) == 0)
-                builder.AppendLine(day.Date.ToString("M月d日 dddd", ChineseCulture));
-            foreach (var line in lines) builder.AppendLine(line);
-        }
-
-        return builder.Length == 0 ? "暂无剩余课程" : builder.ToString().TrimEnd();
-    }
-
-    private static List<string> BuildWeekCourseDayLines(WeekCourseDay day, int hiddenMask)
-    {
-        var lines = new List<string>(day.Courses.Count);
-        foreach (var course in day.Courses)
-        {
-            var parts = new List<string>(3);
-            if ((hiddenMask & 4) == 0) parts.Add($"第{course.Period}节");
-            if ((hiddenMask & 2) == 0)
-                parts.Add($"{FormatTime(course.Start)}-{FormatTime(course.End)}");
-            if ((hiddenMask & 8) == 0) parts.Add(course.SubjectName);
-            if (parts.Count > 0) lines.Add(string.Join("  ", parts));
-        }
-
-        return lines;
-    }
-
-    private static string FormatTime(TimeSpan value)
-        => value.ToString(@"hh\:mm", CultureInfo.InvariantCulture);
 }

@@ -189,13 +189,15 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     private List<NoisyDisplaySegment> BuildNoisySegments()
     {
         var list = new List<NoisyDisplaySegment>();
-        if (!_settings.ShowNoisyCounter) return list;
+        if (!_settings.ShowNoisyCounter || _isInBreak) return list;
 
-        if (_isInBreak) return list;
-        if (string.IsNullOrEmpty(_currentClassName)) return list;
+        var counts = new List<NoisyDisplaySegment>();
+        AddNoisyCountSegments(counts);
+        if (counts.Count == 0) return list;
 
-        list.Add(new NoisyDisplaySegment { Text = _currentClassName, Foreground = Chrome.TextPrimary });
-        AddNoisyCountSegments(list);
+        if (!string.IsNullOrEmpty(_currentClassName))
+            list.Add(new NoisyDisplaySegment { Text = _currentClassName, Foreground = Chrome.TextPrimary });
+        list.AddRange(counts);
         return list;
     }
 

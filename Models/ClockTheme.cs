@@ -59,8 +59,6 @@ public sealed class ClockThemePalette
 public static class ClockTheme
 {
 
-    public const int VariantUnknown = -1;
-
     public const int VariantLight = 0;
 
     public const int VariantDark = 1;

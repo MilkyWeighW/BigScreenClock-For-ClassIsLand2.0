@@ -34,6 +34,7 @@ public static class SettingsLayoutNormalizer
         target.FontColor = source.FontColor;
         target.TextAlignment = source.TextAlignment;
         target.CourseHiddenMask = source.CourseHiddenMask;
+        target.CourseDays = source.CourseDays;
         target.Scale = source.Scale;
         target.OffsetX = source.OffsetX;
         target.OffsetY = source.OffsetY;

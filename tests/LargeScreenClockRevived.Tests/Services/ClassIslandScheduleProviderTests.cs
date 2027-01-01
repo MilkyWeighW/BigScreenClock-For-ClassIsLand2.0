@@ -233,16 +233,16 @@ public sealed class ClassIslandScheduleProviderTests
     }
 
     [Fact]
-    public async Task ReadWeekReturnsEmptyOnSundayWithoutReadingFiles()
+    public async Task ReadWeekOnSundayReadsFollowingDaysAcrossWeek()
     {
         var settingsProvider = new StubSettingsProvider(null, null);
         var provider = new ClassIslandScheduleProvider(new EmptyServiceProvider(), settingsProvider);
 
-        var days = await provider.ReadWeekAsync(Monday.AddDays(6));
+        var days = await provider.ReadWeekAsync(Monday.AddDays(6), 7);
 
         Assert.Empty(days);
-        Assert.Equal(0, settingsProvider.RawCalls);
-        Assert.Equal(0, settingsProvider.ProfileCalls);
+        Assert.Equal(1, settingsProvider.RawCalls);
+        Assert.Equal(1, settingsProvider.ProfileCalls);
     }
 
     [Fact]
@@ -254,7 +254,7 @@ public sealed class ClassIslandScheduleProviderTests
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        await Assert.ThrowsAsync<OperationCanceledException>(() => provider.ReadWeekAsync(Monday, cts.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => provider.ReadWeekAsync(Monday, cancellationToken: cts.Token));
     }
 
     private sealed class EmptyServiceProvider : IServiceProvider

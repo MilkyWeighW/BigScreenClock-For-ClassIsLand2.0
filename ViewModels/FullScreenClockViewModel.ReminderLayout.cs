@@ -165,14 +165,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
     private int? _rainHours;
 
-    public string? RainSubtitle
-    {
-        get
-        {
-            if (_rainHours is not (>= 0 and <= 6)) return null;
-            return _settings.ShowEmojiSubtitles ? "记得带伞哦 (ノω≦)" : "记得带伞哦";
-        }
-    }
+    public string? RainSubtitle => _rainHours is (>= 0 and <= 6) ? "记得带伞哦" : null;
     public bool HasRainSubtitle => RainSubtitle is not null;
 
     private string? _weatherCode;
@@ -196,51 +189,22 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     }
     public bool HasWeatherSubtitle => !string.IsNullOrEmpty(_weatherSubtitle);
 
-    private string? _dateSubtitle;
-    public string? DateSubtitle
-    {
-        get => _dateSubtitle;
-        private set
-        {
-            if (_dateSubtitle == value) return;
-            _dateSubtitle = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(HasDateSubtitle));
-        }
-    }
-    public bool HasDateSubtitle => !string.IsNullOrEmpty(_dateSubtitle);
-
     private void UpdateWeatherSubtitle()
     {
         string? s = null;
-        if (_settings.ShowEmojiSubtitles)
+        if (_weatherCode is { } code)
         {
-            if (_weatherCode is { } code)
-            {
-                if (SnowCodes.Contains(code)) s = "注意保暖 (❁´ω`❁)";
-                else if (FogCodes.Contains(code)) s = "出门戴口罩 (´-ω-`)";
-            }
-            if (s is null && _weatherTempC is { } t)
-            {
-                if (t >= 36) s = "天太热，多喝水 (￣△￣;)";
-                else if (t >= 33) s = "记得防晒 (っ'ω')ﾉ";
-                else if (t <= 0) s = "冻手冻脚，注意保暖 (｡-_-｡)";
-                else if (t <= 8) s = "天冷多穿点 (｡>ㅅ<｡)";
-            }
+            if (SnowCodes.Contains(code)) s = "注意保暖";
+            else if (FogCodes.Contains(code)) s = "出门戴口罩";
+        }
+        if (s is null && _weatherTempC is { } t)
+        {
+            if (t >= 36) s = "天太热，多喝水";
+            else if (t >= 33) s = "记得防晒";
+            else if (t <= 0) s = "冻手冻脚，注意保暖";
+            else if (t <= 8) s = "天冷多穿点";
         }
         WeatherSubtitle = s;
-    }
-
-    private void UpdateDateSubtitle()
-    {
-        string? s = null;
-        if (_settings.ShowEmojiSubtitles)
-        {
-
-            var now = _clockProvider.GetNow();
-            if (now.Day == 1) s = "新的一个月，加油 (ง •̀_•́)ง";
-        }
-        DateSubtitle = s;
     }
 
     private static double? ParseTemp(string? t)

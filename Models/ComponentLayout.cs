@@ -23,6 +23,10 @@ public sealed class ComponentLayout : INotifyPropertyChanged
 
     public const double MaxStretch = 3.0;
 
+    public const int DefaultCourseDays = 7;
+    public const int MinCourseDays = 1;
+    public const int MaxCourseDays = 30;
+
     public const int MinTextMaterial = 0;
 
     public const int MaxTextMaterial = 3;
@@ -46,6 +50,7 @@ public sealed class ComponentLayout : INotifyPropertyChanged
     private string _fontColor = "";
     private int _textAlignment;
     private int _courseHiddenMask;
+    private int _courseDays = DefaultCourseDays;
 
     public double StretchX
     {
@@ -136,6 +141,12 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         set => Set(ref _courseHiddenMask, Math.Clamp(value, 0, 15));
     }
 
+    public int CourseDays
+    {
+        get => _courseDays;
+        set => Set(ref _courseDays, Math.Clamp(value, MinCourseDays, MaxCourseDays));
+    }
+
     public double Scale
     {
         get => _scale;
@@ -190,7 +201,8 @@ public sealed class ComponentLayout : INotifyPropertyChanged
             TextCarouselSeconds <= 0 &&
             string.IsNullOrEmpty(FontColor) &&
             TextAlignment == 0 &&
-            CourseHiddenMask == 0;
+            CourseHiddenMask == 0 &&
+            CourseDays == DefaultCourseDays;
 
     public void Reset()
     {
@@ -209,6 +221,7 @@ public sealed class ComponentLayout : INotifyPropertyChanged
         FontColor = "";
         TextAlignment = 0;
         CourseHiddenMask = 0;
+        CourseDays = DefaultCourseDays;
     }
 
     private void Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
@@ -244,7 +257,7 @@ new("date", "日期", "日期与星期", "\uE304"),
         new("reminderPanel", "提醒面板", "左上提醒面板", "\uE025", DefaultEnabled: false),
         new("volume", "教室音量", "音量与分贝", "\uF00D"),
         new("counter", "吵闹计数", "吵闹次数", "\uE3E0"),
-        new("weekCourses", "本周剩余课程", "明天起至本周结束", "\uE787", DefaultEnabled: false),
+        new("weekCourses", "剩余课程", "显示后续指定天数的课程", "\uE787", DefaultEnabled: false),
 
 new("quote", "一言", "每 10 分钟刷新", "\uE8BD"),
 

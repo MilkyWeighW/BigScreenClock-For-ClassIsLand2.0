@@ -11,7 +11,6 @@ public sealed class SettingsServiceTests
     {
         var settings = new PluginSettings();
         SettingsLayoutNormalizer.Normalize(settings);
-        settings.SchemaVersion = SettingsMigrationPipeline.CurrentSchemaVersion;
         var saves = 0;
         var notifications = 0;
         settings.PropertyChanged += (_, _) => notifications++;
@@ -89,7 +88,6 @@ public sealed class SettingsServiceTests
     {
         var (service, settings, saves, notifications) = CreateService();
         settings.Presets.Add(new SettingsPreset { Name = "existing", Json = "{}" });
-        settings.SchemaVersion = SettingsMigrationPipeline.CurrentSchemaVersion;
         var source = new PluginSettings
         {
             WindowTitle = "preset title",
@@ -131,7 +129,6 @@ public sealed class SettingsServiceTests
         Assert.Equal(0.015, settings.DecibelGoodThreshold);
         Assert.Single(settings.Presets);
         Assert.Equal("existing", settings.Presets[0].Name);
-        Assert.Equal(SettingsMigrationPipeline.CurrentSchemaVersion, settings.SchemaVersion);
         Assert.Equal(baselineSaves + 1, saves());
         Assert.Equal(baselineNotifications + 1, notifications());
     }
@@ -161,9 +158,66 @@ public sealed class SettingsServiceTests
         Assert.Equal("keep", settings.Presets[0].Name);
         Assert.Null(settings.AdditionalData);
         Assert.True(settings.ComponentLayouts.ContainsKey("clockHour"));
-        Assert.Equal(SettingsMigrationPipeline.CurrentSchemaVersion, settings.SchemaVersion);
         Assert.Equal(baselineSaves + 1, saves());
         Assert.Equal(baselineNotifications + 1, notifications());
+    }
+
+    [Fact]
+    public void LoadCorruptSettingsResetsToDefaults()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "lscr-settings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path = Path.Combine(directory, "Settings.json");
+            File.WriteAllText(path, "{ definitely broken");
+
+            var outcome = SettingsService.Load(path);
+
+            Assert.True(outcome.WasReset);
+            Assert.Equal("大屏时钟", outcome.Settings.WindowTitle);
+            Assert.True(outcome.Settings.ShowDecibelMeter);
+            Assert.True(outcome.Settings.ComponentLayouts.ContainsKey("clockHour"));
+            Assert.True(outcome.Settings.ComponentLayouts.ContainsKey("weekCourses"));
+            Assert.Equal(ComponentLayout.DefaultCourseDays,
+                outcome.Settings.GetComponentLayout("weekCourses").CourseDays);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void LoadValidSettingsDoesNotRunLegacyMigrations()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "lscr-settings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path = Path.Combine(directory, "Settings.json");
+            File.WriteAllText(path, """
+                {
+                  "windowTitle": "legacy",
+                  "componentLayouts": {
+                    "clock": { "scale": 0.5, "offsetX": 12, "enabled": true }
+                  }
+                }
+                """);
+
+            var outcome = SettingsService.Load(path);
+
+            Assert.False(outcome.WasReset);
+            Assert.Equal("legacy", outcome.Settings.WindowTitle);
+            Assert.True(outcome.Settings.ComponentLayouts.ContainsKey("clock"));
+            Assert.True(outcome.Settings.ComponentLayouts.ContainsKey("clockHour"));
+            Assert.Equal(0, outcome.Settings.GetComponentLayout("clockHour").OffsetX);
+            Assert.Equal(0.5, outcome.Settings.GetComponentLayout("clock").Scale);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Fact]

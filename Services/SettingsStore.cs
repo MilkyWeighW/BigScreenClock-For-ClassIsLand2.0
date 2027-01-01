@@ -3,7 +3,6 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Unicode;
-using ClassIsland.Shared.Helpers;
 using LargeScreenClockRevived.Models;
 
 namespace LargeScreenClockRevived.Services;
@@ -23,36 +22,6 @@ public static class SettingsStore
         PropertyNameCaseInsensitive = true,
     };
 
-    public static PluginSettings? LoadSync(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                var json = File.ReadAllText(path);
-                if (!string.IsNullOrWhiteSpace(json))
-                {
-                    var settings = JsonSerializer.Deserialize<PluginSettings>(json, ReadOptions);
-                    if (settings is not null) return settings;
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[SettingsStore] 按新格式读取设置失败，回退 ConfigureFileHelper：{ex.Message}");
-        }
-
-        try
-        {
-            return ConfigureFileHelper.LoadConfig<PluginSettings>(path);
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[SettingsStore] 回退读取设置失败：{ex.Message}");
-            return null;
-        }
-    }
-
     public static PluginSettings? Deserialize(string json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
@@ -63,9 +32,6 @@ public static class SettingsStore
             return null;
         }
     }
-
-    public static Task<PluginSettings?> LoadAsync(string path, CancellationToken cancellationToken = default)
-        => Task.Run(() => LoadSync(path), cancellationToken);
 
     public static byte[] Serialize(PluginSettings settings)
         => JsonSerializer.SerializeToUtf8Bytes(settings, WriteOptions);

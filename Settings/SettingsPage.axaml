@@ -258,13 +258,6 @@
                                         </StackPanel>
                                     </controls2:SettingsExpanderItem.Footer>
                                 </controls2:SettingsExpanderItem>
-                                <controls2:SettingsExpanderItem Content="显示颜文字"
-                                                                IconSource="{controls1:FluentIconSource &#xE7DB;}"
-                                    IsVisible="{Binding IsReminderSelected}">
-                                    <controls2:SettingsExpanderItem.Footer>
-                                        <ToggleSwitch IsChecked="{Binding ShowEmojiSubtitles}"/>
-                                    </controls2:SettingsExpanderItem.Footer>
-                                </controls2:SettingsExpanderItem>
                             <controls2:SettingsExpanderItem Content="摄像头占用提醒"
                                                             Description="占用时提示"
                                                             IsVisible="{Binding IsReminderSelected}">
@@ -847,18 +840,13 @@
                 BorderThickness="1" CornerRadius="8" Padding="12">
             <StackPanel Spacing="8">
                 <controls1:IconText Glyph="&#xE813;" Text="实时预览" Margin="0 0 0 4"/>
-                <Border Background="{Binding BackgroundColorBrush}" CornerRadius="8" ClipToBounds="True">
-                    <Viewbox Stretch="Uniform">
-
-                        <Panel x:Name="PreviewHost" Width="{Binding PreviewWidth}" Height="{Binding PreviewHeight}">
-                            <LayoutTransformControl LayoutTransform="{Binding PreviewScaleTransform}">
-                                <views:ClockSurface x:Name="PreviewClockSurface" IsPreview="True" IsHitTestVisible="False"
-                                                    BackdropCornerRadius="8"
-                                                    Width="{Binding DataContext.PreviewSourceWidth, ElementName=PreviewHost}"
-                                                    Height="{Binding DataContext.PreviewSourceHeight, ElementName=PreviewHost}"
-                                                    DataContext="{Binding PreviewVm}"/>
-                            </LayoutTransformControl>
-                        </Panel>
+                <Border Background="Transparent" CornerRadius="8" ClipToBounds="True">
+                    <Viewbox Stretch="Uniform" HorizontalAlignment="Stretch">
+                        <views:ClockSurface x:Name="PreviewClockSurface" IsPreview="True" IsHitTestVisible="False"
+                                            BackdropCornerRadius="8"
+                                            Width="{Binding PreviewSourceWidth}"
+                                            Height="{Binding PreviewSourceHeight}"
+                                            DataContext="{Binding PreviewVm}"/>
                     </Viewbox>
                 </Border>
 
