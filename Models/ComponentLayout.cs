@@ -242,9 +242,7 @@ new("date", "日期", "日期与星期", "\uE304"),
         new("weather", "天气", "天气与气温", "\uF467", DefaultEnabled: false),
         new("rainMerge", "降雨提醒（顶部）", "顶部降雨提醒", "\uF453", DefaultEnabled: false),
         new("textMerge", "文本提醒（顶部）", "顶部文本", "\uE3E4", DefaultEnabled: false),
-        new("customText", "自定义文本", "多行文本、变量与轮播", "\uE8D2", DefaultEnabled: false),
         new("alertDetail", "预警详情", "顶部预警详情", "\uE9E4"),
-        new("reminderPanel", "提醒面板", "左上提醒面板", "\uE025", DefaultEnabled: false),
         new("volume", "教室音量", "音量与分贝", "\uF00D"),
         new("counter", "吵闹计数", "吵闹次数", "\uE3E0"),
         new("weekCourses", "剩余课程", "显示后续指定天数的课程", "\uE787", DefaultEnabled: false),
@@ -261,6 +259,9 @@ new("earthquake", "地震警报", "地震预警", "\uE7C5"),
 
         if (ComponentIds.TryGetImageInstanceId(id, out _))
             return new ComponentDescriptor(id, "贴纸", "自定义图片", "\uE9B2");
+
+        if (ComponentIds.TryGetTextInstanceId(id, out _))
+            return new ComponentDescriptor(id, "自定义文本", "多段文本与变量", "\uE8D2");
 
         return null;
     }

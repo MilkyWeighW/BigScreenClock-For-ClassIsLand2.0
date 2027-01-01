@@ -84,6 +84,7 @@ public partial class ClockSurface : UserControl
             UpdatePreviewPlaceholders();
             SyncVolumeSegments();
             SyncStickerHosts();
+            SyncCustomTextHosts();
             ApplyComponentVisibility();
             ApplyComponentOrder();
             HookSignals();
@@ -103,6 +104,7 @@ public partial class ClockSurface : UserControl
         {
 
             SyncStickerHosts();
+            SyncCustomTextHosts();
             SyncVolumeSegments();
             ApplyComponentVisibility();
             ApplyComponentOrder();
@@ -202,6 +204,7 @@ public partial class ClockSurface : UserControl
         {
             vm.PropertyChanged += OnClockViewModelPropertyChanged;
             vm.NoisyDisplaySegments.CollectionChanged += OnNoisySegmentsChanged;
+            vm.CustomTextItems.CollectionChanged += OnCustomTextItemsChanged;
             _hookedVm = vm;
         }
     }
@@ -216,12 +219,14 @@ public partial class ClockSurface : UserControl
         {
             vm.PropertyChanged -= OnClockViewModelPropertyChanged;
             vm.NoisyDisplaySegments.CollectionChanged -= OnNoisySegmentsChanged;
+            vm.CustomTextItems.CollectionChanged -= OnCustomTextItemsChanged;
         }
         _hookedVm = null;
 
         UnhookStickerInstances();
         ReleaseAllStickerBitmaps();
 
+        ClearCustomTextHosts();
         DisposeVolumeSegmentBindings();
     }
 
@@ -259,9 +264,11 @@ public partial class ClockSurface : UserControl
             return;
         }
 
-        if (e.PropertyName is nameof(PluginSettings.ImageInstances))
+        if (e.PropertyName is nameof(PluginSettings.ImageInstances)
+            or nameof(PluginSettings.TextInstances))
         {
-            SyncStickerHosts();
+            if (e.PropertyName is nameof(PluginSettings.ImageInstances)) SyncStickerHosts();
+            if (e.PropertyName is nameof(PluginSettings.TextInstances)) SyncCustomTextHosts();
             ApplyComponentVisibility();
             return;
         }
@@ -368,19 +375,18 @@ public partial class ClockSurface : UserControl
                              || v.IsRecordingVisible
                              || (IsPreview && (Settings?.ShowNoisyCounter ?? false)));
 
-        Set(WeatherHost, v => v.ShowWeatherInFirstRow);
-        Set(RainHost, v => v.ShowRainMergedInFirstRow);
-        Set(TextHost, v => v.ShowTextMergedInFirstRow);
+        Set(WeatherHost, v => v.ShowWeatherRow);
+        Set(RainHost, v => v.ShowRainReminder);
+        Set(TextHost, v => v.ShowTextRow);
         Set(AlertDetailHost, v => v.HasExpandedAlert);
         Set(EarthquakeHost, v => v.ShowEarthquakeAlert);
 
         Set(VolumeHost, null);
-        Set(ReminderPanelHost, null);
         Set(QuoteHost, null);
         Set(WeekCoursesHost, v => !string.IsNullOrWhiteSpace(v.WeekCoursesText));
-        Set(CustomTextHost, v => !string.IsNullOrWhiteSpace(v.CustomText));
 
         SetStickerVisibility();
+        SetCustomTextVisibility();
     }
 
     private readonly List<VolumeSegmentItem> _volumeSegmentItems = new();
@@ -429,6 +435,79 @@ public partial class ClockSurface : UserControl
         _volumeBindings.Clear();
         _volumeSegmentItems.Clear();
         VolumeSegmentBar.Children.Clear();
+    }
+
+    private sealed class CustomTextVisual
+    {
+        public required ComponentHost Host { get; init; }
+        public required string ComponentId { get; init; }
+    }
+
+    private readonly Dictionary<string, CustomTextVisual> _customTextHosts = new(StringComparer.Ordinal);
+    private readonly List<IDisposable> _customTextBindings = new();
+
+    private void OnCustomTextItemsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        SyncCustomTextHosts();
+        ApplyComponentVisibility();
+    }
+
+    private void SyncCustomTextHosts()
+    {
+        ClearCustomTextHosts();
+        if (DataContext is not FullScreenClockViewModel vm) return;
+
+        foreach (var item in vm.CustomTextItems)
+        {
+            var host = new ComponentHost
+            {
+                ComponentId = item.ComponentId,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                IsHitTestVisible = false,
+            };
+            var text = new TextBlock
+            {
+                FontSize = 20,
+                FontWeight = FontWeight.SemiBold,
+                TextWrapping = TextWrapping.Wrap,
+                MinWidth = FullScreenClockViewModel.CustomTextMinWidth,
+                MaxWidth = FullScreenClockViewModel.CustomTextMaxWidth,
+            };
+            _customTextBindings.Add(text.Bind(TextBlock.TextProperty,
+                new Binding(nameof(CustomTextItem.Text)) { Source = item }));
+            _customTextBindings.Add(text.Bind(TextBlock.ForegroundProperty,
+                new Binding(nameof(CustomTextItem.Brush)) { Source = item }));
+            _customTextBindings.Add(text.Bind(TextBlock.TextAlignmentProperty,
+                new Binding(nameof(CustomTextItem.Alignment)) { Source = item }));
+            host.Content = text;
+            CustomTextLayer.Children.Add(host);
+            _customTextHosts[item.ComponentId] = new CustomTextVisual
+            {
+                Host = host,
+                ComponentId = item.ComponentId,
+            };
+        }
+
+        SetCustomTextVisibility();
+    }
+
+    private void ClearCustomTextHosts()
+    {
+        foreach (var binding in _customTextBindings) binding.Dispose();
+        _customTextBindings.Clear();
+        _customTextHosts.Clear();
+        CustomTextLayer?.Children.Clear();
+    }
+
+    private void SetCustomTextVisibility()
+    {
+        var settings = Settings;
+        foreach (var visual in _customTextHosts.Values)
+        {
+            var enabled = settings is null || settings.GetComponentLayout(visual.ComponentId).Enabled;
+            visual.Host.IsVisible = enabled;
+        }
     }
 
     private sealed class StickerVisual
@@ -697,16 +776,14 @@ public partial class ClockSurface : UserControl
     private void OnClockViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
 
-        if (e.PropertyName is nameof(FullScreenClockViewModel.ShowWeatherInFirstRow)
-                    or nameof(FullScreenClockViewModel.ShowRainMergedInFirstRow)
-                    or nameof(FullScreenClockViewModel.ShowTextMergedInFirstRow)
+        if (e.PropertyName is nameof(FullScreenClockViewModel.ShowWeatherRow)
+                    or nameof(FullScreenClockViewModel.ShowRainReminder)
+                    or nameof(FullScreenClockViewModel.ShowTextRow)
                     or nameof(FullScreenClockViewModel.HasExpandedAlert)
                     or nameof(FullScreenClockViewModel.IsRecordingVisible)
                     or nameof(FullScreenClockViewModel.ShowDecibelMeter)
-                    or nameof(FullScreenClockViewModel.ShowReminderPanel)
                     or nameof(FullScreenClockViewModel.ShowEarthquakeAlert)
-                    or nameof(FullScreenClockViewModel.WeekCoursesText)
-                    or nameof(FullScreenClockViewModel.CustomText))
+                    or nameof(FullScreenClockViewModel.WeekCoursesText))
         {
             ApplyComponentVisibility();
             ApplyBodyPositions();
@@ -815,8 +892,6 @@ public partial class ClockSurface : UserControl
     {
         if (DataContext is not FullScreenClockViewModel vm) return;
         if (Bounds.Width <= 0) return;
-        vm.ReminderPanelMaxWidth = Bounds.Width * 2.0 / 3.0;
-        vm.MergeThreshold = Bounds.Width / 3.0;
         vm.QuoteMaxWidth = Math.Max(260, Bounds.Width * 0.72);
 
         vm.EarthquakeAlertMaxWidth = Math.Max(240, Bounds.Width - 80 - 72);

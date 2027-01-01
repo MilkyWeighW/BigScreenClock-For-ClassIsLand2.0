@@ -25,6 +25,7 @@ public static class SettingsMapper
         target.BackgroundImageFile = source.BackgroundImageFile;
         target.BackgroundImageStretch = source.BackgroundImageStretch;
         target.ImageInstances = CloneImageInstances(source.ImageInstances);
+        target.TextInstances = CloneTextInstances(source.TextInstances);
         target.GlobalFontFamily = source.GlobalFontFamily;
         target.BackgroundDim = source.BackgroundDim;
         target.BaseLayer = SettingsLayoutNormalizer.CloneBackdropLayer(source.BaseLayer ?? new BackdropLayerSettings());
@@ -43,6 +44,7 @@ public static class SettingsMapper
         target.HitokotoSeparator = source.HitokotoSeparator;
         target.HitokotoOverflowMode = source.HitokotoOverflowMode;
         target.HitokotoMaxLength = source.HitokotoMaxLength;
+        target.HitokotoRefreshMinutes = source.HitokotoRefreshMinutes;
         target.MicrophoneDeviceId = source.MicrophoneDeviceId;
         target.MicrophoneDeviceName = source.MicrophoneDeviceName;
         target.ShowBellTime = source.ShowBellTime;
@@ -66,7 +68,6 @@ public static class SettingsMapper
         target.VolumePositionPercent = source.VolumePositionPercent;
         target.VolumeBarWidthPercent = source.VolumeBarWidthPercent;
         target.WindowTitle = source.WindowTitle ?? "";
-        target.ShowReminderPanel = source.ShowReminderPanel;
         target.ShowWeatherReminder = source.ShowWeatherReminder;
         target.ShowAlertsReminder = source.ShowAlertsReminder;
         target.ShowTextReminder = source.ShowTextReminder;
@@ -114,6 +115,9 @@ public static class SettingsMapper
     private static ObservableCollection<ImageInstance> CloneImageInstances(IEnumerable<ImageInstance> source)
         => new(source.Select(instance => instance.Clone()));
 
+    private static ObservableCollection<TextInstance> CloneTextInstances(IEnumerable<TextInstance> source)
+        => new(source.Select(instance => instance.Clone()));
+
     private static ThemeColorSet CloneColorSet(ThemeColorSet source)
         => new()
         {
@@ -159,7 +163,8 @@ public static class SettingsValidator
         }
 
         if (settings.ComponentLayouts is null || settings.ImageInstances is null ||
-            settings.MonitoredCameras is null || settings.Presets is null || settings.BaseLayer is null)
+            settings.TextInstances is null || settings.MonitoredCameras is null ||
+            settings.Presets is null || settings.BaseLayer is null)
         {
             error = "设置集合不能为空";
             return false;

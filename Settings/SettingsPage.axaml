@@ -260,7 +260,7 @@
                                 </controls2:SettingsExpanderItem>
                             <controls2:SettingsExpanderItem Content="摄像头占用提醒"
                                                             Description="占用时提示"
-                                                            IsVisible="{Binding IsReminderSelected}">
+                                                            IsVisible="{Binding IsAlertDetailSelected}">
                                 <controls2:SettingsExpanderItem.Footer>
                                     <ToggleSwitch IsChecked="{Binding ShowCameraReminder}"/>
                                 </controls2:SettingsExpanderItem.Footer>
@@ -268,7 +268,7 @@
 
                                 <controls2:SettingsExpanderItem Content="要提醒的摄像头"
                                                                 IsEnabled="{Binding ShowCameraReminder}"
-                                    IsVisible="{Binding IsReminderSelected}">
+                                    IsVisible="{Binding IsAlertDetailSelected}">
                                     <controls2:SettingsExpanderItem.Footer>
                                         <StackPanel Spacing="6" Width="320">
                                             <ItemsControl ItemsSource="{Binding CameraDevices}">
@@ -293,7 +293,7 @@
                                 </controls2:SettingsExpanderItem>
                                 <controls2:SettingsExpanderItem Content="提醒字号"
                                                                 IsEnabled="{Binding ShowCameraReminder}"
-                                    IsVisible="{Binding IsReminderSelected}">
+                                    IsVisible="{Binding IsAlertDetailSelected}">
                                     <controls2:SettingsExpanderItem.Footer>
                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                             <Slider x:Name="CameraAlertFontSlider" Width="180"
@@ -320,6 +320,7 @@
 <settings:ComponentStylePanel Margin="0 12 0 0"
                                                           IsVisible="{Binding HasSelectedComponent}"/>
                             <settings:StickerPanel Margin="0 12 0 0"/>
+                            <settings:TextPanel Margin="0 12 0 0"/>
 
                         </StackPanel>
                     </ScrollViewer>
@@ -567,21 +568,17 @@
                         </controls2:SettingsExpander.Footer>
                     </controls2:SettingsExpander>
 
-                    <controls2:SettingsExpander Header="托盘菜单入口"
-                                                Description="下次生效"
-                                                IconSource="{controls1:FluentIconSource &#xE075;}">
-                        <controls2:SettingsExpander.Footer>
-                            <ToggleSwitch IsChecked="{Binding ShowTrayMenuEntry}"/>
-                        </controls2:SettingsExpander.Footer>
-                    </controls2:SettingsExpander>
-
                     <controls2:SettingsExpander Header="一言 API"
                                                 Description="留空使用默认地址"
                                                 IconSource="{controls1:FluentIconSource &#xE8BD;}">
                         <controls2:SettingsExpander.Footer>
-                            <TextBox Width="340" FontSize="13" VerticalAlignment="Center"
-                                     Watermark="https://v1.hitokoto.cn/?encode=json&amp;charset=utf-8"
-                                     Text="{Binding HitokotoApiUrl, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBox Width="340" FontSize="13" VerticalAlignment="Center"
+                                         Watermark="https://v1.hitokoto.cn/?encode=json&amp;charset=utf-8"
+                                         Text="{Binding HitokotoApiUrl, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+                                <Button Content="立即刷新" FontSize="12" Padding="10,4" CornerRadius="6"
+                                        Cursor="Hand" Command="{Binding RefreshHitokotoCommand}"/>
+                            </StackPanel>
                         </controls2:SettingsExpander.Footer>
                         <controls2:SettingsExpanderItem Content="拼接符号">
                             <controls2:SettingsExpanderItem.Footer>
@@ -606,6 +603,18 @@
                                             Value="{Binding HitokotoMaxLength, Mode=TwoWay}"
                                             VerticalAlignment="Center"/>
                                     <TextBlock Text="{Binding HitokotoMaxLengthText}" FontSize="12" Width="56"
+                                               TextAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                </StackPanel>
+                            </controls2:SettingsExpanderItem.Footer>
+                        </controls2:SettingsExpanderItem>
+                        <controls2:SettingsExpanderItem Content="刷新间隔">
+                            <controls2:SettingsExpanderItem.Footer>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Slider Width="150" Minimum="1" Maximum="1440" TickFrequency="1"
+                                            Value="{Binding HitokotoRefreshMinutes, Mode=TwoWay}"
+                                            VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding HitokotoRefreshMinutesText}" FontSize="12" Width="60"
                                                TextAlignment="Center" VerticalAlignment="Center"
                                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
                                 </StackPanel>
@@ -763,6 +772,14 @@
                     <StackPanel x:Name="RunSettingsPanel" Classes="settings-container">
 
                     <Separator Margin="0 12 0 4"/>
+
+                    <controls2:SettingsExpander Header="托盘菜单入口"
+                                                Description="下次生效"
+                                                IconSource="{controls1:FluentIconSource &#xE075;}">
+                        <controls2:SettingsExpander.Footer>
+                            <ToggleSwitch IsChecked="{Binding ShowTrayMenuEntry}"/>
+                        </controls2:SettingsExpander.Footer>
+                    </controls2:SettingsExpander>
 
                     <controls2:SettingsExpander Header="最小化后暂停"
                                                 IconSource="{controls1:FluentIconSource &#xEC91;}">

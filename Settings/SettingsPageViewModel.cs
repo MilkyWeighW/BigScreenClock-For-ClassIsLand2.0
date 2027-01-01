@@ -131,7 +131,8 @@ public sealed partial class SettingsPageViewModel : INotifyPropertyChanged, IDis
             return;
         }
 
-        if (name is nameof(PluginSettings.ImageInstances))
+        if (name is nameof(PluginSettings.ImageInstances)
+            or nameof(PluginSettings.TextInstances))
         {
             RefreshStickerComponentItems();
         }
@@ -223,5 +224,6 @@ public sealed partial class SettingsPageViewModel : INotifyPropertyChanged, IDis
             OpenLogFolder();
             return Task.CompletedTask;
         });
+        RefreshHitokotoCommand = new AsyncCommand((_, _) => HitokotoService.RefreshNowAsync());
     }
 }

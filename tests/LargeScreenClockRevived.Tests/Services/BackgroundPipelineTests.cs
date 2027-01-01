@@ -27,6 +27,10 @@ public sealed class BackgroundPipelineTests
         Assert.Equal(750, FullScreenClockWindow.FadeDurationMs(PluginSettings.DefaultAnimationSpeed));
         Assert.True(FullScreenClockWindow.FadeDurationMs(2.0) < 750);
         Assert.True(FullScreenClockWindow.FadeDurationMs(0.5) > 750);
+        Assert.Equal(375, FullScreenClockWindow.ExitFadeDurationMs(PluginSettings.DefaultAnimationSpeed));
+        Assert.Equal(
+            FullScreenClockWindow.FadeDurationMs(1.6) / 2,
+            FullScreenClockWindow.ExitFadeDurationMs(1.6));
     }
 
     [Fact]

@@ -1,4 +1,7 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Avalonia.Media;
 using LargeScreenClockRevived.Helpers;
 using LargeScreenClockRevived.Models;
@@ -7,83 +10,108 @@ namespace LargeScreenClockRevived.ViewModels;
 
 public partial class FullScreenClockViewModel
 {
-    public const string CustomTextComponentId = "customText";
+    public const double CustomTextMinWidth = 480;
+    public const double CustomTextMaxWidth = 960;
 
-    private string _customText = "";
-    private IBrush _customTextBrush = Brushes.White;
-    private TextAlignment _customTextAlignment;
-    private string _customTextSourceSignature = "";
-    private string _customTextColorHex = "";
-    private int _customTextPageIndex;
-    private DateTime _customTextNextSwitch;
-
-    public string CustomText
+    private sealed class CustomTextState
     {
-        get => _customText;
-        private set => SetProperty(ref _customText, value);
+        public string Signature = "";
+        public int PageIndex;
+        public DateTime NextSwitch;
     }
 
-    public IBrush CustomTextBrush
-    {
-        get => _customTextBrush;
-        private set => SetProperty(ref _customTextBrush, value);
-    }
+    private readonly Dictionary<string, CustomTextState> _customTextStates = new(StringComparer.Ordinal);
 
-    public TextAlignment CustomTextAlignment
-    {
-        get => _customTextAlignment;
-        private set => SetProperty(ref _customTextAlignment, value);
-    }
-
-    public double CustomTextMaxWidth => 960;
-    public double CustomTextMinWidth => 480;
+    public ObservableCollection<CustomTextItem> CustomTextItems { get; } = new();
 
     private void RefreshCustomText(DateTime now)
     {
-        var layout = _settings.GetComponentLayout(CustomTextComponentId);
-        var templates = ParseCustomTextTemplates(layout.TextCarousel, layout.TextContent);
-        var interval = layout.TextCarouselSeconds > 0
-            ? Math.Clamp(layout.TextCarouselSeconds, 2, 120)
-            : 6;
-
-        var signature = interval.ToString(CultureInfo.InvariantCulture) + "|" + string.Join("\u001f", templates);
-        if (!string.Equals(signature, _customTextSourceSignature, StringComparison.Ordinal))
+        if (_settings.TextInstances.Count == 0)
         {
-            _customTextSourceSignature = signature;
-            _customTextPageIndex = 0;
-            _customTextNextSwitch = now.AddSeconds(interval);
-        }
-        else if (templates.Count > 1 && now >= _customTextNextSwitch)
-        {
-            _customTextPageIndex = (_customTextPageIndex + 1) % templates.Count;
-            _customTextNextSwitch = now.AddSeconds(interval);
+            if (CustomTextItems.Count > 0) CustomTextItems.Clear();
+            _customTextStates.Clear();
+            return;
         }
 
-        var template = templates[Math.Clamp(_customTextPageIndex, 0, templates.Count - 1)];
-        CustomText = CustomTextTemplate.Render(
-            template,
-            now,
-            ResolveCurrentCourse(now),
-            ResolveCurrentClassName(now),
-            ResolveNextCourse(now),
-            CourseInfoText);
-
-        var resolvedColor = string.IsNullOrWhiteSpace(layout.FontColor)
-            ? _settings.FontColor
-            : layout.FontColor;
-        if (!string.Equals(resolvedColor, _customTextColorHex, StringComparison.OrdinalIgnoreCase))
+        var wanted = new HashSet<string>(StringComparer.Ordinal);
+        var targetIndex = 0;
+        foreach (var instance in _settings.TextInstances)
         {
-            _customTextColorHex = resolvedColor;
-            CustomTextBrush = new SolidColorBrush(
-                Color.TryParse(resolvedColor, out var color) ? color : Colors.White);
+            var componentId = instance.ComponentId;
+            wanted.Add(componentId);
+            var layout = _settings.GetComponentLayout(componentId);
+            var templates = ParseCustomTextTemplates(layout.TextCarousel, layout.TextContent);
+            var interval = layout.TextCarouselSeconds > 0
+                ? Math.Clamp(layout.TextCarouselSeconds, 2, 120)
+                : 6;
+
+            var signature = interval.ToString(CultureInfo.InvariantCulture) + "|" + string.Join("\u001f", templates);
+            if (!_customTextStates.TryGetValue(componentId, out var state))
+            {
+                state = new CustomTextState();
+                _customTextStates[componentId] = state;
+            }
+
+            if (!string.Equals(signature, state.Signature, StringComparison.Ordinal))
+            {
+                state.Signature = signature;
+                state.PageIndex = 0;
+                state.NextSwitch = now.AddSeconds(interval);
+            }
+            else if (templates.Count > 1 && now >= state.NextSwitch)
+            {
+                state.PageIndex = (state.PageIndex + 1) % templates.Count;
+                state.NextSwitch = now.AddSeconds(interval);
+            }
+
+            var template = templates[Math.Clamp(state.PageIndex, 0, templates.Count - 1)];
+            var text = CustomTextTemplate.Render(
+                template,
+                now,
+                ResolveCurrentCourse(now),
+                ResolveCurrentClassName(now),
+                ResolveNextCourse(now),
+                CourseInfoText);
+
+            var resolvedColor = string.IsNullOrWhiteSpace(layout.FontColor)
+                ? _settings.FontColor
+                : layout.FontColor;
+            var alignment = layout.TextAlignment switch
+            {
+                1 => TextAlignment.Center,
+                2 => TextAlignment.Right,
+                _ => TextAlignment.Left,
+            };
+
+            var item = CustomTextItems.FirstOrDefault(i =>
+                string.Equals(i.ComponentId, componentId, StringComparison.Ordinal));
+            if (item is null)
+            {
+                item = new CustomTextItem(componentId);
+                var insertAt = Math.Clamp(targetIndex, 0, CustomTextItems.Count);
+                CustomTextItems.Insert(insertAt, item);
+            }
+            else
+            {
+                var currentIndex = CustomTextItems.IndexOf(item);
+                if (currentIndex != targetIndex && targetIndex >= 0 && targetIndex < CustomTextItems.Count)
+                {
+                    CustomTextItems.Move(currentIndex, targetIndex);
+                }
+            }
+
+            item.Apply(text, resolvedColor, alignment);
+            targetIndex++;
         }
 
-        CustomTextAlignment = layout.TextAlignment switch
+        for (var i = CustomTextItems.Count - 1; i >= 0; i--)
         {
-            1 => TextAlignment.Center,
-            2 => TextAlignment.Right,
-            _ => TextAlignment.Left,
-        };
+            if (!wanted.Contains(CustomTextItems[i].ComponentId))
+                CustomTextItems.RemoveAt(i);
+        }
+
+        foreach (var key in _customTextStates.Keys.Where(k => !wanted.Contains(k)).ToList())
+            _customTextStates.Remove(key);
     }
 
     private static List<string> ParseCustomTextTemplates(string? carousel, string? content)
@@ -115,4 +143,65 @@ public partial class FullScreenClockViewModel
 
     private string ResolveNextCourse(DateTime now)
         => _timeline.NextCourseName(now);
+}
+
+public sealed class CustomTextItem : INotifyPropertyChanged
+{
+    private string _text = "";
+    private IBrush _brush = Brushes.White;
+    private string _colorHex = "";
+    private TextAlignment _alignment;
+
+    public CustomTextItem(string componentId) => ComponentId = componentId;
+
+    public string ComponentId { get; }
+
+    public string Text
+    {
+        get => _text;
+        private set
+        {
+            if (string.Equals(_text, value, StringComparison.Ordinal)) return;
+            _text = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public IBrush Brush
+    {
+        get => _brush;
+        private set
+        {
+            if (ReferenceEquals(_brush, value)) return;
+            _brush = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public TextAlignment Alignment
+    {
+        get => _alignment;
+        private set
+        {
+            if (_alignment == value) return;
+            _alignment = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public void Apply(string text, string colorHex, TextAlignment alignment)
+    {
+        Text = text;
+        Alignment = alignment;
+        if (string.Equals(_colorHex, colorHex, StringComparison.OrdinalIgnoreCase)) return;
+
+        _colorHex = colorHex;
+        Brush = new SolidColorBrush(
+            Color.TryParse(colorHex, out var color) ? color : Colors.White);
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }

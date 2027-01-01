@@ -40,6 +40,45 @@ public sealed class ClockViewModelIsolationTests
         Assert.False(preview.IsWindowVisible);
     }
 
+    [Fact]
+    public void PreviewRefreshLoadsWeatherRainAndMultipleCustomTexts()
+    {
+        var settings = new PluginSettings();
+        SettingsLayoutNormalizer.Normalize(settings);
+        var first = settings.AddTextInstance();
+        var second = settings.AddTextInstance();
+        settings.GetComponentLayout(first.ComponentId).TextContent = "第一段 {date}";
+        settings.GetComponentLayout(second.ComponentId).TextContent = "第二段 {time}";
+
+        using var decibel = new DecibelMeterService(settings);
+        using var camera = new CameraActivityService();
+        var provider = new EmptyServiceProvider();
+        using var coordinator = CreateCoordinator(settings);
+        var factory = new ClockViewModelFactory(
+            settings,
+            decibel,
+            camera,
+            new FixedClockProvider(new DateTime(2026, 3, 2, 8, 15, 0)),
+            new EmptyScheduleProvider(),
+            new FakeWeatherProvider(),
+            new EmptyCiSettingsProvider(),
+            new EarthquakeReader(provider),
+            new ClockEnvironmentService(provider),
+            new CiComponentsService(provider),
+            coordinator);
+
+        using var viewModel = factory.Create();
+        viewModel.RefreshForPreview();
+
+        Assert.True(viewModel.ShowWeatherRow);
+        Assert.Contains("25", viewModel.WeatherText);
+        Assert.True(viewModel.ShowRainReminder);
+        Assert.Equal("30分钟后下雨", viewModel.RainReminderTitle);
+        Assert.Equal(2, viewModel.CustomTextItems.Count);
+        Assert.Contains("第一段", viewModel.CustomTextItems[0].Text);
+        Assert.Contains("第二段", viewModel.CustomTextItems[1].Text);
+    }
+
     private static BackgroundCoordinator CreateCoordinator(PluginSettings settings)
         => new(
             settings,
@@ -109,6 +148,13 @@ public sealed class ClockViewModelIsolationTests
     {
         public Task<WeatherSnapshot?> ReadAsync(CancellationToken cancellationToken = default)
             => Task.FromResult<WeatherSnapshot?>(null);
+    }
+
+    private sealed class FakeWeatherProvider : IWeatherProvider
+    {
+        public Task<WeatherSnapshot?> ReadAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult<WeatherSnapshot?>(new WeatherSnapshot(
+                "7", "25", Array.Empty<AlertInfo>(), 2, "30分钟后下雨"));
     }
 
     private sealed class EmptyCiSettingsProvider : ICiSettingsProvider

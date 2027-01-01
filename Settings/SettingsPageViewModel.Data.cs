@@ -13,6 +13,7 @@ public sealed partial class SettingsPageViewModel
     public AsyncCommand RefreshMicrophonesCommand { get; private set; } = null!;
     public AsyncCommand TestClockCommand { get; private set; } = null!;
     public AsyncCommand OpenLogFolderCommand { get; private set; } = null!;
+    public AsyncCommand RefreshHitokotoCommand { get; private set; } = null!;
 
     public ObservableCollection<CameraDeviceItem> CameraDevices { get; } = new();
 

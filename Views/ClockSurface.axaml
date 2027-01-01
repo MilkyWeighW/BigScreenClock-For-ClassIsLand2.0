@@ -306,50 +306,6 @@
                 </StackPanel>
             </Grid>
 
-<views:ComponentHost x:Name="ReminderPanelHost" ComponentId="reminderPanel" Grid.Row="1" Grid.RowSpan="2"
-                                 HorizontalAlignment="Left" VerticalAlignment="Top"
-                                 Margin="0,16,0,0">
-            <Border x:Name="ReminderPanel"
-                    MaxWidth="{Binding ReminderPanelMaxWidth}" MaxHeight="400"
-                    IsHitTestVisible="True">
-                <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Spacing="8">
-
-                        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowRainReminderPanel}">
-                            <controls1:FluentIcon Glyph="&#xF453;" FontSize="{StaticResource ComponentFontSize}" VerticalAlignment="Center"
-                                       Foreground="White"/>
-                            <TextBlock Text="{Binding RainReminderTitle}" FontSize="{StaticResource ComponentFontSize}"
-                                       Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                            <TextBlock Text="{Binding RainSubtitle}" FontSize="{StaticResource ComponentSecondaryFontSize}" Foreground="White" VerticalAlignment="Center"
-                                       IsVisible="{Binding HasRainSubtitle}"/>
-                        </StackPanel>
-
-                        <TextBlock Text="{Binding ReminderText}" FontSize="{StaticResource ComponentFontSize}" Foreground="White"
-                                   TextWrapping="Wrap" IsVisible="{Binding ShowTextPanel}"/>
-
-                        <StackPanel Spacing="3" IsVisible="{Binding ShowAlertsRow}">
-                            <ItemsControl ItemsSource="{Binding AlertItems}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-
-                                        <StackPanel Orientation="Horizontal" Spacing="5"
-                                                    Cursor="Hand"
-                                                    PointerEntered="AlertPointerEntered" PointerExited="AlertPointerExited"
-                                                    PointerPressed="AlertPointerPressed">
-                                            <controls1:FluentIcon Glyph="{Binding Icon}" FontSize="{Binding IconFontSize}"
-                                                       Foreground="White" VerticalAlignment="Center"/>
-                                            <TextBlock Text="{Binding DisplayText}" Foreground="White"
-                                                       FontSize="{Binding FontSize}" TextWrapping="Wrap"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </StackPanel>
-                </ScrollViewer>
-            </Border>
-            </views:ComponentHost>
-
         </Grid>
 
 <views:ComponentHost x:Name="WeekCoursesHost" ComponentId="weekCourses" Grid.RowSpan="2"
@@ -380,15 +336,7 @@
         </StackPanel>
         </views:ComponentHost>
 
-<views:ComponentHost x:Name="CustomTextHost" ComponentId="customText" Grid.RowSpan="2"
-                     HorizontalAlignment="Center" VerticalAlignment="Center"
-                     IsHitTestVisible="False">
-        <TextBlock Text="{Binding CustomText}" Foreground="{Binding CustomTextBrush}"
-                   TextAlignment="{Binding CustomTextAlignment}"
-                   FontSize="{StaticResource ComponentFontSize}" FontWeight="SemiBold"
-                   TextWrapping="Wrap" MinWidth="{Binding CustomTextMinWidth}"
-                   MaxWidth="{Binding CustomTextMaxWidth}"/>
-        </views:ComponentHost>
+<Panel x:Name="CustomTextLayer" Grid.RowSpan="2" IsHitTestVisible="False"/>
 
         </Grid>
 

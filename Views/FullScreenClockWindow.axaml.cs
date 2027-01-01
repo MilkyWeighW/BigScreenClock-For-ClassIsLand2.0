@@ -268,8 +268,15 @@ public partial class FullScreenClockWindow : Window
         return (int)Math.Round(FadeDurationBaseMs * PluginSettings.DefaultAnimationSpeed / speed);
     }
 
+    /// <summary>退出动画时长恒为进入动画的 50%。</summary>
+    public static int ExitFadeDurationMs(double animationSpeed)
+        => Math.Max(1, FadeDurationMs(animationSpeed) / 2);
+
     private int CurrentFadeDurationMs()
         => FadeDurationMs(_windowSettings.AnimationSpeed);
+
+    private int CurrentExitFadeDurationMs()
+        => ExitFadeDurationMs(_windowSettings.AnimationSpeed);
 
     public void HideWithFade()
     {
@@ -285,7 +292,7 @@ public partial class FullScreenClockWindow : Window
         }
 
         var from = GetAnimationProgress();
-        StartAnimationTransition(from, 0, CurrentFadeDurationMs(), () =>
+        StartAnimationTransition(from, 0, CurrentExitFadeDurationMs(), () =>
         {
             Hide();
             Surface?.ReleaseHiddenResources();

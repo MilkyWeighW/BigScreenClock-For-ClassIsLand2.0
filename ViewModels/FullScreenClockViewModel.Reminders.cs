@@ -69,11 +69,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     public bool ShowAlertsRow => _reminderData.HasAlerts;
     public bool ShowTextRow => _settings.ShowTextReminder && _reminderData.HasText;
 
-    public bool ShowRainReminderPanel => ShowRainReminder && !ShowRainMergedInFirstRow;
-    public bool ShowTextPanel => ShowTextRow && !ShowTextMergedInFirstRow;
-    public bool ShowReminderPanel => _settings.ShowReminderPanel
-        && (ShowAlertsRow || ShowRainReminderPanel || ShowTextPanel);
-
     private EarthquakeAlert? _earthquakeAlert;
 
     private DateTime _earthquakeEndTime;
@@ -290,12 +285,10 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(ShowWeatherRow));
         OnPropertyChanged(nameof(ShowAlertsRow));
         OnPropertyChanged(nameof(ShowTextRow));
-        OnPropertyChanged(nameof(ShowReminderPanel));
         OnPropertyChanged(nameof(RainSubtitle));
         OnPropertyChanged(nameof(HasRainSubtitle));
+        OnPropertyChanged(nameof(ShowWeatherRow));
         UpdateWeatherSubtitle();
-        UpdateReminderMerge();
-        OnPropertyChanged(nameof(ShowReminderPanel));
     }
 }
 

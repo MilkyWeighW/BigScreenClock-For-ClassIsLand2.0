@@ -132,6 +132,14 @@ internal sealed class DebugComponentOutlineLayer : Canvas
                     return $"贴纸 {i + 1}";
         }
 
+        if (ComponentIds.TryGetTextInstanceId(host.ComponentId, out var textInstanceId) &&
+            _surface?.Settings is { } textSettings)
+        {
+            for (var i = 0; i < textSettings.TextInstances.Count; i++)
+                if (string.Equals(textSettings.TextInstances[i].Id, textInstanceId, StringComparison.Ordinal))
+                    return $"自定义文本 {i + 1}";
+        }
+
         return ComponentCatalog.Find(host.ComponentId)?.Name ?? host.ComponentId;
     }
 

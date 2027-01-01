@@ -122,8 +122,8 @@ public sealed class ComponentStyleViewModel : INotifyPropertyChanged
     public bool IsSticker => !string.IsNullOrWhiteSpace(_componentId)
                                  && ComponentIds.TryGetImageInstanceId(_componentId, out _);
 
-    public bool IsCustomText => string.Equals(_componentId, FullScreenClockViewModel.CustomTextComponentId,
-        StringComparison.Ordinal);
+    public bool IsCustomText => !string.IsNullOrWhiteSpace(_componentId)
+                                     && ComponentIds.TryGetTextInstanceId(_componentId, out _);
 
     public bool IsWeekCourses => string.Equals(_componentId, FullScreenClockViewModel.WeekCoursesComponentId,
         StringComparison.Ordinal);

@@ -81,12 +81,25 @@ public static class SettingsLayoutNormalizer
         foreach (var instance in settings.ImageInstances)
             settings.GetOrAddComponentLayout(instance.ComponentId);
 
+        foreach (var instance in settings.TextInstances)
+            settings.GetOrAddComponentLayout(instance.ComponentId);
+
         if (settings.BaseLayer is null)
             settings.BaseLayer = new BackdropLayerSettings();
     }
 
     private static void ApplyFactoryDefaults(ComponentLayout layout, string id)
     {
+        if (ComponentIds.TryGetTextInstanceId(id, out _))
+        {
+            layout.TextContent = "自定义文本\n{date} {time}";
+            layout.FontSize = 32;
+            layout.FontWeight = 600;
+            layout.FontColor = "#ffffff";
+            layout.TextAlignment = 1;
+            return;
+        }
+
         switch (id)
         {
             case "date":
@@ -103,13 +116,6 @@ public static class SettingsLayoutNormalizer
             case "quote":
                 layout.OffsetX = 0;
                 layout.OffsetY = 0;
-                break;
-            case "customText":
-                layout.TextContent = "自定义文本\n{date} {time}";
-                layout.FontSize = 32;
-                layout.FontWeight = 600;
-                layout.FontColor = "#ffffff";
-                layout.TextAlignment = 1;
                 break;
         }
     }

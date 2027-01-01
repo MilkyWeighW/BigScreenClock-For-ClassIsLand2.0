@@ -38,7 +38,6 @@ public sealed partial class SettingsPageViewModel
     public bool IsRainSelected => IsComponentSelected("rainMerge");
     public bool IsTextSelected => IsComponentSelected("textMerge");
     public bool IsAlertDetailSelected => IsComponentSelected("alertDetail");
-    public bool IsReminderSelected => IsComponentSelected("reminderPanel");
     public bool IsVolumeSelected => IsComponentSelected("volume");
     public bool IsCounterSelected => IsComponentSelected("counter");
     public bool IsEarthquakeSelected => IsComponentSelected("earthquake");
@@ -55,7 +54,6 @@ public sealed partial class SettingsPageViewModel
         OnPropertyChanged(nameof(IsRainSelected));
         OnPropertyChanged(nameof(IsTextSelected));
         OnPropertyChanged(nameof(IsAlertDetailSelected));
-        OnPropertyChanged(nameof(IsReminderSelected));
         OnPropertyChanged(nameof(IsVolumeSelected));
         OnPropertyChanged(nameof(IsCounterSelected));
         OnPropertyChanged(nameof(IsEarthquakeSelected));
@@ -113,6 +111,17 @@ public sealed partial class SettingsPageViewModel
                 AddDraftItem(descriptor, ComponentCatalog.All.Count + i);
             }
 
+            for (var i = 0; i < _settings.TextInstances.Count; i++)
+            {
+                var instance = _settings.TextInstances[i];
+                var descriptor = new ComponentDescriptor(
+                    instance.ComponentId,
+                    "自定义文本 " + (i + 1),
+                    "多段文本与变量",
+                    "\uE8D2");
+                AddDraftItem(descriptor, ComponentCatalog.All.Count + _settings.ImageInstances.Count + i);
+            }
+
             RebuildLists();
         }
         finally
@@ -152,8 +161,18 @@ public sealed partial class SettingsPageViewModel
         Commit(s =>
         {
             var live = s.GetOrAddComponentLayout(item.Descriptor.Id);
-            SettingsLayoutNormalizer.CopyLayoutValues(item.Layout, live);
+            CopyGeometryAndState(item.Layout, live);
         });
+    }
+
+    private static void CopyGeometryAndState(ComponentLayout source, ComponentLayout target)
+    {
+        target.Scale = source.Scale;
+        target.OffsetX = source.OffsetX;
+        target.OffsetY = source.OffsetY;
+        target.Opacity = source.Opacity;
+        target.Enabled = source.Enabled;
+        target.Order = source.Order;
     }
 
     private void CommitAllDraftLayouts()
@@ -164,7 +183,7 @@ public sealed partial class SettingsPageViewModel
             foreach (var item in snapshots)
             {
                 var live = s.GetOrAddComponentLayout(item.Descriptor.Id);
-                SettingsLayoutNormalizer.CopyLayoutValues(item.Layout, live);
+                CopyGeometryAndState(item.Layout, live);
             }
         });
     }
@@ -173,8 +192,13 @@ public sealed partial class SettingsPageViewModel
     {
         if (_suppressListRebuild || _rebuildingItems) return;
 
-        var expected = _settings.ImageInstances.Select(instance => instance.ComponentId).ToList();
-        var current = ComponentItems.Where(IsStickerItem).Select(item => item.Descriptor.Id).ToList();
+        var expected = _settings.ImageInstances.Select(instance => instance.ComponentId)
+            .Concat(_settings.TextInstances.Select(instance => instance.ComponentId))
+            .ToList();
+        var current = ComponentItems
+            .Where(item => IsStickerItem(item) || IsTextItem(item))
+            .Select(item => item.Descriptor.Id)
+            .ToList();
         if (expected.SequenceEqual(current)) return;
 
         ReloadComponentItemsFromSettings();
@@ -182,6 +206,9 @@ public sealed partial class SettingsPageViewModel
 
     private static bool IsStickerItem(ComponentSettingItem item)
         => ComponentIds.TryGetImageInstanceId(item.Descriptor.Id, out _);
+
+    private static bool IsTextItem(ComponentSettingItem item)
+        => ComponentIds.TryGetTextInstanceId(item.Descriptor.Id, out _);
 
     private void RebuildLists()
     {
@@ -287,8 +314,7 @@ public sealed partial class SettingsPageViewModel
         try
         {
             item.Layout.Reset();
-            if (string.Equals(item.Descriptor.Id, ViewModels.FullScreenClockViewModel.CustomTextComponentId,
-                    StringComparison.Ordinal))
+            if (ComponentIds.TryGetTextInstanceId(item.Descriptor.Id, out _))
                 item.Layout.TextAlignment = 1;
         }
         finally
@@ -296,7 +322,12 @@ public sealed partial class SettingsPageViewModel
             _suppressLayoutCommit = previousSuppress;
         }
 
-        Commit(item.Descriptor.Id);
+        var itemId = item.Descriptor.Id;
+        Commit(s =>
+        {
+            var live = s.GetOrAddComponentLayout(itemId);
+            SettingsLayoutNormalizer.CopyLayoutValues(item.Layout, live);
+        });
     }
 
     public void MoveSelectedComponent(int delta)

@@ -53,7 +53,6 @@ public class PluginSettings : INotifyPropertyChanged
     private double _wallpaperBlurRadius = 24;
     private double _animationSpeed = DefaultAnimationSpeed;
     private string _windowTitle = "大屏时钟";
-    private bool _showReminderPanel = true;
     private bool _showWeatherReminder = true;
     private bool _showAlertsReminder = true;
     private bool _showTextReminder = true;
@@ -62,6 +61,7 @@ public class PluginSettings : INotifyPropertyChanged
     private string _hitokotoSeparator = " · ";
     private int _hitokotoOverflowMode;
     private int _hitokotoMaxLength = 48;
+    private int _hitokotoRefreshMinutes = 10;
     private int _microphoneDeviceId = -1;
     private string _microphoneDeviceName = "";
     private bool _showTrayMenuEntry = true;
@@ -82,6 +82,7 @@ public class PluginSettings : INotifyPropertyChanged
     {
         _monitoredCameras.CollectionChanged += OnStringCollectionChanged;
         _imageInstances.CollectionChanged += OnImageInstancesChanged;
+        _textInstances.CollectionChanged += OnTextInstancesChanged;
         _baseLayer.PropertyChanged += OnBackdropLayerPropertyChanged;
     }
 
@@ -278,6 +279,65 @@ public class PluginSettings : INotifyPropertyChanged
         ComponentLayouts.Remove(instance.ComponentId);
     }
 
+    private ObservableCollection<TextInstance> _textInstances = new();
+
+    public ObservableCollection<TextInstance> TextInstances
+    {
+        get => _textInstances;
+        set
+        {
+            if (_textInstances is not null)
+            {
+                _textInstances.CollectionChanged -= OnTextInstancesChanged;
+
+                foreach (var instance in _textInstances)
+                    instance.PropertyChanged -= OnTextInstancePropertyChanged;
+            }
+
+            _textInstances = value ?? new ObservableCollection<TextInstance>();
+
+            foreach (var instance in _textInstances)
+                instance.PropertyChanged += OnTextInstancePropertyChanged;
+
+            _textInstances.CollectionChanged += OnTextInstancesChanged;
+            OnPropertyChanged();
+        }
+    }
+
+    private void OnTextInstancesChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (e.NewItems is not null)
+            foreach (TextInstance instance in e.NewItems)
+                instance.PropertyChanged += OnTextInstancePropertyChanged;
+        if (e.OldItems is not null)
+            foreach (TextInstance instance in e.OldItems)
+                instance.PropertyChanged -= OnTextInstancePropertyChanged;
+
+        OnPropertyChanged(nameof(TextInstances));
+    }
+
+    private void OnTextInstancePropertyChanged(object? sender, PropertyChangedEventArgs e)
+        => OnPropertyChanged(nameof(TextInstances));
+
+    public TextInstance AddTextInstance()
+    {
+        var instance = new TextInstance();
+
+        var used = new HashSet<string>(TextInstances.Select(i => i.Id), StringComparer.Ordinal);
+        while (used.Contains(instance.Id)) instance.Id = Guid.NewGuid().ToString("N")[..8];
+
+        GetOrAddComponentLayout(instance.ComponentId);
+        TextInstances.Add(instance);
+        return instance;
+    }
+
+    public void RemoveTextInstance(TextInstance? instance)
+    {
+        if (instance is null) return;
+        TextInstances.Remove(instance);
+        ComponentLayouts.Remove(instance.ComponentId);
+    }
+
     private string _globalFontFamily = "";
 
     public string GlobalFontFamily
@@ -413,6 +473,13 @@ public class PluginSettings : INotifyPropertyChanged
     {
         get => _hitokotoMaxLength;
         set { _hitokotoMaxLength = Math.Clamp(value, 10, 120); OnPropertyChanged(); }
+    }
+
+    /// <summary>一言自动刷新间隔（分钟），范围 1~1440；重新进入大屏时优先使用缓存，不立即刷新。</summary>
+    public int HitokotoRefreshMinutes
+    {
+        get => _hitokotoRefreshMinutes;
+        set { _hitokotoRefreshMinutes = Math.Clamp(value, 1, 1440); OnPropertyChanged(); }
     }
 
     public int MicrophoneDeviceId
@@ -559,12 +626,6 @@ public class PluginSettings : INotifyPropertyChanged
     {
         get => _windowTitle;
         set { _windowTitle = value; OnPropertyChanged(); }
-    }
-
-    public bool ShowReminderPanel
-    {
-        get => _showReminderPanel;
-        set { _showReminderPanel = value; OnPropertyChanged(); }
     }
 
     public bool ShowWeatherReminder

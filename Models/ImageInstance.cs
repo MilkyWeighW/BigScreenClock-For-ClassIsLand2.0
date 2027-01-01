@@ -55,6 +55,7 @@ public static class ComponentIds
 {
 
     public const string ImagePrefix = "image:";
+    public const string TextPrefix = "text:";
 
     public static bool TryGetImageInstanceId(string? componentId, out string instanceId)
     {
@@ -62,6 +63,15 @@ public static class ComponentIds
         if (componentId is null) return false;
         if (!componentId.StartsWith(ImagePrefix, StringComparison.Ordinal)) return false;
         instanceId = componentId[ImagePrefix.Length..];
+        return instanceId.Length > 0;
+    }
+
+    public static bool TryGetTextInstanceId(string? componentId, out string instanceId)
+    {
+        instanceId = "";
+        if (componentId is null) return false;
+        if (!componentId.StartsWith(TextPrefix, StringComparison.Ordinal)) return false;
+        instanceId = componentId[TextPrefix.Length..];
         return instanceId.Length > 0;
     }
 }

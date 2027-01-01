@@ -131,6 +131,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         BackgroundCoordinator backgroundCoordinator)
     {
         _settings = settings;
+        if (HitokotoService.CachedText is { } cachedQuote) _quoteText = cachedQuote;
         _decibelService = decibelService;
         _cameraService = cameraService;
         _clockProvider = clockProvider;
@@ -174,8 +175,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
             ClockFontSize = _settings.ClockFontSize;
             CountFontSize = _settings.CountFontSize;
         }
-        else if (args.PropertyName is nameof(PluginSettings.ShowReminderPanel)
-            or nameof(PluginSettings.ShowWeatherReminder)
+        else if (args.PropertyName is nameof(PluginSettings.ShowWeatherReminder)
             or nameof(PluginSettings.ShowTextReminder)
             or nameof(PluginSettings.ShowRainReminder))
         {
@@ -206,10 +206,12 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
 
             CurrentDate = BuildDateText(_clockProvider.GetNow());
         }
-        else if (args.PropertyName is nameof(PluginSettings.ComponentLayouts))
+        else if (args.PropertyName is nameof(PluginSettings.ComponentLayouts)
+                 or nameof(PluginSettings.TextInstances))
         {
             RefreshCustomText(NowVirtual);
-            RefreshWeekCourses(NowVirtual, force: true);
+            if (args.PropertyName is nameof(PluginSettings.ComponentLayouts))
+                RefreshWeekCourses(NowVirtual, force: true);
         }
     }
 
@@ -455,7 +457,15 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     }
 
     public void RefreshForPreview()
-        => RefreshFromSettings(_clockProvider.GetNow(), refreshComponents: true);
+    {
+        var now = _clockProvider.GetNow();
+        RefreshFromSettings(now, refreshComponents: true);
+        if ((now - _lastWeatherRead).TotalSeconds >= 60)
+        {
+            _lastWeatherRead = now;
+            RequestWeatherRefresh();
+        }
+    }
 
     private void RefreshFromSettings(DateTime now, bool refreshComponents)
     {
@@ -468,12 +478,12 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         RequestClockFontRefresh();
 
         CurrentDate = BuildDateText(now);
+        if (refreshComponents) RefreshComponents();
         NotifyReminderChanged();
         UpdateAlertItems();
         UpdateEarthquakeAlert();
         UpdateCourseInfo(now);
 
-        if (refreshComponents) RefreshComponents();
         RefreshCustomText(now);
         RefreshWeekCourses(now, force: true);
     }

@@ -97,12 +97,6 @@ public sealed partial class SettingsPageViewModel
         OnPropertyChanged(nameof(RainColorHex));
     }
 
-    public bool ShowReminderPanel
-    {
-        get => _settings.ShowReminderPanel;
-        set { if (_settings.ShowReminderPanel == value) return; Commit(s => s.ShowReminderPanel = value); OnPropertyChanged(); }
-    }
-
     public bool ShowWeatherReminder
     {
         get => _settings.ShowWeatherReminder;
@@ -227,6 +221,22 @@ public sealed partial class SettingsPageViewModel
     }
 
     public string HitokotoMaxLengthText => $"{_settings.HitokotoMaxLength} 字";
+
+    public double HitokotoRefreshMinutes
+    {
+        get => _settings.HitokotoRefreshMinutes;
+        set
+        {
+            var next = Math.Clamp((int)Math.Round(value), 1, 1440);
+            if (_settings.HitokotoRefreshMinutes == next) return;
+            Commit(s => s.HitokotoRefreshMinutes = next);
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HitokotoRefreshMinutesText));
+            HitokotoService.RestartTimer();
+        }
+    }
+
+    public string HitokotoRefreshMinutesText => $"{_settings.HitokotoRefreshMinutes} 分钟";
 
     public bool PauseWhenMinimized
     {

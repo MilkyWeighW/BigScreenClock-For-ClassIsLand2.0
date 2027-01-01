@@ -37,6 +37,17 @@ public sealed class SettingsServiceTests
     }
 
     [Fact]
+    public void HitokotoRefreshMinutesDefaultsAndClamps()
+    {
+        var settings = new PluginSettings();
+        Assert.Equal(10, settings.HitokotoRefreshMinutes);
+        settings.HitokotoRefreshMinutes = 0;
+        Assert.Equal(1, settings.HitokotoRefreshMinutes);
+        settings.HitokotoRefreshMinutes = 5000;
+        Assert.Equal(1440, settings.HitokotoRefreshMinutes);
+    }
+
+    [Fact]
     public void TryUpdateCommitsAtomicallyWithOneNotificationAndOneSaveRequest()
     {
         var (service, settings, saves, notifications) = CreateService();
@@ -56,6 +67,45 @@ public sealed class SettingsServiceTests
         Assert.Equal("#AABBCC", settings.BaseLayer.TintColor);
         Assert.Equal(1, saves());
         Assert.Equal(1, notifications());
+    }
+
+    [Fact]
+    public void TextInstancesAreIndependentComponentsClonedThroughTransactions()
+    {
+        var (service, settings, saves, notifications) = CreateService();
+        var first = settings.AddTextInstance();
+        var second = settings.AddTextInstance();
+
+        Assert.NotEqual(first.ComponentId, second.ComponentId);
+        Assert.True(settings.ComponentLayouts.ContainsKey(first.ComponentId));
+        Assert.True(settings.ComponentLayouts.ContainsKey(second.ComponentId));
+        Assert.Equal("自定义文本\n{date} {time}", settings.GetComponentLayout(first.ComponentId).TextContent);
+        var savesBefore = saves();
+        var notificationsBefore = notifications();
+
+        var success = service.TryUpdate(staged =>
+        {
+            var layout = staged.GetComponentLayout(second.ComponentId);
+            layout.TextContent = "第二段";
+            layout.TextAlignment = 2;
+        }, out var error);
+
+        Assert.True(success, error);
+        Assert.Equal("第二段", settings.GetComponentLayout(second.ComponentId).TextContent);
+        Assert.Equal(2, settings.GetComponentLayout(second.ComponentId).TextAlignment);
+        Assert.NotEqual("第二段", settings.GetComponentLayout(first.ComponentId).TextContent);
+        Assert.Equal(savesBefore + 1, saves());
+        Assert.Equal(notificationsBefore + 1, notifications());
+
+        var clone = SettingsMapper.Clone(settings);
+        Assert.Equal(2, clone.TextInstances.Count);
+        Assert.NotSame(settings.TextInstances[0], clone.TextInstances[0]);
+        Assert.NotSame(settings.GetComponentLayout(first.ComponentId), clone.GetComponentLayout(first.ComponentId));
+
+        var toRemove = settings.TextInstances[0];
+        settings.RemoveTextInstance(toRemove);
+        Assert.Single(settings.TextInstances);
+        Assert.False(settings.ComponentLayouts.ContainsKey(toRemove.ComponentId));
     }
 
     [Fact]
