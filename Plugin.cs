@@ -20,30 +20,28 @@ public class Plugin : PluginBase
     public static string? ConfigFolder { get; private set; }
 
     private static SettingsPersistence? _settingsPersistence;
+    private static SettingsService? _settingsService;
     private static bool _processExitHooked;
 
     public static void SaveSettings()
-        => RequestSettingsSave(_settingsPersistence);
-
-    private static void RequestSettingsSave(SettingsPersistence? persistence)
     {
-        if (persistence is null) return;
+        var service = _settingsService;
+        if (service is null) return;
 
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => RequestSettingsSaveOnUiThread(persistence));
+            Dispatcher.UIThread.Post(() =>
+            {
+                try { service.RequestSave(); }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[Plugin] 请求保存设置失败：{ex}");
+                }
+            });
             return;
         }
 
-        RequestSettingsSaveOnUiThread(persistence);
-    }
-
-    private static void RequestSettingsSaveOnUiThread(SettingsPersistence persistence)
-    {
-        try
-        {
-            persistence.RequestSave();
-        }
+        try { service.RequestSave(); }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[Plugin] 请求保存设置失败：{ex}");
@@ -55,47 +53,19 @@ public class Plugin : PluginBase
         ConfigFolder = PluginConfigFolder;
 
         var settingsPath = Path.Combine(ConfigFolder, "Settings.json");
-
-        Settings = SettingsStore.LoadSync(settingsPath) ?? new PluginSettings();
-
+        var loadOutcome = SettingsService.Load(settingsPath);
+        Settings = loadOutcome.Settings;
         Settings.AdjustingLayout = false;
 
-        Settings.EnsureComponentLayouts();
-
-        Settings.EnsureBackdropLayers();
-
-        Settings.MigrateClockSplit();
-
-        Settings.MigrateStickerFontDefaults();
-
-        Settings.MigrateLegacyComponentVisibility();
-
-        Settings.MigrateOverlappingComponentDefaults();
-
-        if (File.Exists(settingsPath) && !string.IsNullOrWhiteSpace(Settings.BackgroundImageFile))
-            Settings.BackgroundKind = (int)BackgroundKind.CustomImage;
-
-        Settings.MigrateBackgroundDimDefault();
-
         WallpaperCacheService.CleanupCache();
-
         WallpaperService.EnsureStartupRefresh();
-
-        if (File.Exists(settingsPath))
-            ClockThemeApplier.MigrateLegacySettings(Settings);
-
-        if (Settings is { } loadedSettings)
-        {
-            try { PresetStore.TrimInflatedPresets(loadedSettings); }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[Plugin] 清理预设失败：{ex}");
-            }
-        }
 
         var settingsPersistence = new SettingsPersistence(settingsPath, Settings);
         _settingsPersistence = settingsPersistence;
-        Settings.PropertyChanged += (_, _) => RequestSettingsSave(settingsPersistence);
+        var settingsService = new SettingsService(settingsPath, Settings, settingsPersistence);
+        _settingsService = settingsService;
+        if (loadOutcome.WasMigrated || loadOutcome.WasRecovered)
+            settingsService.RequestSave();
 
         if (!_processExitHooked)
         {
@@ -112,6 +82,8 @@ public class Plugin : PluginBase
 
         services.AddSingleton(Settings);
         services.AddSingleton(settingsPersistence);
+        services.AddSingleton(settingsService);
+        services.AddSingleton<PresetService>();
         services.AddHostedService<SettingsPersistence>(provider =>
             provider.GetRequiredService<SettingsPersistence>());
 

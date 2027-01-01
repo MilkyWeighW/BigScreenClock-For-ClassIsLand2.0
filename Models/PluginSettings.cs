@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using ClassIsland.Core.Helpers;
 using LargeScreenClockRevived.Helpers;
@@ -82,6 +83,59 @@ public class PluginSettings : INotifyPropertyChanged
     {
         _monitoredCameras.CollectionChanged += OnStringCollectionChanged;
         _imageInstances.CollectionChanged += OnImageInstancesChanged;
+        _baseLayer.PropertyChanged += OnBackdropLayerPropertyChanged;
+    }
+
+    public int SchemaVersion
+    {
+        get => _schemaVersion;
+        set { _schemaVersion = value; OnPropertyChanged(); }
+    }
+
+    private int _schemaVersion;
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? AdditionalData { get; set; }
+
+    private int _notificationSuspend;
+    private bool _notificationPending;
+
+    public IDisposable SuspendNotifications()
+    {
+        _notificationSuspend++;
+        return new NotificationScope(this);
+    }
+
+    internal void NotifyReset()
+    {
+        if (_notificationSuspend > 0)
+        {
+            _notificationPending = true;
+            return;
+        }
+
+        OnPropertyChanged(string.Empty);
+    }
+
+    private void EndNotificationScope()
+    {
+        if (_notificationSuspend > 0) _notificationSuspend--;
+        if (_notificationSuspend != 0 || !_notificationPending) return;
+        _notificationPending = false;
+        OnPropertyChanged(string.Empty);
+    }
+
+    private sealed class NotificationScope : IDisposable
+    {
+        private PluginSettings? _owner;
+
+        public NotificationScope(PluginSettings owner) => _owner = owner;
+
+        public void Dispose()
+        {
+            var owner = Interlocked.Exchange(ref _owner, null);
+            owner?.EndNotificationScope();
+        }
     }
 
 #if DEBUG
@@ -235,32 +289,6 @@ public class PluginSettings : INotifyPropertyChanged
 
     private int _stickerVer = 1;
 
-    public void EnsureImageInstances()
-    {
-        if (ImageInstances is null) ImageInstances = new ObservableCollection<ImageInstance>();
-
-        if (StickerMigrationVersion < 1)
-        {
-            if (ImageInstances.Count == 0 && !string.IsNullOrWhiteSpace(CustomImageFile))
-            {
-                var migrated = new ImageInstance
-                {
-                    File = CustomImageFile,
-                    Stretch = CustomImageStretch,
-                };
-                ImageInstances.Add(migrated);
-
-                CustomImageFile = "";
-                CustomImageStretch = 0;
-            }
-
-            StickerMigrationVersion = 1;
-        }
-
-        foreach (var instance in ImageInstances)
-            GetComponentLayout(instance.ComponentId);
-    }
-
     public ImageInstance AddImageInstance(string? file = null, int stretch = 0)
     {
         var instance = new ImageInstance { File = file ?? "", Stretch = stretch };
@@ -268,8 +296,10 @@ public class PluginSettings : INotifyPropertyChanged
         var used = new HashSet<string>(ImageInstances.Select(i => i.Id), StringComparer.Ordinal);
         while (used.Contains(instance.Id)) instance.Id = Guid.NewGuid().ToString("N")[..8];
 
+        if (ImageInstances.Any(i => string.Equals(i.Id, instance.Id, StringComparison.Ordinal)))
+            instance.Id = Guid.NewGuid().ToString("N")[..8];
         ImageInstances.Add(instance);
-        GetComponentLayout(instance.ComponentId);
+        GetOrAddComponentLayout(instance.ComponentId);
         return instance;
     }
 
@@ -315,13 +345,6 @@ public class PluginSettings : INotifyPropertyChanged
     private void OnBackdropLayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (ReferenceEquals(sender, _baseLayer)) OnPropertyChanged(nameof(BaseLayer));
-    }
-
-    public void EnsureBackdropLayers()
-    {
-        if (_baseLayer is null) _baseLayer = new BackdropLayerSettings();
-        _baseLayer.PropertyChanged -= OnBackdropLayerPropertyChanged;
-        _baseLayer.PropertyChanged += OnBackdropLayerPropertyChanged;
     }
 
     public int BackgroundKind
@@ -689,45 +712,19 @@ public class PluginSettings : INotifyPropertyChanged
         if (_componentLayouts.TryGetValue(id, out var layout) && layout is not null)
             return layout;
 
-        var descriptor = ComponentCatalog.Find(id);
-        layout = new ComponentLayout { Enabled = descriptor?.DefaultEnabled ?? true };
-        ApplyFactoryLayoutDefaults(layout, id);
+        return Services.SettingsLayoutNormalizer.CreateDefaultLayout(id);
+    }
+
+    public ComponentLayout GetOrAddComponentLayout(string id)
+    {
+        if (_componentLayouts.TryGetValue(id, out var layout) && layout is not null)
+            return layout;
+
+        layout = Services.SettingsLayoutNormalizer.CreateDefaultLayout(id);
         _componentLayouts[id] = layout;
         SubscribeComponentLayout(layout);
+        OnPropertyChanged(nameof(ComponentLayouts));
         return layout;
-    }
-
-    private static void ApplyFactoryLayoutDefaults(ComponentLayout layout, string id)
-    {
-        switch (id)
-        {
-            case "date":
-                layout.OffsetX = 0;
-                layout.OffsetY = 65;
-                break;
-            case "volume":
-                layout.Scale = 0.71;
-                break;
-            case "quote":
-                layout.OffsetX = 1;
-                layout.OffsetY = -10;
-                break;
-            case "customText":
-                layout.TextContent = "自定义文本\n{date} {time}";
-                layout.FontSize = 32;
-                layout.FontWeight = 600;
-                layout.FontColor = "#ffffff";
-                layout.TextAlignment = 1;
-                break;
-        }
-    }
-
-    public void EnsureComponentLayouts()
-    {
-        foreach (var descriptor in ComponentCatalog.All)
-            GetComponentLayout(descriptor.Id);
-
-        EnsureImageInstances();
     }
 
     private ObservableCollection<SettingsPreset> _presets = new();
@@ -740,82 +737,6 @@ public class PluginSettings : INotifyPropertyChanged
             _presets = value ?? new ObservableCollection<SettingsPreset>();
             OnPropertyChanged();
         }
-    }
-
-    public void ApplyPreset(SettingsPreset? preset)
-    {
-        var snapshot = Services.PresetStore.Restore(preset?.Json);
-        if (snapshot is null) return;
-
-        foreach (var property in typeof(PluginSettings).GetProperties(
-                     System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
-        {
-            if (!property.CanRead || !property.CanWrite) continue;
-            if (property.GetIndexParameters().Length > 0) continue;
-
-            switch (property.Name)
-            {
-                case nameof(Presets):
-                case nameof(AdjustingLayout):
-                case nameof(AppliedPaletteVariant):
-                case nameof(ComponentVisibilityMigrationVersion):
-                case nameof(BackgroundDimMigrationVersion):
-                case nameof(StickerMigrationVersion):
-                case nameof(ComponentDefaultsMigrationVersion):
-                case nameof(ClockSplitMigrationVersion):
-                case nameof(StickerFontMigrationVersion):
-                    continue;
-            }
-
-            try { property.SetValue(this, property.GetValue(snapshot)); }
-            catch { }
-        }
-
-        EnsureComponentLayouts();
-        EnsureBackdropLayers();
-    }
-
-    public void ResetAllToDefaults()
-    {
-        var defaults = new PluginSettings();
-
-        foreach (var property in typeof(PluginSettings).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
-        {
-            if (!property.CanRead || !property.CanWrite) continue;
-            if (property.GetIndexParameters().Length > 0) continue;
-
-            switch (property.Name)
-            {
-                case nameof(ComponentLayouts):
-                case nameof(AdjustingLayout):
-                case nameof(AppliedPaletteVariant):
-
-                case nameof(ComponentVisibilityMigrationVersion):
-
-                case nameof(BackgroundDimMigrationVersion):
-
-                case nameof(StickerMigrationVersion):
-
-                case nameof(ComponentDefaultsMigrationVersion):
-
-                case nameof(ClockSplitMigrationVersion):
-                case nameof(StickerFontMigrationVersion):
-                case nameof(Presets):
-                    continue;
-            }
-
-            try
-            {
-                property.SetValue(this, property.GetValue(defaults));
-            }
-            catch
-            {
-
-            }
-        }
-
-        defaults.EnsureComponentLayouts();
-        ComponentLayouts = defaults.ComponentLayouts;
     }
 
     public int ComponentVisibilityMigrationVersion
@@ -842,103 +763,6 @@ public class PluginSettings : INotifyPropertyChanged
 
     private int _compDefaultVer = 1;
 
-    private static readonly string[] OverlappingComponentIds =
-        {
-        "weather", "date", "rainMerge", "textMerge", "reminderPanel",
-    };
-
-    public void MigrateOverlappingComponentDefaults()
-    {
-        if (ComponentDefaultsMigrationVersion < 1)
-        {
-            foreach (var id in OverlappingComponentIds)
-                GetComponentLayout(id).Enabled = false;
-
-            ComponentLayouts.Remove(ComponentIds.LegacyImage);
-            ComponentDefaultsMigrationVersion = 1;
-        }
-
-        static bool Near(double value, double expected) => Math.Abs(value - expected) < 0.0001;
-
-        if (ComponentDefaultsMigrationVersion < 2)
-        {
-            var hour = GetComponentLayout("clockHour");
-            if (Near(hour.Scale, 1) && Near(hour.OffsetX, 13) && Near(hour.OffsetY, -5))
-            {
-                hour.OffsetX = 0;
-                hour.OffsetY = 0;
-            }
-
-            var minute = GetComponentLayout("clockMinute");
-            if (Near(minute.Scale, 1) && Near(minute.OffsetX, 0) && Near(minute.OffsetY, 15))
-                minute.OffsetY = 0;
-
-            var second = GetComponentLayout("clockSecond");
-            if (Near(second.Scale, 0.2) && Near(second.OffsetX, -13) && Near(second.OffsetY, 30))
-            {
-                second.Scale = 1;
-                second.OffsetX = 0;
-                second.OffsetY = 0;
-            }
-
-            ComponentDefaultsMigrationVersion = 2;
-        }
-
-        if (ComponentDefaultsMigrationVersion >= 3) return;
-
-        if (Near(ClockPositionPercent, 30)) ClockPositionPercent = 50;
-        var date = GetComponentLayout("date");
-        if (Near(date.OffsetX, -41)) date.OffsetX = 0;
-        ComponentDefaultsMigrationVersion = 3;
-    }
-
-    public void MigrateBackgroundDimDefault()
-    {
-        if (BackgroundDimMigrationVersion >= 2) return;
-
-        static bool Near(double value, double expected) => Math.Abs(value - expected) < 0.01;
-
-        var oldBase = _baseLayer?.Brightness ?? 0;
-        var oldBaseDefault = Near(oldBase, -46.83544303797469);
-        if (!oldBaseDefault && Near(BackgroundDim, -30) && Math.Abs(oldBase) > 0.5)
-            BackgroundDim = oldBase;
-        else if (Near(BackgroundDim, -30) || (Near(BackgroundDim, 0) && oldBaseDefault))
-            BackgroundDim = 0;
-
-        if (_baseLayer is not null && (oldBaseDefault || Near(oldBase, BackgroundDim)))
-            _baseLayer.Brightness = 0;
-        if (Near(CurrentScreenDim, -30)) CurrentScreenDim = 0;
-
-        BackgroundDimMigrationVersion = 2;
-    }
-
-    public void MigrateLegacyComponentVisibility()
-    {
-        if (ComponentVisibilityMigrationVersion >= 1) return;
-
-        void Move(string componentId, bool visible) => GetComponentLayout(componentId).Enabled = visible;
-
-        Move("volume", ShowDecibelMeter);
-        Move("counter", ShowNoisyCounter);
-        Move("reminderPanel", ShowReminderPanel);
-        Move("weather", ShowWeatherReminder);
-        Move("alertDetail", ShowAlertsReminder);
-        Move("textMerge", ShowTextReminder);
-        Move("rainMerge", ShowRainReminder);
-        Move("earthquake", ShowEarthquakeReminder);
-
-        ShowDecibelMeter = true;
-        ShowNoisyCounter = true;
-        ShowReminderPanel = true;
-        ShowWeatherReminder = true;
-        ShowAlertsReminder = true;
-        ShowTextReminder = true;
-        ShowRainReminder = true;
-        ShowEarthquakeReminder = true;
-
-        ComponentVisibilityMigrationVersion = 1;
-    }
-
     public int ClockSplitMigrationVersion
     {
         get => _clockMigrateVer;
@@ -954,31 +778,6 @@ public class PluginSettings : INotifyPropertyChanged
 
     public const string LegacyClockComponentId = "clock";
 
-    public void MigrateClockSplit()
-    {
-        if (ClockSplitMigrationVersion >= 1) return;
-        ClockSplitMigrationVersion = 1;
-
-        if (!ComponentLayouts.TryGetValue(LegacyClockComponentId, out var legacy) || legacy is null)
-            return;
-
-        foreach (var id in ClockComponentIds)
-        {
-
-            if (ComponentLayouts.ContainsKey(id)) continue;
-
-            var layout = new ComponentLayout();
-            CopyLayout(legacy, layout);
-
-            if (id == "clockMs") layout.Enabled = false;
-            ComponentLayouts[id] = layout;
-            SubscribeComponentLayout(layout);
-        }
-
-        ComponentLayouts.Remove(LegacyClockComponentId);
-        OnPropertyChanged(nameof(ComponentLayouts));
-    }
-
     public int StickerFontMigrationVersion
     {
         get => _stickerFontVer;
@@ -986,34 +785,6 @@ public class PluginSettings : INotifyPropertyChanged
     }
 
     private int _stickerFontVer = 1;
-
-    public void MigrateStickerFontDefaults()
-    {
-        if (StickerFontMigrationVersion >= 1) return;
-        StickerFontMigrationVersion = 1;
-
-        foreach (var (id, layout) in ComponentLayouts)
-        {
-            if (layout is null) continue;
-            if (!id.StartsWith("image:", StringComparison.Ordinal)) continue;
-
-            layout.FontFamily = "";
-            layout.FontSize = 0;
-            layout.FontWeight = 0;
-            layout.TextMaterial = 0;
-        }
-    }
-
-    private static void CopyLayout(ComponentLayout from, ComponentLayout to)
-    {
-        foreach (var property in typeof(ComponentLayout).GetProperties(
-                     System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
-        {
-            if (!property.CanRead || !property.CanWrite) continue;
-            if (property.GetIndexParameters().Length > 0) continue;
-            try { property.SetValue(to, property.GetValue(from)); } catch { }
-        }
-    }
 
     private void SubscribeComponentLayout(ComponentLayout? layout)
     {
@@ -1052,6 +823,12 @@ public class PluginSettings : INotifyPropertyChanged
 
     protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
     {
+        if (_notificationSuspend > 0)
+        {
+            _notificationPending = true;
+            return;
+        }
+
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 

@@ -57,31 +57,29 @@ public partial class SettingsPage
 
     private void SavePreset_Click(object? sender, RoutedEventArgs e)
     {
-        var baseName = string.IsNullOrWhiteSpace(NewPresetName)
-            ? $"预设 {_settings.Presets.Count + 1}"
-            : NewPresetName.Trim();
-
-        var preset = new SettingsPreset
+        if (!_presetService.TrySaveCurrent(NewPresetName, out var preset, out var error))
         {
-            Name = UniquePresetName(baseName),
-            Json = PresetStore.Capture(_settings),
-            CreatedAt = DateTime.Now.ToString("s"),
-        };
+            PresetHint = error ?? "保存失败";
+            return;
+        }
 
-        _settings.Presets.Add(preset);
         NewPresetName = "";
         PresetHint = "已保存";
         OnPropertyChanged(nameof(PresetOptions));
-        SelectedPreset = preset;
-        Plugin.SaveSettings();
+        SelectedPreset = _settings.Presets.FirstOrDefault(p =>
+            string.Equals(p.Name, preset!.Name, StringComparison.Ordinal)) ?? preset;
     }
 
     private void ApplyPreset_Click(object? sender, RoutedEventArgs e)
     {
         if (SelectedPreset is null) return;
 
-        _settings.ApplyPreset(SelectedPreset);
-        Plugin.SaveSettings();
+        if (!_presetService.TryApply(SelectedPreset, out var error))
+        {
+            PresetHint = error ?? "套用失败";
+            return;
+        }
+
         RefreshComponentItemsAfterReset();
         HitokotoService.Restart();
         OnPropertyChanged(string.Empty);
@@ -95,11 +93,15 @@ public partial class SettingsPage
     {
         if (SelectedPreset is not { } preset) return;
 
-        _settings.Presets.Remove(preset);
+        if (!_presetService.TryDelete(preset, out var error))
+        {
+            PresetHint = error ?? "删除失败";
+            return;
+        }
+
         SelectedPreset = _settings.Presets.FirstOrDefault();
         PresetHint = "已删除";
         OnPropertyChanged(nameof(PresetOptions));
-        Plugin.SaveSettings();
     }
 
     private async void ExportPreset_Click(object? sender, RoutedEventArgs e)
@@ -161,11 +163,7 @@ public partial class SettingsPage
                 if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) continue;
                 var text = await File.ReadAllTextAsync(path);
                 var fallback = Path.GetFileNameWithoutExtension(path);
-                foreach (var preset in PresetStore.Import(text, fallback))
-                {
-                    preset.Name = UniquePresetName(preset.Name);
-                    imported.Add(preset);
-                }
+                imported.AddRange(PresetStore.Import(text, fallback));
             }
 
             if (imported.Count == 0)
@@ -174,27 +172,21 @@ public partial class SettingsPage
                 return;
             }
 
-            foreach (var preset in imported) _settings.Presets.Add(preset);
-            SelectedPreset = imported[0];
+            if (!_presetService.TryAddImported(imported, out var addedCount, out var error))
+            {
+                PresetHint = error ?? "导入失败";
+                return;
+            }
+
+            SelectedPreset = _settings.Presets.LastOrDefault();
             OnPropertyChanged(nameof(PresetOptions));
-            PresetHint = $"已导入 {imported.Count} 个预设";
-            Plugin.SaveSettings();
+            PresetHint = $"已导入 {addedCount} 个预设";
         }
         catch (Exception ex)
         {
             PresetHint = "导入失败";
             System.Diagnostics.Debug.WriteLine(ex);
         }
-    }
-
-    private string UniquePresetName(string? requested)
-    {
-        var baseName = string.IsNullOrWhiteSpace(requested) ? "预设" : requested.Trim();
-        var name = baseName;
-        var suffix = 2;
-        while (_settings.Presets.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
-            name = $"{baseName} ({suffix++})";
-        return name;
     }
 
     private static string SafeFileName(string? name)

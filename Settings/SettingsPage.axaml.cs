@@ -85,6 +85,8 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     private readonly CameraActivityService _cameraService;
     private readonly EarthquakeReader _earthquakeReader;
     private readonly DecibelMeterService _decibelService;
+    private readonly SettingsService _settingsService;
+    private readonly PresetService _presetService;
     private FullScreenClockViewModel? _previewViewModel;
     private NoiseLevelAnimator? _previewNoiseAnimator;
 
@@ -99,6 +101,8 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             null!,
             null!,
             null!,
+            null!,
+            null!,
             null!)
     {
     }
@@ -109,7 +113,9 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         ClockSessionController clockSessionController,
         CameraActivityService cameraService,
         EarthquakeReader earthquakeReader,
-        DecibelMeterService decibelService)
+        DecibelMeterService decibelService,
+        SettingsService settingsService,
+        PresetService presetService)
     {
         InitializeComponent();
         _settings = settings;
@@ -123,6 +129,10 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
                             ?? throw new InvalidOperationException("SettingsPage 需要 EarthquakeReader");
         _decibelService = decibelService
                           ?? throw new InvalidOperationException("SettingsPage 需要 DecibelMeterService");
+        _settingsService = settingsService
+                           ?? throw new InvalidOperationException("SettingsPage 需要 SettingsService");
+        _presetService = presetService
+                         ?? throw new InvalidOperationException("SettingsPage 需要 PresetService");
         InitializeComponentItems();
         RefreshMicrophoneOptions();
         EnsurePreviewViewModel();

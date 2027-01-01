@@ -1,0 +1,194 @@
+using System.Text.Json;
+using LargeScreenClockRevived.Models;
+using LargeScreenClockRevived.Services;
+using Xunit;
+
+namespace LargeScreenClockRevived.Tests.Services;
+
+public sealed class SettingsServiceTests
+{
+    private static (SettingsService Service, PluginSettings Settings, Func<int> SaveRequests, Func<int> Notifications) CreateService()
+    {
+        var settings = new PluginSettings();
+        SettingsLayoutNormalizer.Normalize(settings);
+        settings.SchemaVersion = SettingsMigrationPipeline.CurrentSchemaVersion;
+        var saves = 0;
+        var notifications = 0;
+        settings.PropertyChanged += (_, _) => notifications++;
+        var service = new SettingsService(
+            "memory.json",
+            settings,
+            persistence: null,
+            requestSave: () => Interlocked.Increment(ref saves));
+        return (service, settings, () => Volatile.Read(ref saves), () => Volatile.Read(ref notifications));
+    }
+
+    [Fact]
+    public void TryUpdateCommitsAtomicallyWithOneNotificationAndOneSaveRequest()
+    {
+        var (service, settings, saves, notifications) = CreateService();
+
+        var success = service.TryUpdate(staged =>
+        {
+            staged.WindowTitle = "batch";
+            staged.BackgroundColor = "#112233";
+            staged.ShowDecibelMeter = false;
+            staged.BaseLayer.TintColor = "#AABBCC";
+        }, out var error);
+
+        Assert.True(success, error);
+        Assert.Equal("batch", settings.WindowTitle);
+        Assert.Equal("#112233", settings.BackgroundColor);
+        Assert.False(settings.ShowDecibelMeter);
+        Assert.Equal("#AABBCC", settings.BaseLayer.TintColor);
+        Assert.Equal(1, saves());
+        Assert.Equal(1, notifications());
+    }
+
+    [Fact]
+    public void TryUpdateFailureLeavesOriginalUntouchedAndDoesNotNotifyOrSave()
+    {
+        var (service, settings, saves, notifications) = CreateService();
+        settings.WindowTitle = "before";
+        var baselineSaves = saves();
+        var baselineNotifications = notifications();
+
+        var success = service.TryUpdate(staged =>
+        {
+            staged.WindowTitle = "after";
+            staged.ComponentLayouts[""] = new ComponentLayout();
+        }, out var error);
+
+        Assert.False(success);
+        Assert.NotNull(error);
+        Assert.Equal("before", settings.WindowTitle);
+        Assert.False(settings.ComponentLayouts.ContainsKey(""));
+        Assert.Equal(baselineSaves, saves());
+        Assert.Equal(baselineNotifications, notifications());
+    }
+
+    [Fact]
+    public void TryApplyPresetFailureLeavesOriginalUntouched()
+    {
+        var (service, settings, saves, notifications) = CreateService();
+        settings.WindowTitle = "keep";
+        var baselineSaves = saves();
+        var baselineNotifications = notifications();
+
+        var success = service.TryApplyPreset(new SettingsPreset { Name = "bad", Json = "{broken" }, out var error);
+
+        Assert.False(success);
+        Assert.NotNull(error);
+        Assert.Equal("keep", settings.WindowTitle);
+        Assert.Equal(baselineSaves, saves());
+        Assert.Equal(baselineNotifications, notifications());
+    }
+
+    [Fact]
+    public void TryApplyPresetAppliesExplicitMappingAndPreservesPresetsAndSystemFields()
+    {
+        var (service, settings, saves, notifications) = CreateService();
+        settings.Presets.Add(new SettingsPreset { Name = "existing", Json = "{}" });
+        settings.SchemaVersion = SettingsMigrationPipeline.CurrentSchemaVersion;
+        var source = new PluginSettings
+        {
+            WindowTitle = "preset title",
+            ShowDecibelMeter = false,
+            DecibelNoisyThreshold = 0.09,
+            BackgroundKind = (int)BackgroundKind.Wallpaper,
+            WallpaperBlurRadius = 36,
+            BackgroundDim = -12,
+            GlobalFontFamily = "Segoe UI",
+            ClockFontSize = 222,
+        };
+        SettingsLayoutNormalizer.Normalize(source);
+        source.BaseLayer.TintColor = "#123456";
+        source.ImageInstances.Add(new ImageInstance { File = "a.png", Stretch = 1 });
+        source.MonitoredCameras.Add("camera-1");
+        source.ComponentLayouts["date"].OffsetY = 12;
+        var sourceColors = new ThemeColorSet { Background = "#010203", Font = "#FEFEFE" };
+        source.LightColors = sourceColors;
+        var preset = new SettingsPreset { Name = "full", Json = PresetStore.Capture(source) };
+        var baselineSaves = saves();
+        var baselineNotifications = notifications();
+
+        var success = service.TryApplyPreset(preset, out var error);
+
+        Assert.True(success, error);
+        Assert.Equal("preset title", settings.WindowTitle);
+        Assert.False(settings.ShowDecibelMeter);
+        Assert.Equal(0.09, settings.DecibelNoisyThreshold);
+        Assert.Equal((int)BackgroundKind.Wallpaper, settings.BackgroundKind);
+        Assert.Equal(36, settings.WallpaperBlurRadius);
+        Assert.Equal(-12, settings.BackgroundDim);
+        Assert.Equal("Segoe UI", settings.GlobalFontFamily);
+        Assert.Equal(222, settings.ClockFontSize);
+        Assert.Equal("#123456", settings.BaseLayer.TintColor);
+        Assert.Equal("#010203", settings.LightColors.Background);
+        Assert.Equal("a.png", Assert.Single(settings.ImageInstances).File);
+        Assert.Equal("camera-1", Assert.Single(settings.MonitoredCameras));
+        Assert.Equal(12, settings.GetComponentLayout("date").OffsetY);
+        Assert.Equal(0.015, settings.DecibelGoodThreshold);
+        Assert.Single(settings.Presets);
+        Assert.Equal("existing", settings.Presets[0].Name);
+        Assert.Equal(SettingsMigrationPipeline.CurrentSchemaVersion, settings.SchemaVersion);
+        Assert.Equal(baselineSaves + 1, saves());
+        Assert.Equal(baselineNotifications + 1, notifications());
+    }
+
+    [Fact]
+    public void TryResetRestoresDefaultsPreservesPresetsAndClearsUnknownFields()
+    {
+        var (service, settings, saves, notifications) = CreateService();
+        settings.WindowTitle = "changed";
+        settings.ShowDecibelMeter = false;
+        settings.GlobalFontFamily = "Custom";
+        settings.Presets.Add(new SettingsPreset { Name = "keep", Json = "{}" });
+        settings.AdditionalData = new Dictionary<string, JsonElement>
+        {
+            ["futureOnly"] = JsonDocument.Parse("true").RootElement.Clone(),
+        };
+        var baselineSaves = saves();
+        var baselineNotifications = notifications();
+
+        var success = service.TryReset(out var error);
+
+        Assert.True(success, error);
+        Assert.Equal("大屏时钟", settings.WindowTitle);
+        Assert.True(settings.ShowDecibelMeter);
+        Assert.Equal("", settings.GlobalFontFamily);
+        Assert.Single(settings.Presets);
+        Assert.Equal("keep", settings.Presets[0].Name);
+        Assert.Null(settings.AdditionalData);
+        Assert.True(settings.ComponentLayouts.ContainsKey("clockHour"));
+        Assert.Equal(SettingsMigrationPipeline.CurrentSchemaVersion, settings.SchemaVersion);
+        Assert.Equal(baselineSaves + 1, saves());
+        Assert.Equal(baselineNotifications + 1, notifications());
+    }
+
+    [Fact]
+    public void PresetServiceSavesAppliesAndDeletesWithSingleTransactions()
+    {
+        var (service, settings, saves, notifications) = CreateService();
+        var presets = new PresetService(service);
+
+        Assert.True(presets.TrySaveCurrent("Lesson", out var created, out var error), error);
+        Assert.NotNull(created);
+        Assert.Single(settings.Presets);
+        Assert.Equal(1, saves());
+        Assert.Equal(1, notifications());
+
+        settings.WindowTitle = "changed";
+        var changedSaves = saves();
+        var changedNotifications = notifications();
+        Assert.True(presets.TryApply(created, out error), error);
+        Assert.Equal("大屏时钟", settings.WindowTitle);
+        Assert.Equal(changedSaves + 1, saves());
+        Assert.Equal(changedNotifications + 1, notifications());
+
+        Assert.True(presets.TryDelete(settings.Presets[0], out error), error);
+        Assert.Empty(settings.Presets);
+        Assert.Equal(changedSaves + 2, saves());
+        Assert.Equal(changedNotifications + 2, notifications());
+    }
+}

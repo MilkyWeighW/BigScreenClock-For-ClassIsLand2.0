@@ -53,6 +53,17 @@ public static class SettingsStore
         }
     }
 
+    public static PluginSettings? Deserialize(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try { return JsonSerializer.Deserialize<PluginSettings>(json, ReadOptions); }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[SettingsStore] 解析设置 JSON 失败：{ex.Message}");
+            return null;
+        }
+    }
+
     public static Task<PluginSettings?> LoadAsync(string path, CancellationToken cancellationToken = default)
         => Task.Run(() => LoadSync(path), cancellationToken);
 

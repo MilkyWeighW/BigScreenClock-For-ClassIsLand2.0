@@ -1,0 +1,112 @@
+using LargeScreenClockRevived.Models;
+
+namespace LargeScreenClockRevived.Services;
+
+public static class SettingsLayoutNormalizer
+{
+    public static ComponentLayout CreateDefaultLayout(string id)
+    {
+        var descriptor = ComponentCatalog.Find(id);
+        var layout = new ComponentLayout { Enabled = descriptor?.DefaultEnabled ?? true };
+        ApplyFactoryDefaults(layout, id);
+        return layout;
+    }
+
+    public static ComponentLayout CloneLayout(ComponentLayout source)
+    {
+        var clone = new ComponentLayout();
+        CopyLayoutValues(source, clone);
+        return clone;
+    }
+
+    public static void CopyLayoutValues(ComponentLayout source, ComponentLayout target)
+    {
+        target.StretchX = source.StretchX;
+        target.StretchY = source.StretchY;
+        target.FontFamily = source.FontFamily;
+        target.FontSize = source.FontSize;
+        target.FontWeight = source.FontWeight;
+        target.TextMaterial = source.TextMaterial;
+        target.MaterialTint = source.MaterialTint;
+        target.TextContent = source.TextContent;
+        target.TextCarousel = source.TextCarousel;
+        target.TextCarouselSeconds = source.TextCarouselSeconds;
+        target.FontColor = source.FontColor;
+        target.TextAlignment = source.TextAlignment;
+        target.CourseHiddenMask = source.CourseHiddenMask;
+        target.Scale = source.Scale;
+        target.OffsetX = source.OffsetX;
+        target.OffsetY = source.OffsetY;
+        target.Enabled = source.Enabled;
+        target.Order = source.Order;
+        target.Opacity = source.Opacity;
+    }
+
+    public static BackdropLayerSettings CloneBackdropLayer(BackdropLayerSettings source)
+    {
+        var clone = new BackdropLayerSettings();
+        CopyBackdropLayerValues(source, clone);
+        return clone;
+    }
+
+    public static void CopyBackdropLayerValues(BackdropLayerSettings source, BackdropLayerSettings target)
+    {
+        target.Enabled = source.Enabled;
+        target.SourceKind = source.SourceKind;
+        target.Color = source.Color;
+        target.ImageFile = source.ImageFile;
+        target.TextureFile = source.TextureFile;
+        target.TextureOpacity = source.TextureOpacity;
+        target.Brightness = source.Brightness;
+        target.Opacity = source.Opacity;
+        target.Scale = source.Scale;
+        target.TintColor = source.TintColor;
+        target.TintStrength = source.TintStrength;
+        target.BlurRadius = source.BlurRadius;
+        target.DepthZoom = source.DepthZoom;
+    }
+
+    public static void Normalize(PluginSettings settings)
+    {
+        foreach (var descriptor in ComponentCatalog.All)
+            settings.GetOrAddComponentLayout(descriptor.Id);
+
+        var layouts = settings.ComponentLayouts;
+        foreach (var key in layouts.Keys.ToList())
+        {
+            if (layouts[key] is null)
+                layouts[key] = CreateDefaultLayout(key);
+        }
+
+        foreach (var instance in settings.ImageInstances)
+            settings.GetOrAddComponentLayout(instance.ComponentId);
+
+        if (settings.BaseLayer is null)
+            settings.BaseLayer = new BackdropLayerSettings();
+    }
+
+    private static void ApplyFactoryDefaults(ComponentLayout layout, string id)
+    {
+        switch (id)
+        {
+            case "date":
+                layout.OffsetX = 0;
+                layout.OffsetY = 65;
+                break;
+            case "volume":
+                layout.Scale = 0.71;
+                break;
+            case "quote":
+                layout.OffsetX = 1;
+                layout.OffsetY = -10;
+                break;
+            case "customText":
+                layout.TextContent = "自定义文本\n{date} {time}";
+                layout.FontSize = 32;
+                layout.FontWeight = 600;
+                layout.FontColor = "#ffffff";
+                layout.TextAlignment = 1;
+                break;
+        }
+    }
+}

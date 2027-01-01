@@ -126,7 +126,6 @@ public sealed class StickerPanelViewModel : INotifyPropertyChanged
 
         _settings.PropertyChanged -= OnSettingsPropertyChanged;
         _settings.PropertyChanged += OnSettingsPropertyChanged;
-        _settings.EnsureImageInstances();
         Refresh();
     }
 

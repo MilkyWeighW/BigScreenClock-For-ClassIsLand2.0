@@ -28,7 +28,7 @@ public partial class SettingsPage
         var result = await dialog.ShowAsync();
         if (result is not bool confirmed || !confirmed) return;
 
-        _settings.ResetAllToDefaults();
+        if (!_settingsService.TryReset(out _)) return;
 
         RefreshComponentItemsAfterReset();
         _ = LoadCameraDevicesAsync();

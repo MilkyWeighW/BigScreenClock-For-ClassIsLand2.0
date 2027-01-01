@@ -124,8 +124,6 @@ public partial class SettingsPage
 
     private void AddStickerComponentItems()
     {
-        _settings.EnsureImageInstances();
-
         for (var i = 0; i < _settings.ImageInstances.Count; i++)
         {
             var instance = _settings.ImageInstances[i];
