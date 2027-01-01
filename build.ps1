@@ -136,7 +136,7 @@ function New-CipxPackage([string]$OutputDir) {
     $stage = Join-Path $packageDir '.stage'
 
     if (Test-Path -LiteralPath $packageDir) {
-        Get-ChildItem -LiteralPath $packageDir -Force | Remove-Item -Recurse -Force
+        Remove-Item -LiteralPath $packageDir -Recurse -Force
     }
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
