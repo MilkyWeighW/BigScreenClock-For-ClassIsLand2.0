@@ -7,10 +7,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
-using System.Timers;
 using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
@@ -26,7 +23,6 @@ using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.NoiseDetection;
 using LargeScreenClockRevived.Services;
 using LargeScreenClockRevived.Views;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace LargeScreenClockRevived.ViewModels;
 
@@ -39,14 +35,15 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     private readonly IScheduleProvider _scheduleProvider;
     private readonly IWeatherProvider _weatherProvider;
     private readonly ICiSettingsProvider _ciSettingsProvider;
-    private readonly IServiceProvider _serviceProvider;
     private readonly EarthquakeReader _earthquakeReader;
+    private readonly ClockEnvironmentService _environmentService;
+    private readonly CiComponentsService _ciComponentsService;
     private readonly NoiseCounter _counter = new();
     private CancellationTokenSource? _scheduleReadCts;
     private CancellationTokenSource? _weatherReadCts;
-    private System.Timers.Timer? _updateTimer;
-    private FullScreenClockWindow? _window;
     private bool _disposed;
+
+    public PluginSettings Settings => _settings;
 
     private LessonTimeline _timeline = LessonTimeline.Empty;
     private CancellationTokenSource? _clockFontCts;
@@ -75,10 +72,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     private static readonly IBrush[] SlotReachedBrushesLight = BuildReachedBrushes(true);
 
     private IBrush? _rainColorBrush;
-
-    private IThemeService? _ciThemeService;
-    private bool _ciThemeHooked;
-    private bool _ciResourcesHooked;
 
     private const double SlotFadeDark = 0.35;
     private const double SlotFadeLight = 0.5;
@@ -113,7 +106,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     private DateTime _classStartTime;
     private string _courseInfoText = "";
     private DateTime _scheduleDate;
-    private System.Timers.Timer? _sleepTimer;
     private string _noiseSig = "";
 
     private readonly ReminderData _reminderData = new();
@@ -130,7 +122,9 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         IScheduleProvider scheduleProvider,
         IWeatherProvider weatherProvider,
         ICiSettingsProvider ciSettingsProvider,
-        IServiceProvider serviceProvider)
+        EarthquakeReader earthquakeReader,
+        ClockEnvironmentService environmentService,
+        CiComponentsService ciComponentsService)
     {
         _settings = settings;
         _decibelService = decibelService;
@@ -139,16 +133,18 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         _scheduleProvider = scheduleProvider;
         _weatherProvider = weatherProvider;
         _ciSettingsProvider = ciSettingsProvider;
-        _serviceProvider = serviceProvider;
-        _earthquakeReader = new EarthquakeReader(serviceProvider);
+        _earthquakeReader = earthquakeReader;
+        _environmentService = environmentService;
+        _ciComponentsService = ciComponentsService;
 
-        EnsureCiThemeSubscribed();
+        _environmentService.EnsureSubscribed();
+        _environmentService.ThemeUpdated += OnCiThemeUpdated;
+        _environmentService.ResourcesChanged += OnCiResourcesChanged;
 
         _decibelService.PropertyChanged += OnDecibelPropertyChanged;
         _decibelService.NoiseEventRaised += OnNoiseEventRaised;
         _settings.PropertyChanged += OnSettingsPropertyChanged;
         HitokotoService.Fetched += OnHitokotoFetched;
-        HookClockTicker();
 
         for (var i = 0; i < SlotNames.Length; i++)
             _noiseLevelSlots.Add(new NoiseLevelSlotItem(SlotNames[i], SlotTextBrushesDark[i], SlotReachedBrushesDark[i]));
@@ -185,13 +181,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
             or nameof(PluginSettings.MonitoredCameras))
         {
 
-            if (args.PropertyName is nameof(PluginSettings.ShowCameraReminder))
-            {
-
-                if (_settings.ShowCameraReminder && IsWindowVisible && !_paused)
-                    _cameraService.StartMonitoring();
-                else if (!_settings.ShowCameraReminder) _cameraService.StopMonitoring();
-            }
             UpdateAlertItems();
         }
         else if (args.PropertyName is nameof(PluginSettings.ShowEmojiSubtitles))
@@ -345,37 +334,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         if (colorsChanged) RefreshAppearanceBindings();
     }
 
-    private void EnsureCiThemeSubscribed()
-    {
-        if (!_ciThemeHooked)
-        {
-            try
-            {
-                _ciThemeService ??= _serviceProvider.GetService<IThemeService>();
-                if (_ciThemeService is not null)
-                {
-                    _ciThemeService.ThemeUpdated += OnCiThemeUpdated;
-                    _ciThemeHooked = true;
-                }
-            }
-            catch { }
-        }
-
-        if (!_ciResourcesHooked)
-        {
-            try
-            {
-                if (Application.Current is { } app)
-                {
-                    app.ResourcesChanged += OnCiResourcesChanged;
-                    _ciResourcesHooked = true;
-                }
-            }
-            catch { }
-        }
-    }
-
-    private void OnCiThemeUpdated(object? sender, ThemeUpdatedEventArgs e)
+    private void OnCiThemeUpdated(object? sender, EventArgs e)
     {
 
         CiThemeReader.Invalidate();
@@ -386,7 +345,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         });
     }
 
-    private void OnCiResourcesChanged(object? sender, ResourcesChangedEventArgs e)
+    private void OnCiResourcesChanged(object? sender, EventArgs e)
     {
         CiThemeReader.Invalidate();
         Dispatcher.UIThread.Post(() =>
@@ -529,27 +488,15 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
     {
 
         _settings.PropertyChanged -= OnSettingsPropertyChanged;
-        _settings.PropertyChanged -= OnSettingsPropertyChangedForClockTicker;
         _decibelService.PropertyChanged -= OnDecibelPropertyChanged;
         _decibelService.NoiseEventRaised -= OnNoiseEventRaised;
         HitokotoService.Fetched -= OnHitokotoFetched;
-        PropertyChanged -= OnSelfPropertyChangedForClockTicker;
+        _environmentService.ThemeUpdated -= OnCiThemeUpdated;
+        _environmentService.ResourcesChanged -= OnCiResourcesChanged;
 
-        if (_ciThemeHooked && _ciThemeService is not null)
-            _ciThemeService.ThemeUpdated -= OnCiThemeUpdated;
-        if (_ciResourcesHooked && Application.Current is { } app)
-            app.ResourcesChanged -= OnCiResourcesChanged;
-
-        CancelMinimizePause();
         _clockFontCts?.Cancel();
         CancelOutstandingReads();
-        StopRuntime();
-        StopMillisecondTicker();
-        HitokotoService.Stop();
-
-        if (_window is null) return;
-        _window.Close();
-        _window = null;
+        CancelWeekCoursesRequest();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

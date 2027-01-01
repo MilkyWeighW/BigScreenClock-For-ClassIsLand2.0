@@ -80,24 +80,56 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     private readonly List<Slider> _layoutSliders = new();
     private DispatcherTimer? _layoutPinWatch;
 
-    private readonly FullScreenClockViewModel? _clockViewModel;
-    private readonly DecibelMeterService? _decibelService;
+    private readonly ClockViewModelFactory _viewModelFactory;
+    private readonly ClockSessionController _clockSessionController;
+    private readonly CameraActivityService _cameraService;
+    private readonly EarthquakeReader _earthquakeReader;
+    private readonly DecibelMeterService _decibelService;
+    private FullScreenClockViewModel? _previewViewModel;
+    private NoiseLevelAnimator? _previewNoiseAnimator;
 
     private string _cameraHint = "";
 
     private bool _quakeAvailable;
 
     public SettingsPage()
+        : this(
+            Plugin.Settings!,
+            null!,
+            null!,
+            null!,
+            null!,
+            null!)
+    {
+    }
+
+    public SettingsPage(
+        PluginSettings settings,
+        ClockViewModelFactory viewModelFactory,
+        ClockSessionController clockSessionController,
+        CameraActivityService cameraService,
+        EarthquakeReader earthquakeReader,
+        DecibelMeterService decibelService)
     {
         InitializeComponent();
-        _settings = Plugin.Settings!;
+        _settings = settings;
+        _viewModelFactory = viewModelFactory
+                            ?? throw new InvalidOperationException("SettingsPage 需要 ClockViewModelFactory");
+        _clockSessionController = clockSessionController
+                                  ?? throw new InvalidOperationException("SettingsPage 需要 ClockSessionController");
+        _cameraService = cameraService
+                         ?? throw new InvalidOperationException("SettingsPage 需要 CameraActivityService");
+        _earthquakeReader = earthquakeReader
+                            ?? throw new InvalidOperationException("SettingsPage 需要 EarthquakeReader");
+        _decibelService = decibelService
+                          ?? throw new InvalidOperationException("SettingsPage 需要 DecibelMeterService");
         InitializeComponentItems();
         RefreshMicrophoneOptions();
-        try { _clockViewModel = Plugin.ServiceProvider?.GetService<FullScreenClockViewModel>(); } catch { }
-        try { _decibelService = Plugin.ServiceProvider?.GetService<DecibelMeterService>(); } catch { }
+        EnsurePreviewViewModel();
 
         Loaded += (_, _) =>
                 {
+                    EnsurePreviewViewModel();
                     HookLayoutSliders();
                     RefreshMicrophoneOptions();
                     SubscribeSharedEvents();
@@ -111,6 +143,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
                     UnsubscribeSharedEvents();
                     StopLayoutAdjust();
                     ReleasePreviewResources();
+                    DisposePreviewViewModel();
                 };
 
         DataContext = this;
@@ -194,7 +227,46 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         SchedulePreviewSync();
     }
 
-    public FullScreenClockViewModel? PreviewVm => _clockViewModel;
+    public FullScreenClockViewModel? PreviewVm => _previewViewModel;
+
+    private void EnsurePreviewViewModel()
+    {
+        if (_previewViewModel is not null) return;
+
+        var viewModel = _viewModelFactory.Create();
+        var animator = new NoiseLevelAnimator();
+        animator.ProgressChanged += OnPreviewNoiseProgressChanged;
+        viewModel.NoiseProgressTargetChanged += OnPreviewNoiseTargetChanged;
+        _previewViewModel = viewModel;
+        _previewNoiseAnimator = animator;
+        OnPropertyChanged(nameof(PreviewVm));
+    }
+
+    private void DisposePreviewViewModel()
+    {
+        if (_previewViewModel is not { } viewModel) return;
+
+        viewModel.NoiseProgressTargetChanged -= OnPreviewNoiseTargetChanged;
+        if (_previewNoiseAnimator is not null)
+        {
+            _previewNoiseAnimator.ProgressChanged -= OnPreviewNoiseProgressChanged;
+            _previewNoiseAnimator.Dispose();
+        }
+        _previewNoiseAnimator = null;
+        viewModel.Dispose();
+        _previewViewModel = null;
+        OnPropertyChanged(nameof(PreviewVm));
+    }
+
+    private void OnPreviewNoiseTargetChanged(object? sender, double target)
+        => _previewNoiseAnimator?.SetTarget(target);
+
+    private void OnPreviewNoiseProgressChanged(double value)
+    {
+        if (_previewViewModel is not { } viewModel) return;
+        if (Dispatcher.UIThread.CheckAccess()) viewModel.SetAnimatedProgress(value);
+        else Dispatcher.UIThread.Post(() => viewModel.SetAnimatedProgress(value));
+    }
 
     private Size _previewSize = new(1920, 1080);
 
@@ -260,7 +332,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             StartPreviewProgress();
 
             _previewSyncing = true;
-            try { _clockViewModel?.RefreshForPreview(); }
+            try { _previewViewModel?.RefreshForPreview(); }
             finally { _previewSyncing = false; }
         };
 
@@ -268,7 +340,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         {
             UpdatePreviewSize();
             _previewSyncing = true;
-            try { _clockViewModel?.RefreshForPreview(); }
+            try { _previewViewModel?.RefreshForPreview(); }
             finally { _previewSyncing = false; }
         }, DispatcherPriority.Background);
     }
@@ -281,7 +353,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         {
             _previewSyncTimer?.Stop();
             _previewSyncing = true;
-            try { _clockViewModel?.RefreshForPreview(); }
+            try { _previewViewModel?.RefreshForPreview(); }
             finally { _previewSyncing = false; }
             return;
         }
@@ -306,7 +378,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             {
                 _layoutPreviewTimer!.Stop();
                 _previewSyncing = true;
-                try { _clockViewModel?.RefreshForPreview(); }
+                try { _previewViewModel?.RefreshForPreview(); }
                 finally { _previewSyncing = false; }
             };
         }
@@ -341,7 +413,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     private void RefreshPreviewAfterBackgroundChange()
     {
         _previewSyncing = true;
-        try { _clockViewModel?.RefreshForPreview(); }
+        try { _previewViewModel?.RefreshForPreview(); }
         finally { _previewSyncing = false; }
 
         StartPreviewProgress();

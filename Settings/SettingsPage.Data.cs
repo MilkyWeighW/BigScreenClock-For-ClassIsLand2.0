@@ -4,8 +4,6 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.Services;
-using LargeScreenClockRevived.ViewModels;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace LargeScreenClockRevived.Settings;
 
@@ -27,18 +25,9 @@ public partial class SettingsPage
 
     public bool HasCameraHint => _cameraHint.Length > 0;
 
-    private CameraActivityService? CameraService
-    {
-        get
-        {
-            try { return Plugin.ServiceProvider?.GetService<CameraActivityService>(); }
-            catch { return null; }
-        }
-    }
-
     private async Task LoadCameraDevicesAsync()
     {
-        var service = CameraService;
+        var service = _cameraService;
         var devices = await Task.Run(() => service?.EnumerateDevices() ?? new List<CameraDevice>());
         ApplyCameraDevices(service, devices);
     }
@@ -90,7 +79,7 @@ public partial class SettingsPage
 
     public void TestButton_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        try { Plugin.ServiceProvider?.GetRequiredService<FullScreenClockViewModel>().Show(); }
+        try { _clockSessionController.Show(); }
         catch { }
     }
 

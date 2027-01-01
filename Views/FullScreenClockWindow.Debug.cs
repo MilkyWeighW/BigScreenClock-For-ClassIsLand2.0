@@ -23,7 +23,7 @@ public partial class FullScreenClockWindow
 
     private void HookDebugWindowMode()
     {
-        _debugWindowSettings = Plugin.Settings;
+        _debugWindowSettings = _windowSettings;
         if (_debugWindowSettings is { } settings)
         {
             _debugWindowedMode = settings.DebugWindowedMode;

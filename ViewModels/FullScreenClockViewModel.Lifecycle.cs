@@ -1,337 +1,85 @@
-
-
-using System;
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Linq;
-using System.Runtime.CompilerServices;
-using System.Text.Json;
-using System.Timers;
-using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Media;
-using Avalonia.Media.TextFormatting;
-using Avalonia.Styling;
-using Avalonia.Threading;
-using ClassIsland.Core;
-using ClassIsland.Core.Abstractions.Services;
-using ClassIsland.Core.Icons;
-using ClassIsland.Core.Models.Components;
-using ClassIsland.Shared.Enums;
 using LargeScreenClockRevived.Helpers;
 using LargeScreenClockRevived.Models;
-using LargeScreenClockRevived.NoiseDetection;
-using LargeScreenClockRevived.Services;
-using LargeScreenClockRevived.Views;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace LargeScreenClockRevived.ViewModels;
 
-public partial class FullScreenClockViewModel : INotifyPropertyChanged
+public partial class FullScreenClockViewModel
 {
-    private int _refreshQueued;
-
     private DateTime _lastDateTextDay;
 
-    private int _showSeq;
-    private bool _runtimeOn;
-    private bool _micStopped;
+    public event EventHandler? MinimizeRequested;
 
-    public void Show()
+    public event EventHandler? ExitRequested;
+
+    public async Task PrepareForShowAsync()
     {
-        if (Dispatcher.UIThread.CheckAccess())
-        {
-            _ = ShowAsync();
-            return;
-        }
+        _clockProvider.Invalidate();
+        CiThemeReader.Invalidate();
+        _environmentService.EnsureSubscribed();
 
-        Dispatcher.UIThread.Post(() => _ = ShowAsync());
+        ShowDecibelMeter = _settings.ShowDecibelMeter;
+        ClockFontSize = _settings.ClockFontSize;
+        CountFontSize = _settings.CountFontSize;
+
+        ApplyThemePalette();
+        await RefreshClockFontAsync();
+        RefreshAppearanceBindings();
+        await RefreshRemindersNowAsync();
+        UpdateEarthquakeAlert();
     }
 
-    private async Task ShowAsync()
+    public void BeginNewDisplaySession()
     {
-        if (_disposed) return;
-        try
-        {
-            var showSeq = ++_showSeq;
+        _counter.StartNewClass();
+        _counter.SetBreak(false);
+        _currentClassName = "";
+        _isInBreak = false;
+        _noiseSig = "";
+        CourseInfoText = "";
+    }
 
-            _window?.CancelHideFade();
+    public async Task LoadTodayScheduleAsync()
+    {
+        var date = _clockProvider.GetNow().Date;
+        await RequestScheduleReloadAsync(date, clearBeforeLoad: true);
+    }
 
-            _clockProvider.Invalidate();
-            CiThemeReader.Invalidate();
-            EnsureCiThemeSubscribed();
+    public void CompleteShowPreparation()
+    {
+        _classStartTime = LookupCurrentClassStart() ?? _classStartTime;
+    }
 
-            ShowDecibelMeter = _settings.ShowDecibelMeter;
-            ClockFontSize = _settings.ClockFontSize;
-            CountFontSize = _settings.CountFontSize;
+    public void RefreshClassStartAfterResume()
+    {
+        _classStartTime = LookupCurrentClassStart() ?? _classStartTime;
+    }
 
-            ApplyThemePalette();
-            await RefreshClockFontAsync();
-            if (showSeq != _showSeq || _disposed) return;
+    public void CancelPendingWork()
+    {
+        _clockFontCts?.Cancel();
+        CancelOutstandingReads();
+        CancelWeekCoursesRequest();
+    }
 
-            RefreshAppearanceBindings();
-            await RefreshRemindersNowAsync();
-            if (showSeq != _showSeq || _disposed) return;
+    public void RefreshThemePalette() => ApplyThemePalette();
 
-            UpdateEarthquakeAlert();
-
-            if (_window == null)
-            {
-                _window = new FullScreenClockWindow { DataContext = this };
-                _window.Closed += (_, _) =>
-                {
-                    IsWindowVisible = false;
-                    CancelMinimizePause();
-                    _paused = false;
-                    StopRuntime();
-                    SetMainWindowVisible(true);
-                    _window = null;
-                };
-
-                _window.Activated += (_, _) => EnsureFullScreen();
-
-                _window.ActualThemeVariantChanged += (_, _) => ApplyThemePalette();
-            }
-
-            if (_window.IsVisible)
-            {
-
-                if (_window.WindowState == WindowState.Minimized)
-                {
-
-                    await WallpaperService.CaptureCurrentScreenForShowAsync();
-
-                    if (showSeq != _showSeq || _window is null) return;
-
-                    await _window.PrepareForFadeInAsync();
-                    if (showSeq != _showSeq || _window is null) return;
-                    _window.RestoreDisplayMode();
-                    _window.BeginEnterFade();
-
-                    _window.ReassertFullScreen();
-                    DispatcherTimer.RunOnce(() => _window?.ReassertFullScreen(), TimeSpan.FromMilliseconds(60));
-                }
-
-                ResumeFromMinimizePause();
-                IsWindowVisible = true;
-                RefreshAll();
-                return;
-            }
-
-            _counter.StartNewClass();
-            _counter.SetBreak(false);
-            _currentClassName = "";
-            _isInBreak = false;
-            _noiseSig = "";
-            CourseInfoText = "";
-            await LoadTodayScheduleAsync();
-            if (showSeq != _showSeq || _disposed) return;
-
-            _classStartTime = LookupCurrentClassStart() ?? _classStartTime;
-            EnsureRuntime();
-            RefreshAll();
-
-            await WallpaperService.CaptureCurrentScreenForShowAsync();
-
-            if (showSeq != _showSeq || _window is null) return;
-
-            await _window.PrepareForFadeInAsync();
-            if (showSeq != _showSeq || _window is null) return;
-            _window.ShowInDisplayMode();
-            _window.BeginEnterFade();
-
-            _window.ReassertFullScreen();
-            DispatcherTimer.RunOnce(() => _window?.ReassertFullScreen(), TimeSpan.FromMilliseconds(60));
-            DispatcherTimer.RunOnce(() => _window?.ReassertFullScreen(), TimeSpan.FromMilliseconds(320));
-            IsWindowVisible = true;
-
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[Clock] Show failed: {ex}");
-        }
+    public void SetDisplayVisible(bool visible)
+    {
+        if (_isWindowVisible == visible) return;
+        _isWindowVisible = visible;
+        OnPropertyChanged(nameof(IsWindowVisible));
     }
 
     public void Minimize()
+        => MinimizeRequested?.Invoke(this, EventArgs.Empty);
+
+    public void ExitFullScreen()
+        => ExitRequested?.Invoke(this, EventArgs.Empty);
+
+    private void ReloadTodayScheduleAsync()
     {
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (_window == null || !IsWindowVisible) return;
-            _window.WindowState = WindowState.Minimized;
-            ShowCiMainWindow();
-
-            _decibelService.StopMonitoring();
-            _micStopped = true;
-
-            ScheduleMinimizePause();
-        });
-    }
-
-    private System.Timers.Timer? _pauseTimer;
-    private bool _paused;
-
-    private void ScheduleMinimizePause()
-    {
-        CancelMinimizePause();
-        if (!_settings.PauseWhenMinimized) return;
-
-        var minutes = Math.Clamp(_settings.MinimizePauseMinutes, 1, 30);
-        var timer = new System.Timers.Timer(minutes * 60_000.0) { AutoReset = false };
-        timer.Elapsed += (_, _) =>
-        {
-            timer.Dispose();
-            Dispatcher.UIThread.Post(() =>
-            {
-
-                if (!ReferenceEquals(_pauseTimer, timer)) return;
-                _pauseTimer = null;
-                if (_window is null || !IsWindowVisible) return;
-                if (_window.WindowState != WindowState.Minimized) return;
-                PauseForMinimize();
-            });
-        };
-        _pauseTimer = timer;
-        timer.Start();
-    }
-
-    private void CancelMinimizePause()
-    {
-        _pauseTimer?.Dispose();
-        _pauseTimer = null;
-    }
-
-    private void PauseForMinimize()
-    {
-        if (_paused) return;
-        _paused = true;
-        StopRuntime();
-    }
-
-    private void ResumeFromMinimizePause()
-    {
-        var wasPaused = _paused;
-        _paused = false;
-        CancelMinimizePause();
-
-        if (wasPaused)
-        {
-            _ = LoadTodayScheduleAsync();
-            _classStartTime = LookupCurrentClassStart() ?? _classStartTime;
-        }
-
-        EnsureRuntime();
-        RefreshAll();
-    }
-
-    private static void ShowCiMainWindow()
-    {
-        if (AppBase.Current?.MainWindow is not { } main) return;
-        main.Show();
-        main.WindowState = WindowState.Normal;
-        main.Activate();
-    }
-
-    private void EnsureFullScreen()
-    {
-        if (_window == null || !IsWindowVisible || !_window.IsVisible) return;
-        if (_window.WindowState is WindowState.FullScreen or WindowState.Minimized) return;
-        ResumeFromMinimizePause();
-        _window.ShowInDisplayMode();
-
-    }
-
-    public void Hide()
-    {
-        Dispatcher.UIThread.Post(() =>
-        {
-
-            _showSeq++;
-
-            CancelMinimizePause();
-            _paused = false;
-            _clockFontCts?.Cancel();
-            CancelOutstandingReads();
-            CancelWeekCoursesRequest();
-
-            if (_window is { } window)
-            {
-
-                window.PrepareForExit();
-
-                StopRuntime();
-
-                window.HideWithFade();
-            }
-
-            if (_window is null) StopRuntime();
-            IsWindowVisible = false;
-            SetMainWindowVisible(true);
-        });
-    }
-
-    private void EnsureRuntime()
-    {
-        if (_disposed) return;
-        if (_runtimeOn)
-        {
-            if (_micStopped)
-            {
-                _decibelService.StartMonitoring();
-                _micStopped = false;
-            }
-            return;
-        }
-
-        _runtimeOn = true;
-        _micStopped = false;
-        SubscribeToClassEvents();
-        StartUpdateTimer();
-        StartAntiScreensaver();
-        _decibelService.StartMonitoring();
-        if (_settings.ShowCameraReminder) _cameraService.StartMonitoring();
-        HitokotoService.Start();
-    }
-
-    private void StopRuntime()
-    {
-        _runtimeOn = false;
-        _micStopped = false;
-        StopUpdateTimer();
-        StopAntiScreensaver();
-        _decibelService.StopMonitoring();
-        _cameraService.StopMonitoring();
-        UnsubscribeToClassEvents();
-        CancelWeekCoursesRequest();
-        _progressAnimTimer?.Stop();
-        HitokotoService.Stop();
-    }
-
-    private void StartUpdateTimer()
-    {
-        if (_updateTimer != null) return;
-        _updateTimer = new System.Timers.Timer(1000);
-        _updateTimer.Elapsed += (_, _) =>
-        {
-
-            if (Interlocked.Exchange(ref _refreshQueued, 1) != 0) return;
-            Dispatcher.UIThread.Post(() =>
-            {
-                try { RefreshAll(); }
-                finally { Interlocked.Exchange(ref _refreshQueued, 0); }
-            });
-        };
-        _updateTimer.AutoReset = true;
-        _updateTimer.Start();
-    }
-
-    private void StopUpdateTimer()
-    {
-        if (_updateTimer == null) return;
-        _updateTimer.Stop();
-        _updateTimer.Dispose();
-        _updateTimer = null;
+        var date = _clockProvider.GetNow().Date;
+        _ = RequestScheduleReloadAsync(date, clearBeforeLoad: false);
     }
 
     private string BuildDateText(DateTime now)
@@ -345,7 +93,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         };
     }
 
-    private void RefreshAll()
+    public void RefreshAll()
     {
         var now = _clockProvider.GetNow();
         if (_scheduleDate != now.Date) ReloadTodayScheduleAsync();
@@ -379,56 +127,4 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             RequestWeatherRefresh();
         }
     }
-
-    private void SetMainWindowVisible(bool visible)
-    {
-        try
-        {
-            var lifetime = Avalonia.Application.Current?.ApplicationLifetime;
-            if (lifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            {
-                foreach (var win in desktop.Windows)
-                {
-                    if (win == _window) continue;
-                    var typeName = win.GetType().FullName ?? "";
-                    if (typeName.Contains("MainWindow"))
-                    {
-
-                        if (visible && !win.IsVisible) win.Show();
-                        else if (!visible && win.IsVisible) win.Hide();
-                        break;
-                    }
-                }
-            }
-        }
-        catch { }
-    }
-
-    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
-    private static extern uint SetThreadExecutionState(uint esFlags);
-    private const uint ES_CONTINUOUS = 0x80000000;
-    private const uint ES_DISPLAY_REQUIRED = 0x00000002;
-    private const uint ES_SYSTEM_REQUIRED = 0x00000001;
-
-    private void StartAntiScreensaver()
-    {
-        _sleepTimer?.Dispose();
-        _sleepTimer = new System.Timers.Timer(25 * 60 * 1000);
-        _sleepTimer.Elapsed += (_, _) => Dispatcher.UIThread.Post(ApplyAntiScreensaver);
-        _sleepTimer.Start();
-        ApplyAntiScreensaver();
-    }
-
-    private static void ApplyAntiScreensaver()
-        => SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
-
-    private void StopAntiScreensaver()
-    {
-        _sleepTimer?.Dispose();
-        _sleepTimer = null;
-
-        SetThreadExecutionState(ES_CONTINUOUS);
-    }
-
-    public void ExitFullScreen() => Hide();
 }

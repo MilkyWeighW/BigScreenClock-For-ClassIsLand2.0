@@ -17,7 +17,6 @@ namespace LargeScreenClockRevived;
 public class Plugin : PluginBase
 {
     public static PluginSettings? Settings { get; private set; }
-    public static IServiceProvider? ServiceProvider { get; set; }
     public static string? ConfigFolder { get; private set; }
 
     private static SettingsPersistence? _settingsPersistence;
@@ -123,9 +122,15 @@ public class Plugin : PluginBase
 
         services.AddSingleton<DecibelMeterService>();
         services.AddSingleton<CameraActivityService>();
-        services.AddSingleton<FullScreenClockViewModel>();
+        services.AddSingleton<EarthquakeReader>();
+        services.AddSingleton<ClockEnvironmentService>();
+        services.AddSingleton<CiComponentsService>();
+        services.AddSingleton<IPreventSleepService, PreventSleepService>();
+        services.AddSingleton<ClockViewModelFactory>();
+        services.AddSingleton(provider => provider.GetRequiredService<ClockViewModelFactory>().Create());
+        services.AddSingleton<ClockSessionController>();
+        services.AddHostedService(provider => provider.GetRequiredService<ClockSessionController>());
 
-        services.AddHostedService<ServiceProviderCapture>();
         services.AddHostedService<TrayMenuService>();
 
         services.AddAction<OpenClockAction>();

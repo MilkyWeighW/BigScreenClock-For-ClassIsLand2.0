@@ -87,7 +87,7 @@ public partial class SettingsPage
         OnPropertyChanged(string.Empty);
         PresetHint = "已套用";
 
-        try { _clockViewModel?.RefreshForPreview(); }
+        try { _previewViewModel?.RefreshForPreview(); }
         catch { }
     }
 

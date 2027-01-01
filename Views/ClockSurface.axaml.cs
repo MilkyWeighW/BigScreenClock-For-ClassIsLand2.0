@@ -55,6 +55,8 @@ public partial class ClockSurface : UserControl
 
     public new BackgroundLayer Background => BackLayer;
 
+    internal PluginSettings? Settings => (DataContext as FullScreenClockViewModel)?.Settings;
+
     public CornerRadius BackdropCornerRadius
     {
         get => BackLayer.CornerRadius;
@@ -71,6 +73,7 @@ public partial class ClockSurface : UserControl
         };
         DataContextChanged += (_, _) =>
         {
+            UnhookSignals();
             UpdateSizeDependentLayout();
             SetupBackdrop();
             UpdatePreviewPlaceholders();
@@ -78,6 +81,7 @@ public partial class ClockSurface : UserControl
             SyncStickerHosts();
             ApplyComponentVisibility();
             ApplyComponentOrder();
+            HookSignals();
         };
 
         EarthquakeAlertBlock.RenderTransformOrigin = RelativePoint.Center;
@@ -119,7 +123,7 @@ public partial class ClockSurface : UserControl
     public void ToggleDebugOutlines() => _debugOutlines?.Toggle();
 #endif
 
-    private bool _settingsHooked;
+    private PluginSettings? _hookedSettings;
     private FullScreenClockViewModel? _hookedVm;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -142,10 +146,10 @@ public partial class ClockSurface : UserControl
 
     private void ApplyGlobalFont() => FontFamily = ResolveGlobalFont();
 
-    private static FontFamily ResolveGlobalFont()
+    private FontFamily ResolveGlobalFont()
     {
         var fallback = ResolveCiFont();
-        var custom = Plugin.Settings?.GlobalFontFamily;
+        var custom = Settings?.GlobalFontFamily;
         return string.IsNullOrWhiteSpace(custom)
             ? fallback
             : FontNameMatcher.Resolve(custom, fallback);
@@ -181,10 +185,12 @@ public partial class ClockSurface : UserControl
     {
         ApplyGlobalFont();
 
-        if (!_settingsHooked && Plugin.Settings is { } settings)
+        if (!ReferenceEquals(_hookedSettings, Settings) && Settings is { } settings)
         {
+            if (_hookedSettings is not null)
+                _hookedSettings.PropertyChanged -= OnPluginSettingsChanged;
             settings.PropertyChanged += OnPluginSettingsChanged;
-            _settingsHooked = true;
+            _hookedSettings = settings;
         }
 
         if (_hookedVm is null && DataContext is FullScreenClockViewModel vm)
@@ -197,9 +203,9 @@ public partial class ClockSurface : UserControl
 
     private void UnhookSignals()
     {
-        if (_settingsHooked && Plugin.Settings is { } settings)
-            settings.PropertyChanged -= OnPluginSettingsChanged;
-        _settingsHooked = false;
+        if (_hookedSettings is not null)
+            _hookedSettings.PropertyChanged -= OnPluginSettingsChanged;
+        _hookedSettings = null;
 
         if (_hookedVm is { } vm)
         {
@@ -299,7 +305,7 @@ public partial class ClockSurface : UserControl
         Opacity = 0;
         SyncStickerHosts();
 
-        if (Plugin.Settings is { } settings)
+        if (Settings is { } settings)
             await BackLayer.PrepareForFadeInAsync(settings);
     }
 
@@ -307,7 +313,7 @@ public partial class ClockSurface : UserControl
 
     private void ApplyComponentVisibility()
     {
-        var settings = Plugin.Settings;
+        var settings = Settings;
         var vm = DataContext as FullScreenClockViewModel;
 
         void Set(ComponentHost host, Func<FullScreenClockViewModel, bool>? condition)
@@ -414,7 +420,7 @@ public partial class ClockSurface : UserControl
     private List<(string ComponentId, string? Path, int Stretch)> ResolveStickerSources()
     {
         var sources = new List<(string, string?, int)>();
-        if (Plugin.Settings is not { } settings) return sources;
+        if (Settings is not { } settings) return sources;
 
         foreach (var instance in settings.ImageInstances)
             sources.Add((instance.ComponentId, ComponentImageStore.ResolvePath(instance.File), instance.Stretch));
@@ -480,7 +486,7 @@ public partial class ClockSurface : UserControl
 
     private void HookStickerInstances()
     {
-        if (Plugin.Settings is not { } settings) return;
+        if (Settings is not { } settings) return;
 
         var current = new HashSet<ImageInstance>(settings.ImageInstances);
 
@@ -615,7 +621,7 @@ public partial class ClockSurface : UserControl
 
     private void SetStickerVisibility()
     {
-        var settings = Plugin.Settings;
+        var settings = Settings;
         foreach (var visual in _stickers.Values)
         {
             var enabled = settings is null || settings.GetComponentLayout(visual.ComponentId).Enabled;
@@ -625,7 +631,7 @@ public partial class ClockSurface : UserControl
 
     private void ApplyComponentOrder()
     {
-        if (Plugin.Settings is not { } settings) return;
+        if (Settings is not { } settings) return;
 
         var ordered = new[] { WeatherHost, RainHost, TextHost }
             .OrderBy(h => EffectiveOrder(settings, h.ComponentId))
@@ -688,7 +694,7 @@ public partial class ClockSurface : UserControl
         var vm = DataContext as FullScreenClockViewModel;
         var preview = IsPreview && vm is not null;
 
-        var counterOn = Plugin.Settings?.ShowNoisyCounter ?? true;
+        var counterOn = Settings?.ShowNoisyCounter ?? true;
         PreviewCounterPlaceholder.IsVisible = preview && counterOn && vm!.NoisyDisplaySegments.Count == 0;
         PreviewRecordingPlaceholder.IsVisible = preview && vm!.ShowDecibelMeter && !vm.IsRecordingVisible;
     }
@@ -745,7 +751,7 @@ public partial class ClockSurface : UserControl
     private void ApplyBackdrop()
     {
         if (DataContext is not FullScreenClockViewModel vm) return;
-        if (Plugin.Settings is not { } settings) return;
+        if (Settings is not { } settings) return;
 
         BackLayer.Apply(settings, IsPreview);
         ApplyQuakeFrost(vm);
@@ -826,7 +832,7 @@ public partial class ClockSurface : UserControl
 
     private void ApplyBodyPositions()
     {
-        if (Plugin.Settings is not { } settings) return;
+        if (Settings is not { } settings) return;
         if (_applyingLayout) return;
         var areaHeight = BodyArea.Bounds.Height;
         if (areaHeight <= 0) return;
@@ -922,7 +928,7 @@ public partial class ClockSurface : UserControl
     private void UpdateClockSeparators()
     {
 
-        var showColon = Plugin.Settings?.ShowClockColon ?? true;
+        var showColon = Settings?.ShowClockColon ?? true;
         HourMinuteSeparator.IsVisible = showColon && HourHost.IsVisible && MinuteHost.IsVisible;
         MinuteSecondSeparator.IsVisible = showColon && MinuteHost.IsVisible && SecondHost.IsVisible;
         SecondMillisecondSeparator.IsVisible = SecondHost.IsVisible && MillisecondHost.IsVisible;
@@ -1121,7 +1127,7 @@ public partial class ClockSurface : UserControl
         if (TopLevel.GetTopLevel(this) is not Window owner) return;
 
         var vm = DataContext as FullScreenClockViewModel;
-        var settings = Plugin.Settings;
+        var settings = Settings;
 
         var light = vm?.Chrome.IsLight ?? false;
         if (settings is not null

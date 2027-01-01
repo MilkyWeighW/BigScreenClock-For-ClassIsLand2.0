@@ -22,7 +22,7 @@ public partial class FullScreenClockWindow
         if (_backgroundHooked) return;
         _backgroundHooked = true;
 
-        _backgroundSettings = Plugin.Settings;
+        _backgroundSettings = _windowSettings;
         TransparencyLevelHint = OpaqueHint;
         Background = ResolveWindowBackground();
 
@@ -82,7 +82,7 @@ public partial class FullScreenClockWindow
 
     private IBrush ResolveWindowBackground()
     {
-        var hex = _backgroundSettings?.BackgroundColor ?? Plugin.Settings?.BackgroundColor;
+        var hex = _backgroundSettings?.BackgroundColor ?? _windowSettings.BackgroundColor;
         return Color.TryParse(hex, out var color) ? new SolidColorBrush(color) : Brushes.Black;
     }
 

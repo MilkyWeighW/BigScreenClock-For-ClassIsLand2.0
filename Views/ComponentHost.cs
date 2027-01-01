@@ -43,6 +43,13 @@ public class ComponentHost : ContentControl
         VerticalContentAlignment = VerticalAlignment.Stretch;
         RenderTransformOrigin = RelativePoint.Center;
         Template = new FuncControlTemplate<ComponentHost>(CreateTemplate);
+        DataContextChanged += (_, _) =>
+        {
+            if (!this.IsAttachedToVisualTree()) return;
+            if (_hooked && ReferenceEquals(_settings, ResolveSettings())) return;
+            UnhookLayout();
+            HookLayout();
+        };
     }
 
     public string ComponentId
@@ -112,7 +119,7 @@ public class ComponentHost : ContentControl
     {
         if (_hooked) return;
         if (string.IsNullOrEmpty(ComponentId)) return;
-        if (Plugin.Settings is not { } settings) return;
+        if (ResolveSettings() is not { } settings) return;
 
         _settings = settings;
         settings.PropertyChanged -= OnSettingsPropertyChanged;
@@ -153,6 +160,9 @@ public class ComponentHost : ContentControl
         UnhookLayout();
         HookLayout();
     }
+
+    private PluginSettings? ResolveSettings()
+        => (DataContext as ViewModels.FullScreenClockViewModel)?.Settings ?? _surface?.Settings;
 
     private void OnLayoutPropertyChanged(object? sender, PropertyChangedEventArgs e) => Apply();
 
@@ -535,10 +545,9 @@ public class ComponentHost : ContentControl
     private static Color? TryParseColor(string hex)
         => string.IsNullOrWhiteSpace(hex) ? null : Color.TryParse(hex, out var color) ? color : null;
 
-    private static string DefaultMaterialTint()
+    private string DefaultMaterialTint()
     {
-        var settings = Plugin.Settings;
-        return settings is null ? "#FFFFFFFF" : ClockThemeApplier.ResolveProgressColor(settings);
+        return _settings is null ? "#FFFFFFFF" : ClockThemeApplier.ResolveProgressColor(_settings);
     }
 
     private sealed class FontState

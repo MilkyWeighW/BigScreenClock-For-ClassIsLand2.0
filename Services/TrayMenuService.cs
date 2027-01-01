@@ -5,28 +5,26 @@ using Avalonia.Controls;
 using Avalonia.Threading;
 using ClassIsland.Core.Abstractions.Services;
 using LargeScreenClockRevived.Models;
-using LargeScreenClockRevived.ViewModels;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 namespace LargeScreenClockRevived.Services;
 
 public class TrayMenuService : IHostedService, IDisposable
 {
-    private readonly FullScreenClockViewModel _viewModel;
-    private readonly IServiceProvider _serviceProvider;
+    private readonly ClockSessionController _controller;
+    private readonly ITaskBarIconService _tray;
     private readonly PluginSettings _settings;
     private NativeMenuItem? _menuItem;
     private NativeMenu? _menu;
     private bool _disposed;
 
     public TrayMenuService(
-        FullScreenClockViewModel viewModel,
-        IServiceProvider serviceProvider,
+        ClockSessionController controller,
+        ITaskBarIconService tray,
         PluginSettings settings)
     {
-        _viewModel = viewModel;
-        _serviceProvider = serviceProvider;
+        _controller = controller;
+        _tray = tray;
         _settings = settings;
     }
 
@@ -59,9 +57,7 @@ public class TrayMenuService : IHostedService, IDisposable
     {
         try
         {
-            var tray = _serviceProvider.GetService<ITaskBarIconService>();
-            if (tray is null) return;
-            var menu = tray.MainTaskBarIcon?.Menu;
+            var menu = _tray.MainTaskBarIcon?.Menu;
             if (menu is null) return;
 
             if (!ReferenceEquals(_menu, menu))
@@ -83,7 +79,7 @@ public class TrayMenuService : IHostedService, IDisposable
                 _menuItem = new NativeMenuItem
                 {
                     Header = "进入大屏时钟",
-                    Command = new RelayCommand(() => _viewModel.Show()),
+                    Command = new RelayCommand(() => _controller.Show()),
                 };
             }
             if (!menu.Items.Contains(_menuItem))

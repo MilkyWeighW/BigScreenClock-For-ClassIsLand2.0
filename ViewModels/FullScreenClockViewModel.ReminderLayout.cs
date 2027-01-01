@@ -7,10 +7,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
-using System.Timers;
 using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
@@ -25,7 +22,6 @@ using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.NoiseDetection;
 using LargeScreenClockRevived.Services;
 using LargeScreenClockRevived.Views;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace LargeScreenClockRevived.ViewModels;
 

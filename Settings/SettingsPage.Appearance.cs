@@ -163,11 +163,11 @@ public partial class SettingsPage
 
     public bool ShowEarthquakePluginHint => !_quakeAvailable;
 
-    private static bool CheckEarthquakePlugin()
+    private bool CheckEarthquakePlugin()
     {
         try
         {
-            return Plugin.ServiceProvider is { } sp && new EarthquakeReader(sp).IsAvailable();
+            return _earthquakeReader.IsAvailable();
         }
         catch
         {

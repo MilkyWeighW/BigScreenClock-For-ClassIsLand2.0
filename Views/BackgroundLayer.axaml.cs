@@ -56,6 +56,8 @@ public partial class BackgroundLayer : UserControl
 
     private SolidColorBrush? _solidBrush;
     private string? _solidBrushHex;
+    private PluginSettings? _activeSettings;
+    private PluginSettings? _hookedSettings;
     private bool _settingsHooked;
 
     public BackgroundLayer()
@@ -165,6 +167,15 @@ public partial class BackgroundLayer : UserControl
 
     private void ApplyCore(PluginSettings settings, bool isPreview)
     {
+        if (!ReferenceEquals(_activeSettings, settings))
+        {
+            if (_settingsHooked && _activeSettings is not null)
+                _activeSettings.PropertyChanged -= OnSettingsChanged;
+            _settingsHooked = false;
+            _activeSettings = settings;
+            if (_attached) HookSignals();
+        }
+
         var kind = (BackgroundKind)settings.BackgroundKind;
         var animate = _appliedOnce && !isPreview && _attached;
         var oldSource = TargetImage.Source as Bitmap;
@@ -257,7 +268,7 @@ public partial class BackgroundLayer : UserControl
         if (bitmap is null)
         {
 
-            if (Plugin.Settings is { } fallback) ApplySolidColor(fallback);
+            ApplySolidColor(settings);
             return;
         }
 
@@ -582,9 +593,15 @@ public partial class BackgroundLayer : UserControl
 
     private void HookSignals()
     {
-        if (!_settingsHooked && Plugin.Settings is { } settings)
+        if (!_settingsHooked && _activeSettings is { } settings)
         {
-            settings.PropertyChanged += OnSettingsChanged;
+            if (!ReferenceEquals(settings, _hookedSettings))
+            {
+                if (_hookedSettings is not null)
+                    _hookedSettings.PropertyChanged -= OnSettingsChanged;
+                settings.PropertyChanged += OnSettingsChanged;
+                _hookedSettings = settings;
+            }
             _settingsHooked = true;
         }
 
@@ -594,8 +611,9 @@ public partial class BackgroundLayer : UserControl
 
     private void UnhookSignals()
     {
-        if (_settingsHooked && Plugin.Settings is { } settings)
-            settings.PropertyChanged -= OnSettingsChanged;
+        if (_hookedSettings is not null)
+            _hookedSettings.PropertyChanged -= OnSettingsChanged;
+        _hookedSettings = null;
         _settingsHooked = false;
 
         WallpaperService.SnapshotChanged -= OnWallpaperSnapshotChanged;
@@ -612,7 +630,7 @@ public partial class BackgroundLayer : UserControl
                 or nameof(PluginSettings.BackgroundImageStretch)
                 or nameof(PluginSettings.BackgroundColor)
                 or nameof(PluginSettings.BaseLayer))
-            && Plugin.Settings is { } settings)
+            && _activeSettings is { } settings)
         {
             Dispatcher.UIThread.Post(() => Apply(settings, _appliedIsPreview), DispatcherPriority.Background);
         }
@@ -620,7 +638,7 @@ public partial class BackgroundLayer : UserControl
 
     private void OnWallpaperSnapshotChanged(object? sender, EventArgs e)
     {
-        if (_disposed || !_appliedOnce || Plugin.Settings is not { } settings) return;
+        if (_disposed || !_appliedOnce || _activeSettings is not { } settings) return;
 
         Apply(settings, _appliedIsPreview);
     }

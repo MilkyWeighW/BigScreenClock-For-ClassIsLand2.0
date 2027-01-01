@@ -12,18 +12,6 @@ public partial class FullScreenClockViewModel
         set => SetProperty(ref _courseInfoText, value);
     }
 
-    private async Task LoadTodayScheduleAsync()
-    {
-        var date = _clockProvider.GetNow().Date;
-        await RequestScheduleReloadAsync(date, clearBeforeLoad: true);
-    }
-
-    private void ReloadTodayScheduleAsync()
-    {
-        var date = _clockProvider.GetNow().Date;
-        _ = RequestScheduleReloadAsync(date, clearBeforeLoad: false);
-    }
-
     private async Task RequestScheduleReloadAsync(DateTime date, bool clearBeforeLoad)
     {
         if (!clearBeforeLoad && _scheduleReadCts is not null && _scheduleDate == date)
@@ -95,27 +83,11 @@ public partial class FullScreenClockViewModel
         return $"（实际打铃 {bellStart.ToString(format)} — {bellEnd.ToString(format)}）";
     }
 
-    private void SubscribeToClassEvents()
+    public void HandleClassStateChanged()
     {
-        _scheduleProvider.TimeStateChanged -= OnTimeStateChanged;
-        _scheduleProvider.TimeStateChanged += OnTimeStateChanged;
-
-        Dispatcher.UIThread.Post(() => OnTimeStateChanged(null, EventArgs.Empty));
-    }
-
-    private void UnsubscribeToClassEvents()
-    {
-        _scheduleProvider.TimeStateChanged -= OnTimeStateChanged;
-    }
-
-    private void OnTimeStateChanged(object? sender, EventArgs e)
-    {
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (_disposed) return;
-            ApplyClassroomStateFromProvider(fromClassEvent: true);
-            RefreshWeekCourses(_clockProvider.GetNow(), force: true);
-        });
+        if (_disposed) return;
+        ApplyClassroomStateFromProvider(fromClassEvent: true);
+        RefreshWeekCourses(_clockProvider.GetNow(), force: true);
     }
 
     private void ApplyClassroomStateFromProvider(bool fromClassEvent)

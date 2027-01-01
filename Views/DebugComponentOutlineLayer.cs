@@ -45,8 +45,9 @@ internal sealed class DebugComponentOutlineLayer : Canvas
     {
         if (_surface is null) return;
 
+        var settings = _surface.Settings;
         var enabled = !_surface.IsPreview &&
-                      (Plugin.Settings?.DebugShowComponentOutlines ?? _localEnabled);
+                      (settings?.DebugShowComponentOutlines ?? _localEnabled);
         IsVisible = enabled;
 
         if (!enabled)
@@ -62,7 +63,7 @@ internal sealed class DebugComponentOutlineLayer : Canvas
 
     public void Toggle()
     {
-        if (Plugin.Settings is { } settings)
+        if (_surface?.Settings is { } settings)
             settings.DebugShowComponentOutlines = !settings.DebugShowComponentOutlines;
         else
             _localEnabled = !_localEnabled;
@@ -121,10 +122,10 @@ internal sealed class DebugComponentOutlineLayer : Canvas
         _visuals.Clear();
     }
 
-    private static string ResolveName(ComponentHost host)
+    private string ResolveName(ComponentHost host)
     {
         if (ComponentIds.TryGetImageInstanceId(host.ComponentId, out var instanceId) &&
-            Plugin.Settings is { } settings)
+            _surface?.Settings is { } settings)
         {
             for (var i = 0; i < settings.ImageInstances.Count; i++)
                 if (string.Equals(settings.ImageInstances[i].Id, instanceId, StringComparison.Ordinal))

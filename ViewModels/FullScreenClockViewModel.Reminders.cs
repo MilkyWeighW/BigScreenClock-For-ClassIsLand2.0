@@ -7,10 +7,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
-using System.Timers;
 using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
@@ -25,7 +22,6 @@ using LargeScreenClockRevived.Models;
 using LargeScreenClockRevived.NoiseDetection;
 using LargeScreenClockRevived.Services;
 using LargeScreenClockRevived.Views;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace LargeScreenClockRevived.ViewModels;
 
@@ -109,7 +105,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
     private void UpdateEarthquakeAlert()
     {
-        var now = DateTime.Now;
+        var now = _clockProvider.GetNow();
 
         if (!_settings.ShowEarthquakeReminder)
         {
@@ -175,33 +171,9 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
     private void RefreshComponents()
     {
-        try
-        {
-            var compService = _serviceProvider.GetService<IComponentsService>();
-            var profile = compService?.CurrentComponents;
-            if (profile is null) return;
-
-            var texts = new List<string>();
-            foreach (var line in profile.Lines)
-                foreach (var child in line.Children)
-                    CollectComponents(child, texts);
-
-            _reminderData.TextContent = texts.Count > 0 ? string.Join("\n", texts) : null;
-            NotifyReminderChanged();
-        }
-        catch { }
-    }
-
-    private void CollectComponents(ComponentSettings c, List<string> texts)
-    {
-        if (c.Settings is not null)
-        {
-            var txt = CiComponentsReader.Extract(c.Settings);
-            if (!string.IsNullOrEmpty(txt)) texts.Add(txt);
-        }
-        if (c.Children is not null)
-            foreach (var child in c.Children)
-                CollectComponents(child, texts);
+        if (!_ciComponentsService.TryReadTextContent(out var content)) return;
+        _reminderData.TextContent = content;
+        NotifyReminderChanged();
     }
 
     private void RequestWeatherRefresh() => _ = RefreshWeatherAsync();

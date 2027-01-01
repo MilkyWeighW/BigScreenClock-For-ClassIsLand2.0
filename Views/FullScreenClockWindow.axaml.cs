@@ -32,8 +32,16 @@ public partial class FullScreenClockWindow : Window
     private readonly DispatcherTimer _fullTimer =
             new() { Interval = TimeSpan.FromMilliseconds(1500) };
 
+    private readonly PluginSettings _windowSettings;
+
     public FullScreenClockWindow()
+        : this(new PluginSettings())
     {
+    }
+
+    public FullScreenClockWindow(PluginSettings settings)
+    {
+        _windowSettings = settings;
         InitializeComponent();
         HookBackgroundModes();
 #if DEBUG
@@ -255,8 +263,8 @@ public partial class FullScreenClockWindow : Window
     public static int FadeDurationMs(double animationSpeed)
         => (int)Math.Round(FadeDurationBaseMs / Math.Clamp(animationSpeed, 0.5, 2.0));
 
-    private static int CurrentFadeDurationMs()
-        => FadeDurationMs(Plugin.Settings?.AnimationSpeed ?? PluginSettings.DefaultAnimationSpeed);
+    private int CurrentFadeDurationMs()
+        => FadeDurationMs(_windowSettings.AnimationSpeed);
 
     public void HideWithFade()
     {
@@ -360,8 +368,7 @@ public partial class FullScreenClockWindow : Window
 #if DEBUG
         if (e.Key == Key.F8)
         {
-            if (Plugin.Settings is { } settings)
-                settings.DebugWindowedMode = !settings.DebugWindowedMode;
+            _windowSettings.DebugWindowedMode = !_windowSettings.DebugWindowedMode;
             e.Handled = true;
             return;
         }

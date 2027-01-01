@@ -7,7 +7,6 @@ using System.ComponentModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
-using System.Timers;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -31,6 +30,7 @@ namespace LargeScreenClockRevived.ViewModels;
 
 public partial class FullScreenClockViewModel : INotifyPropertyChanged
 {
+    public event EventHandler<double>? NoiseProgressTargetChanged;
 
     private void OnDecibelPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
@@ -40,7 +40,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
                 var hadSample = _hasNoiseSample;
                 _hasNoiseSample = _decibelService.IsMonitoring;
                 _targetProgress = _decibelService.NoiseLevelProgress;
-                StartProgressAnimation();
+                NoiseProgressTargetChanged?.Invoke(this, _targetProgress);
                 if (!hadSample && _hasNoiseSample) UpdateNoiseLevelSlots();
                 break;
             case nameof(DecibelMeterService.IsMonitoring):
@@ -85,7 +85,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     }
     private double _animatedProgress;
     private double _targetProgress;
-    private DispatcherTimer? _progressAnimTimer;
     private bool _hasNoiseSample;
 
     private int CurrentSlot => LevelSlotCalculator.SlotFromProgress(AnimatedProgress);
@@ -113,32 +112,11 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         UpdateVolumeSegments();
     }
 
-    private void StartProgressAnimation()
+    public void SetAnimatedProgress(double value)
     {
-        if (_progressAnimTimer == null)
-        {
-            _progressAnimTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
-            _progressAnimTimer.Tick += OnProgressAnimTick;
-        }
-        if (!_progressAnimTimer.IsEnabled)
-            _progressAnimTimer.Start();
-    }
-
-    private void OnProgressAnimTick(object? sender, EventArgs e)
-    {
-        var prevSlot = CurrentSlot;
-        var delta = _targetProgress - AnimatedProgress;
-        if (Math.Abs(delta) < 0.2)
-        {
-            AnimatedProgress = _targetProgress;
-            _progressAnimTimer!.Stop();
-        }
-        else
-        {
-            AnimatedProgress += delta * 0.5;
-        }
-        if (CurrentSlot != prevSlot)
-            UpdateNoiseLevelSlots();
+        var previousSlot = CurrentSlot;
+        AnimatedProgress = value;
+        if (CurrentSlot != previousSlot) UpdateNoiseLevelSlots();
     }
 
     public ObservableCollection<NoisyDisplaySegment> NoisyDisplaySegments { get; } = new();
