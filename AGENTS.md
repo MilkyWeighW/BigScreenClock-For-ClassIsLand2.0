@@ -1,0 +1,52 @@
+# 仓库指南
+
+本指南面向 `LargeScreenClockRevived` 的贡献者。这是一个 ClassIsland 2.1 插件，使用 Avalonia 11.3 渲染全屏教室时钟，目标框架为 `net8.0-windows`。
+
+## 项目结构与模块划分
+
+- `Plugin.cs`、`RelayCommand.cs`：插件入口、设置加载与保存、服务注册。
+- `Models/`：`PluginSettings`、`ComponentLayout`、贴纸/文本实例、预设、布局/主题/背景、提醒与课程数据。
+- `Services/`：设置与 TOML 存储/事务、预设与 zip 归档、背景协调/合成、会话控制、课表/天气/CI 适配器、WinMM 录音、摄像头占用、地震、一言、文件对话框与托盘等。
+- `ViewModels/`：`FullScreenClockViewModel` 按职责拆分为多个 partial 文件（`Clock`、`Course`、`WeekCourses`、`Noise`、`Reminders`、`ReminderLayout`、`CustomText`、`Lifecycle`），另有 `ClockViewModelFactory`。
+- `Views/`：`FullScreenClockWindow`、`ClockSurface`、`BackgroundLayer`、`ComponentHost` 及仅调试用的覆盖层。
+- `Settings/`：设置页与子面板（`SettingsPage.axaml(.cs)` + `SettingsPageViewModel.*.cs` 分片、`ClockPreviewViewModel`、`ComponentStylePanel`、`StickerPanel`、`TextPanel`、`BackgroundExtrasPanel`）。
+- `NoiseDetection/`：RMS 平滑、等级判定、吵闹事件与计数规则。
+- `Helpers/`：配色、字体、农历、文本模板（自定义文本变量）、模糊等纯辅助逻辑。
+- `tests/LargeScreenClockRevived.Tests/`：xUnit 测试工程（模型、服务、设置页 VM、背景管线、视图模型隔离等）。
+- `.analysis/`：当前设计说明、组件/设置参考、验证清单与遗留风险（已入库，中文书写）。`bin/`、`obj/`、`cipx/`、`devbuild.txt` 为生成产物，已忽略。
+
+## 构建、测试与开发命令
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ./build.ps1                  # Release DLL + CIPX 包
+powershell -NoProfile -ExecutionPolicy Bypass -File ./build.ps1 -Configuration Debug -NoPackage
+powershell -NoProfile -ExecutionPolicy Bypass -File ./build.ps1 -Dev -NoRestore  # 五位开发版号
+```
+
+环境要求：.NET SDK 8.0+、PowerShell 5.1+；`7z` 可选，仅用于提高 CIPX 压缩率。产物输出到 `bin/<Configuration>/net8.0-windows/` 与 `cipx/`，参数详情见 `BUILDING.md`。
+
+## 编码风格与命名约定
+
+- 沿用现有 C# 风格：4 空格缩进、文件作用域命名空间（如 `namespace LargeScreenClockRevived.Views;`），启用 nullable 与隐式 using。
+- 保持 partial 拆分约定：每个职责一个 `类名.职责.cs` 文件。
+- 公共类型与成员用 PascalCase；私有字段用 `_camelCase`；异步方法以 `Async` 结尾。
+- 仓库未配置格式化器或分析器，改动时贴合周边代码，不要顺手重排无关行。
+- 源码与文档统一使用 UTF-8。注释只写不明显的约束，界面文案放在 `.axaml` 中。
+- 调试专用文件（`Views/DebugComponentOutlineLayer.cs`、`Views/FullScreenClockWindow.Debug.cs`、`Settings/SettingsPage.Debug.cs`）在 Release 中不参与编译，调用处需做条件保护。
+
+## 测试指南
+
+改动后按以下步骤验证：
+
+1. `pwsh ./build.ps1 -Configuration Debug -Test -NoPackage`：Debug 构建与测试（当前 185 项）。
+2. `pwsh ./build.ps1 -Configuration Release -Test`：Release 构建、测试并生成 `cipx/LargeScreenClockRevived.cipx`；确认 CIPX 含 `Tomlyn.dll`。
+3. 在 ClassIsland 中加载插件，检查大屏开关、设置页预览、组件布局、预设导入导出、分贝采集与“当前画面”背景。
+4. 运行 `git diff --check`，确认无空白错误与误入的生成产物。
+5. 更完整的真机检查项见 `.analysis/03-验证清单.md`。
+
+## 提交与 Pull Request 规范
+
+- 提交标题为简短中文描述，通常带类型前缀：`修复`、`功能`、`性能`、`调试`、`版本`，或 `docs:`/`chore:`；发布提交写作 `发布 vX.Y.Z.0：...`。
+- 每次提交聚焦一项逻辑改动，不要提交构建产物。
+- 用户可见的改动需更新 `CHANGELOG.md`；发布时同步提升 `manifest.yml` 的 `version`。
+- PR 需说明改动内容、受影响组件、关联 issue；涉及时钟或设置界面的视觉改动请附截图或短视频。
