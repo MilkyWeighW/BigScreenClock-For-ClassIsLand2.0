@@ -91,14 +91,18 @@ public static class SettingsLayoutNormalizer
         {
             case "date":
                 layout.OffsetX = 0;
-                layout.OffsetY = 65;
+                layout.OffsetY = 0;
+                break;
+            case "alertDetail":
+                layout.OffsetX = 0;
+                layout.OffsetY = 6;
                 break;
             case "volume":
                 layout.Scale = 0.71;
                 break;
             case "quote":
-                layout.OffsetX = 1;
-                layout.OffsetY = -10;
+                layout.OffsetX = 0;
+                layout.OffsetY = 0;
                 break;
             case "customText":
                 layout.TextContent = "自定义文本\n{date} {time}";

@@ -78,10 +78,6 @@ public sealed partial class SettingsPageViewModel : INotifyPropertyChanged, IDis
 
     public double PreviewHeight => Preview.PreviewHeight;
 
-    public double PreviewFrameWidth => 306;
-
-    public double PreviewFrameHeight => PreviewFrameWidth / Preview.PreviewAspectRatio;
-
     public ScaleTransform PreviewScaleTransform => Preview.ScaleTransform;
 
     public double PreviewRefreshProgress => Preview.RefreshProgress;
@@ -167,7 +163,6 @@ public sealed partial class SettingsPageViewModel : INotifyPropertyChanged, IDis
                 OnPropertyChanged(nameof(PreviewSourceHeight));
                 OnPropertyChanged(nameof(PreviewWidth));
                 OnPropertyChanged(nameof(PreviewHeight));
-                OnPropertyChanged(nameof(PreviewFrameHeight));
                 break;
         }
     }

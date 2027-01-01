@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using LargeScreenClockRevived.Models;
 
@@ -12,6 +13,9 @@ public partial class FullScreenClockViewModel
     private int _weekCoursesDays = -1;
     private int _weekCoursesRefreshCountdown;
     private CancellationTokenSource? _weekCoursesCts;
+    private readonly ObservableCollection<WeekCourseLine> _weekCoursesLines = new();
+
+    public ObservableCollection<WeekCourseLine> WeekCoursesLines => _weekCoursesLines;
 
     public string WeekCoursesText
     {
@@ -48,7 +52,7 @@ public partial class FullScreenClockViewModel
         {
             var weekDays = await _scheduleProvider.ReadWeekAsync(today, days, cts.Token);
             if (cts.IsCancellationRequested || !ReferenceEquals(_weekCoursesCts, cts)) return;
-            WeekCoursesText = WeekCoursesFormatter.Format(weekDays);
+            ApplyWeekCourses(weekDays);
         }
         catch (OperationCanceledException)
         {
@@ -56,13 +60,21 @@ public partial class FullScreenClockViewModel
         catch (Exception ex)
         {
             Debug.WriteLine($"[ViewModel] 读取剩余课程失败：{ex}");
-            if (ReferenceEquals(_weekCoursesCts, cts)) WeekCoursesText = WeekCoursesFormatter.EmptyText;
+            if (ReferenceEquals(_weekCoursesCts, cts)) ApplyWeekCourses(Array.Empty<WeekCourseDay>());
         }
         finally
         {
             if (ReferenceEquals(_weekCoursesCts, cts)) _weekCoursesCts = null;
             cts.Dispose();
         }
+    }
+
+    private void ApplyWeekCourses(IReadOnlyList<WeekCourseDay> weekDays)
+    {
+        var lines = WeekCoursesFormatter.BuildLines(weekDays);
+        WeekCoursesText = WeekCoursesFormatter.Format(weekDays);
+        _weekCoursesLines.Clear();
+        foreach (var line in lines) _weekCoursesLines.Add(line);
     }
 
     private void CancelWeekCoursesRequest()

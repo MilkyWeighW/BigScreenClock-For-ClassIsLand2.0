@@ -29,14 +29,14 @@ public sealed class WeekCoursesFormatterTests
     {
         var text = WeekCoursesFormatter.Format(new[] { ExampleDay() });
 
-        Assert.Equal("语  |  数 数 化 化  |  物 物 英 英", text);
+        Assert.Equal("9月1日 语  |  数 数 化 化  |  物 物 英 英", text);
         Assert.DoesNotContain(Environment.NewLine, text);
         Assert.DoesNotContain("星期", text);
         Assert.DoesNotContain(":", text);
     }
 
     [Fact]
-    public void FormatPutsEachDayOnItsOwnLineWithoutWrappingWithinDay()
+    public void FormatPutsEachDayOnItsOwnLineWithItsDateAndWithoutWrappingWithinDay()
     {
         var day2 = new WeekCourseDay(Tuesday.AddDays(1), new[]
         {
@@ -44,18 +44,42 @@ public sealed class WeekCoursesFormatterTests
             new WeekCourseEntry(2, TimeSpan.FromHours(9), TimeSpan.FromHours(9.75), "英", BreakBefore: true),
         });
 
-        var text = WeekCoursesFormatter.Format(new[] { ExampleDay(), day2 });
-        var lines = text.Split(Environment.NewLine);
+        var lines = WeekCoursesFormatter.BuildLines(new[] { ExampleDay(), day2 });
 
-        Assert.Equal(2, lines.Length);
-        Assert.Equal("语  |  数 数 化 化  |  物 物 英 英", lines[0]);
-        Assert.Equal("物  |  英", lines[1]);
+        Assert.Equal(2, lines.Count);
+        Assert.Equal("9月1日", lines[0].DateLabel);
+        Assert.Equal("语  |  数 数 化 化  |  物 物 英 英", lines[0].CoursesText);
+        Assert.Equal("9月2日", lines[1].DateLabel);
+        Assert.Equal("物  |  英", lines[1].CoursesText);
+        Assert.DoesNotContain(Environment.NewLine, lines[0].CoursesText);
     }
 
     [Fact]
-    public void EmptyDaysReturnsEmptyMessage()
+    public void SubjectNamesAreAbbreviatedToTheirFirstCharacter()
     {
-        Assert.Equal(WeekCoursesFormatter.EmptyText,
-            WeekCoursesFormatter.Format(Array.Empty<WeekCourseDay>()));
+        var day = new WeekCourseDay(Tuesday, new[]
+        {
+            new WeekCourseEntry(1, TimeSpan.FromHours(8), TimeSpan.FromHours(8.75), "物理"),
+            new WeekCourseEntry(2, TimeSpan.FromHours(9), TimeSpan.FromHours(9.75), "英语", BreakBefore: true),
+            new WeekCourseEntry(3, TimeSpan.FromHours(10), TimeSpan.FromHours(10.75), " 化学 "),
+        });
+
+        var summary = WeekCoursesFormatter.FormatDay(day);
+
+        Assert.Equal("物  |  英 化", summary);
+        Assert.Equal("物", WeekCoursesFormatter.AbbreviateSubject("物理"));
+        Assert.Equal("语", WeekCoursesFormatter.AbbreviateSubject("语文"));
+        Assert.Equal("", WeekCoursesFormatter.AbbreviateSubject("   "));
+    }
+
+    [Fact]
+    public void EmptyDaysReturnsEmptyMessageLineWithoutDate()
+    {
+        var lines = WeekCoursesFormatter.BuildLines(Array.Empty<WeekCourseDay>());
+
+        var line = Assert.Single(lines);
+        Assert.False(line.HasDate);
+        Assert.Equal(WeekCoursesFormatter.EmptyText, line.CoursesText);
+        Assert.Equal(WeekCoursesFormatter.EmptyText, WeekCoursesFormatter.Format(Array.Empty<WeekCourseDay>()));
     }
 }

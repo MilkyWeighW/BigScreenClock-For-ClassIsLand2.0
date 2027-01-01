@@ -355,12 +355,28 @@
 <views:ComponentHost x:Name="WeekCoursesHost" ComponentId="weekCourses" Grid.RowSpan="2"
                      HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,48,0"
                      IsHitTestVisible="False">
-        <StackPanel Spacing="6" MaxWidth="620" HorizontalAlignment="Center">
+        <StackPanel Spacing="6" MaxWidth="760" HorizontalAlignment="Center">
             <TextBlock Text="剩余课程" FontSize="16" FontWeight="SemiBold"
                        Foreground="White" Opacity="0.85" TextWrapping="NoWrap"
                        HorizontalAlignment="Center" TextAlignment="Center"/>
-            <TextBlock Text="{Binding WeekCoursesText}" FontSize="18" Foreground="White"
-                       TextWrapping="NoWrap" LineHeight="26" TextAlignment="Center"/>
+            <ItemsControl ItemsSource="{Binding WeekCoursesLines}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Spacing="2"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                            <TextBlock Text="{Binding DateLabel}" FontSize="13" Foreground="White"
+                                       Opacity="0.75" VerticalAlignment="Center"
+                                       IsVisible="{Binding HasDate}" TextWrapping="NoWrap"/>
+                            <TextBlock Text="{Binding CoursesText}" FontSize="18" Foreground="White"
+                                       VerticalAlignment="Center" TextWrapping="NoWrap" LineHeight="26"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
         </StackPanel>
         </views:ComponentHost>
 

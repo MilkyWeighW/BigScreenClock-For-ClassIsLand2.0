@@ -26,13 +26,6 @@ public partial class BackgroundLayer : UserControl
 
     private readonly ScaleTransform _targetScale = new(1, 1);
 
-    private static readonly Easing DepthZoomEasing = new CubicEaseOut();
-
-    private DispatcherTimer? _depthZoomTimer;
-    private bool _depthZoomRunning;
-    private double _depthZoomFrom = 1;
-    private double _depthZoomTo = 1;
-
     private bool _attached;
     private bool _appliedOnce;
     private bool _disposed;
@@ -120,68 +113,6 @@ public partial class BackgroundLayer : UserControl
         PriorImage.Transitions = null;
         TargetImage.Opacity = (BackgroundKind)settings.BackgroundKind == BackgroundKind.SolidColor ||
                              _targetBitmap is null ? 0 : 1;
-
-        StopDepthZoom();
-        var target = _targetScale.ScaleX;
-        _depthZoomTo = target;
-        var kind = (BackgroundKind)settings.BackgroundKind;
-        if (_targetBitmap is not null &&
-            kind is BackgroundKind.Wallpaper or BackgroundKind.CurrentScreen or BackgroundKind.CustomImage &&
-            target > 1.0001)
-        {
-            _depthZoomFrom = 1.0;
-            _targetScale.ScaleX = _targetScale.ScaleY = _depthZoomFrom;
-        }
-        else
-        {
-            _depthZoomFrom = target;
-        }
-    }
-
-    public void StartDepthZoomIn(int durationMs)
-    {
-        StopDepthZoom();
-        if (_targetBitmap is null || _depthZoomTo <= _depthZoomFrom + 0.0001)
-        {
-            _targetScale.ScaleX = _depthZoomTo;
-            _targetScale.ScaleY = _depthZoomTo;
-            return;
-        }
-
-        if (durationMs <= 0)
-        {
-            _targetScale.ScaleX = _targetScale.ScaleY = _depthZoomTo;
-            return;
-        }
-
-        _depthZoomRunning = true;
-        var from = _depthZoomFrom;
-        var start = DateTime.UtcNow;
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        _depthZoomTimer = timer;
-        timer.Tick += (_, _) =>
-        {
-            if (!ReferenceEquals(_depthZoomTimer, timer)) return;
-            var t = Math.Clamp((DateTime.UtcNow - start).TotalMilliseconds / durationMs, 0, 1);
-            var eased = DepthZoomEasing.Ease(t);
-            var value = from + (_depthZoomTo - from) * eased;
-            _targetScale.ScaleX = value;
-            _targetScale.ScaleY = value;
-            if (t < 1) return;
-
-            timer.Stop();
-            _depthZoomTimer = null;
-            _depthZoomRunning = false;
-            _targetScale.ScaleX = _targetScale.ScaleY = _depthZoomTo;
-        };
-        timer.Start();
-    }
-
-    private void StopDepthZoom()
-    {
-        _depthZoomTimer?.Stop();
-        _depthZoomTimer = null;
-        _depthZoomRunning = false;
     }
 
     private void ApplyCore(PluginSettings settings, bool isPreview)
@@ -328,12 +259,8 @@ public partial class BackgroundLayer : UserControl
 
     private void ApplyImagePresentation(PluginSettings settings, double zoom)
     {
-        _depthZoomTo = zoom;
-        if (!_depthZoomRunning)
-        {
-            _targetScale.ScaleX = zoom;
-            _targetScale.ScaleY = zoom;
-        }
+        _targetScale.ScaleX = zoom;
+        _targetScale.ScaleY = zoom;
         TargetImage.Stretch = Stretch.UniformToFill;
         SolidFill.Background = GetSolidBrush(settings.BackgroundColor);
 
@@ -343,7 +270,6 @@ public partial class BackgroundLayer : UserControl
 
     private void ApplyCustomImage(PluginSettings settings)
     {
-        StopDepthZoom();
         _wallpaperRequestId++;
         _wallpaperRequestCts?.Cancel();
         _pendingImageToken = null;
@@ -402,8 +328,6 @@ public partial class BackgroundLayer : UserControl
 
     private void ApplySolidColor(PluginSettings settings)
     {
-        StopDepthZoom();
-        _depthZoomTo = 1;
         _wallpaperRequestId++;
         _wallpaperRequestCts?.Cancel();
         _pendingImageToken = null;
@@ -698,8 +622,6 @@ public partial class BackgroundLayer : UserControl
     public void ReleaseBitmaps()
     {
 
-        StopDepthZoom();
-        _depthZoomFrom = _depthZoomTo = 1;
         _wallpaperRequestId++;
         _wallpaperRequestCts?.Cancel();
         _wallpaperRequestCts = null;

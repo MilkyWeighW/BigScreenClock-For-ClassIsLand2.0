@@ -28,8 +28,8 @@ public sealed class BackdropLayerSettings : INotifyPropertyChanged
     private double _brightness;
     private double _opacity = 100;
     private double _scale = 100;
-    private string _tintColor = "";
-    private double _tintStrength = 35;
+    private string _tintColor = "#000000";
+    private double _tintStrength = 20;
     private double _blurRadius;
     private double _depthZoom = 115;
 
@@ -116,8 +116,9 @@ public sealed class BackdropLayerSettings : INotifyPropertyChanged
             !Enabled && SourceKind == 0 && string.IsNullOrEmpty(ImageFile) &&
             string.IsNullOrEmpty(TextureFile) && Math.Abs(TextureOpacity - 100) < 0.01 &&
             Math.Abs(Brightness) < 0.01 && Math.Abs(Opacity - 100) < 0.01 &&
-            Math.Abs(Scale - 100) < 0.01 && string.IsNullOrEmpty(TintColor) &&
-            Math.Abs(TintStrength - 35) < 0.01 && Math.Abs(BlurRadius) < 0.01 &&
+            Math.Abs(Scale - 100) < 0.01 &&
+            string.Equals(TintColor, "#000000", StringComparison.OrdinalIgnoreCase) &&
+            Math.Abs(TintStrength - 20) < 0.01 && Math.Abs(BlurRadius) < 0.01 &&
             Math.Abs(DepthZoom - 115) < 0.01;
 
     public void Reset()
@@ -130,8 +131,8 @@ public sealed class BackdropLayerSettings : INotifyPropertyChanged
         Brightness = 0;
         Opacity = 100;
         Scale = 100;
-        TintColor = "";
-        TintStrength = 35;
+        TintColor = "#000000";
+        TintStrength = 20;
         BlurRadius = 0;
         DepthZoom = 115;
     }

@@ -23,6 +23,20 @@ public sealed class SettingsServiceTests
     }
 
     [Fact]
+    public void DefaultSettingsUseNonOverlappingComponentOffsetsAndBlackTintOverlay()
+    {
+        var settings = new PluginSettings();
+        SettingsLayoutNormalizer.Normalize(settings);
+
+        Assert.Equal(0, settings.GetComponentLayout("date").OffsetY);
+        Assert.Equal(0, settings.GetComponentLayout("quote").OffsetY);
+        Assert.True(settings.GetComponentLayout("alertDetail").OffsetY > 0);
+        Assert.Equal(0.71, settings.GetComponentLayout("volume").Scale);
+        Assert.Equal("#000000", settings.BaseLayer.TintColor);
+        Assert.Equal(20, settings.BaseLayer.TintStrength);
+    }
+
+    [Fact]
     public void TryUpdateCommitsAtomicallyWithOneNotificationAndOneSaveRequest()
     {
         var (service, settings, saves, notifications) = CreateService();

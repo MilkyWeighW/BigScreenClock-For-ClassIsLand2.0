@@ -51,7 +51,13 @@ public partial class ClockSurface : UserControl
         set => SetValue(SurfaceDesignHeightProperty, value);
     }
 
+    private const double ContentIntroScale = 0.92;
+    private readonly ScaleTransform _contentScale = new(1, 1);
+    private double _contentProgress = 1;
+
     public Control ContentLayerRoot => ContentLayer;
+
+    public double ContentAnimationProgress => _contentProgress;
 
     public new BackgroundLayer Background => BackLayer;
 
@@ -66,6 +72,9 @@ public partial class ClockSurface : UserControl
     public ClockSurface()
     {
         InitializeComponent();
+
+        ContentLayer.RenderTransformOrigin = RelativePoint.Center;
+        ContentLayer.RenderTransform = _contentScale;
 
         SizeChanged += (_, _) =>
         {
@@ -305,15 +314,23 @@ public partial class ClockSurface : UserControl
     {
         if (IsPreview) return;
 
-        ContentLayer.Opacity = 1;
-        Opacity = 0;
+        Opacity = 1;
+        SetContentAnimationProgress(0);
         SyncStickerHosts();
 
         if (Settings is { } settings)
             await BackLayer.PrepareForFadeInAsync(settings);
     }
 
-    public void BeginEnterDepthZoom(int durationMs) => BackLayer.StartDepthZoomIn(durationMs);
+    public void SetContentAnimationProgress(double progress)
+    {
+        var clamped = Math.Clamp(progress, 0, 1);
+        _contentProgress = clamped;
+        ContentLayer.Opacity = clamped;
+        var scale = ContentIntroScale + (1 - ContentIntroScale) * clamped;
+        _contentScale.ScaleX = scale;
+        _contentScale.ScaleY = scale;
+    }
 
     private void ApplyComponentVisibility()
     {

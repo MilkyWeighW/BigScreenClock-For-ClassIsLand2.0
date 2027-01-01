@@ -173,8 +173,8 @@ public partial class FullScreenClockWindow : Window
     public bool CancelHideFade()
     {
         if (!_isFadingOut) return false;
-        var from = Surface?.Opacity ?? Opacity;
-        StartSurfaceFade(from, 1, CurrentFadeDurationMs(), null);
+        var from = GetContentProgress();
+        StartContentTransition(from, 1, CurrentFadeDurationMs(), null);
         return true;
     }
 
@@ -222,7 +222,6 @@ public partial class FullScreenClockWindow : Window
         if (Surface is { } surface)
         {
             await surface.PrepareForFadeInAsync();
-            SetSurfaceOpacity(0);
         }
         else
         {
@@ -249,15 +248,14 @@ public partial class FullScreenClockWindow : Window
             }
             else
             {
-                SetSurfaceOpacity(1);
+                SetContentProgress(1);
             }
             return;
         }
 
-        SetSurfaceOpacity(0);
+        SetContentProgress(0);
         var duration = CurrentFadeDurationMs();
-        StartSurfaceFade(0, 1, duration, null);
-        surface.BeginEnterDepthZoom(duration);
+        StartContentTransition(0, 1, duration, null);
     }
 
     public static int FadeDurationMs(double animationSpeed)
@@ -273,27 +271,29 @@ public partial class FullScreenClockWindow : Window
 
         if (!IsVisible)
         {
-            SetSurfaceOpacity(1);
+            SetContentProgress(1);
             Hide();
             Surface?.ReleaseHiddenResources();
             return;
         }
 
-        var from = Surface?.Opacity ?? Opacity;
-        StartSurfaceFade(from, 0, CurrentFadeDurationMs(), () =>
+        var from = GetContentProgress();
+        StartContentTransition(from, 0, CurrentFadeDurationMs(), () =>
         {
             Hide();
             Surface?.ReleaseHiddenResources();
         });
     }
 
-    private void SetSurfaceOpacity(double value)
+    private double GetContentProgress() => Surface?.ContentAnimationProgress ?? Opacity;
+
+    private void SetContentProgress(double value)
     {
-        if (Surface is { } surface) surface.Opacity = value;
+        if (Surface is { } surface) surface.SetContentAnimationProgress(value);
         else Opacity = value;
     }
 
-    private void StartSurfaceFade(double from, double to, int durationMs, Action? completed)
+    private void StartContentTransition(double from, double to, int durationMs, Action? completed)
     {
         _fadeTimer?.Stop();
         _fadeTimer = null;
@@ -304,12 +304,12 @@ public partial class FullScreenClockWindow : Window
 
         void SetFade(double value)
         {
-            SetSurfaceOpacity(value);
+            SetContentProgress(value);
         }
 
         if (durationMs <= 0)
         {
-            SetFade(1);
+            SetFade(to);
             _isFadingOut = false;
             completed?.Invoke();
             return;
@@ -339,7 +339,7 @@ public partial class FullScreenClockWindow : Window
             timer.Stop();
             if (ReferenceEquals(_fadeTimer, timer)) _fadeTimer = null;
             _isFadingOut = false;
-            SetFade(1);
+            SetFade(to);
             completed?.Invoke();
         };
         timer.Start();
