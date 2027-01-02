@@ -1,0 +1,33 @@
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{yml,yaml}]
+indent_size = 2
+
+[*.cs]
+
+# 命名约定：private const 先行放行（camelCase 无前缀），其余私有字段要求 _camelCase。
+dotnet_naming_rule.private_constants_camel_case.severity = none
+dotnet_naming_rule.private_constants_camel_case.symbols = private_constants
+dotnet_naming_rule.private_constants_camel_case.style = camel_case
+dotnet_naming_symbols.private_constants.applicable_kinds = field
+dotnet_naming_symbols.private_constants.applicable_accessibilities = private
+dotnet_naming_symbols.private_constants.required_modifiers = const
+dotnet_naming_style.camel_case.capitalization = camel_case
+
+dotnet_naming_rule.private_fields_underscore_camel_case.severity = warning
+dotnet_naming_rule.private_fields_underscore_camel_case.symbols = private_fields
+dotnet_naming_rule.private_fields_underscore_camel_case.style = underscore_camel_case
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_style.underscore_camel_case.required_prefix = _
+dotnet_naming_style.underscore_camel_case.capitalization = camel_case
+
+# 命名空间一律使用文件作用域声明（IDE0161）。
+csharp_style_namespace_declarations = file_scoped:warning

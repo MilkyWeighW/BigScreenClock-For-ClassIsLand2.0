@@ -1,0 +1,10 @@
+<Project>
+
+  <PropertyGroup>
+    <!-- 将所有警告视为错误，防止警告回归。 -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- 构建时执行 .editorconfig 代码风格检查。 -->
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+</Project>
