@@ -204,6 +204,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         }
         catch (OperationCanceledException)
         {
+            // 天气读取随会话取消，属正常退出路径。
         }
         catch (Exception ex)
         {

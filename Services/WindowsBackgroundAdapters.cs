@@ -28,6 +28,7 @@ public sealed class WindowsWallpaperSource : IWallpaperSource
         }
         catch
         {
+            // 系统参数读取失败时走后续注册表兜底路径。
         }
 
         try
@@ -86,6 +87,7 @@ public sealed class WindowsWallpaperSource : IWallpaperSource
         try { text = Environment.ExpandEnvironmentVariables(text); }
         catch
         {
+            // 含非法环境变量引用时保留原文继续解析。
         }
 
         return string.IsNullOrWhiteSpace(text) ? null : text;

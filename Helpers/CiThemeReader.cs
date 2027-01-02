@@ -65,7 +65,7 @@ public static class CiThemeReader
         {
             if (app.TryFindResource(key, out var viaTree) && ToHex(viaTree) is { } hexTree) return hexTree;
         }
-        catch { }
+        catch { /* 资源树查找可能遇到异常条目，失败后继续尝试应用级资源字典 */ }
 
         try
         {
@@ -73,7 +73,7 @@ public static class CiThemeReader
                 && ToHex(viaResources) is { } hexRes)
                 return hexRes;
         }
-        catch { }
+        catch { /* 应用级资源查找失败（主题变体可能尚未就绪），返回 null 由调用方回退默认强调色 */ }
 
         return null;
     }

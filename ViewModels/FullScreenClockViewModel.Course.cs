@@ -41,6 +41,7 @@ public partial class FullScreenClockViewModel
         }
         catch (OperationCanceledException)
         {
+            // 会话已取消，属正常退出路径。
         }
         catch (Exception ex)
         {

@@ -39,7 +39,7 @@ public partial class AboutPopupWindow : Window
                 }
             }
         }
-        catch { }
+        catch { /* 程序集位置不可用或 manifest.yml 读取失败，此时回退到兜底文案"未知"显示版本号 */ }
         return "未知";
     }
 
@@ -115,6 +115,6 @@ public partial class AboutPopupWindow : Window
         {
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         }
-        catch { }
+        catch { /* 系统无默认浏览器或被安全软件拦截时无法打开链接，弹窗保持现状即可 */ }
     }
 }

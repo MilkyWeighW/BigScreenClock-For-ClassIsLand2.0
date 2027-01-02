@@ -56,6 +56,7 @@ public partial class FullScreenClockViewModel
         }
         catch (OperationCanceledException)
         {
+            // 周课表读取随会话取消，属正常退出路径。
         }
         catch (Exception ex)
         {

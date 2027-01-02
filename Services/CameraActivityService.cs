@@ -78,7 +78,10 @@ public sealed class CameraActivityService : IDisposable
         {
             if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 15063)) _monitor?.Stop();
         }
-        catch { }
+        catch
+        {
+            // 停止时监视器底层资源可能已失效（如 MF 已被其他组件卸载），失败不影响下方状态复位。
+        }
 
         _started = false;
         _occupancy = Empty;
@@ -238,7 +241,7 @@ public sealed class CameraActivityService : IDisposable
     private static void ReleaseCom(object? com)
     {
         try { if (com is not null && Marshal.IsComObject(com)) Marshal.ReleaseComObject(com); }
-        catch { }
+        catch { /* 对象可能已被释放或 RCW 已断开，Release 失败时引用由运行时最终回收 */ }
     }
 
     private static string AttrString(IMFAttributes attributes, Guid key)
@@ -311,7 +314,7 @@ public sealed class CameraActivityService : IDisposable
         _callback = null;
 
         if (!_mfStarted) return;
-        try { MfShutdown(); } catch { }
+        try { MfShutdown(); } catch { /* 其他组件可能仍在使用 MF 或已先行 Shutdown，失败不影响本插件状态复位 */ }
         _mfStarted = false;
     }
 
@@ -400,7 +403,7 @@ public sealed class CameraActivityService : IDisposable
         {
             if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 15063)) return;
             try { _onReport(report); }
-            catch { }
+            catch { /* 回调运行在 MF 线程，异常穿过 COM 边界可能使宿主进程崩溃，吞掉后占用列表保留上次结果 */ }
         }
     }
 }

@@ -383,7 +383,7 @@ public class ComponentHost : ContentControl
             }
             else if (state.FamilyOverridden)
             {
-                try { text.SetCurrentValue(TextBlock.FontFamilyProperty, state.OriginalFamily); } catch { }
+                try { text.SetCurrentValue(TextBlock.FontFamilyProperty, state.OriginalFamily); } catch { /* 文本可能已被移出可视树,还原原始字体属于尽力而为 */ }
                 state.FamilyOverridden = false;
             }
 
@@ -396,7 +396,7 @@ public class ComponentHost : ContentControl
             }
             else if (state.SizeOverridden)
             {
-                try { text.SetCurrentValue(TextBlock.FontSizeProperty, state.OriginalSize); } catch { }
+                try { text.SetCurrentValue(TextBlock.FontSizeProperty, state.OriginalSize); } catch { /* 文本可能已被移出可视树,还原原始字号属于尽力而为 */ }
                 state.SizeOverridden = false;
             }
 
@@ -409,7 +409,7 @@ public class ComponentHost : ContentControl
             }
             else if (state.WeightOverridden)
             {
-                try { text.SetCurrentValue(TextBlock.FontWeightProperty, state.OriginalWeight); } catch { }
+                try { text.SetCurrentValue(TextBlock.FontWeightProperty, state.OriginalWeight); } catch { /* 文本可能已被移出可视树,还原原始字重属于尽力而为 */ }
                 state.WeightOverridden = false;
             }
         }
@@ -458,11 +458,11 @@ public class ComponentHost : ContentControl
             RefreshExternalFontValues(text, state);
 
             if (state.FamilyOverridden)
-                try { text.SetCurrentValue(TextBlock.FontFamilyProperty, state.OriginalFamily); } catch { }
+                try { text.SetCurrentValue(TextBlock.FontFamilyProperty, state.OriginalFamily); } catch { /* 容器销毁阶段文本可能已失效,还原原始字体属于尽力而为 */ }
             if (state.SizeOverridden)
-                try { text.SetCurrentValue(TextBlock.FontSizeProperty, state.OriginalSize); } catch { }
+                try { text.SetCurrentValue(TextBlock.FontSizeProperty, state.OriginalSize); } catch { /* 容器销毁阶段文本可能已失效,还原原始字号属于尽力而为 */ }
             if (state.WeightOverridden)
-                try { text.SetCurrentValue(TextBlock.FontWeightProperty, state.OriginalWeight); } catch { }
+                try { text.SetCurrentValue(TextBlock.FontWeightProperty, state.OriginalWeight); } catch { /* 容器销毁阶段文本可能已失效,还原原始字重属于尽力而为 */ }
         }
 
         _textFonts.Clear();
@@ -505,7 +505,7 @@ public class ComponentHost : ContentControl
             var originalForeground = text.GetValue(TextBlock.ForegroundProperty);
             _textGlassOriginalForeground[text] = originalForeground;
 
-            try { text.SetCurrentValue(Visual.OpacityProperty, 0.0); } catch { }
+            try { text.SetCurrentValue(Visual.OpacityProperty, 0.0); } catch { /* 文本可能已在遍历期间被移除,置透明失败时下次布局会重建蒙版 */ }
 
             // 毛玻璃只需要不透明的字形蒙版，白色只用于生成覆盖层的 Alpha。
             var alpha = (originalForeground as ISolidColorBrush)?.Color.A ?? (byte)255;
@@ -514,7 +514,10 @@ public class ComponentHost : ContentControl
                 text.SetCurrentValue(TextBlock.ForegroundProperty,
                     new SolidColorBrush(Color.FromArgb(alpha == 0 ? (byte)255 : alpha, 255, 255, 255)));
             }
-            catch { }
+            catch
+            {
+                // 文本可能已在遍历期间被移除,设置白色蒙版失败时下次布局会重试
+            }
         }
     }
 
@@ -522,12 +525,12 @@ public class ComponentHost : ContentControl
     {
         if (_textGlassOriginalOpacity.TryGetValue(text, out var opacity))
         {
-            try { text.SetCurrentValue(Visual.OpacityProperty, opacity); } catch { }
+            try { text.SetCurrentValue(Visual.OpacityProperty, opacity); } catch { /* 文本可能已从可视树卸载,还原透明度属于尽力而为 */ }
         }
 
         if (_textGlassOriginalForeground.TryGetValue(text, out var foreground))
         {
-            try { text.SetCurrentValue(TextBlock.ForegroundProperty, foreground); } catch { }
+            try { text.SetCurrentValue(TextBlock.ForegroundProperty, foreground); } catch { /* 文本可能已从可视树卸载,还原前景色属于尽力而为 */ }
         }
     }
 

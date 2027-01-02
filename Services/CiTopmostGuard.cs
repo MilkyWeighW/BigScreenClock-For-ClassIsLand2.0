@@ -33,7 +33,7 @@ public static class CiTopmostGuard
         }
         catch
         {
-
+            // 置顶调度间隙窗口可能已关闭，句柄失效后置顶无意义。
         }
     }
 

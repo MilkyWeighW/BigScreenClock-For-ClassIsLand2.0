@@ -180,7 +180,7 @@ public partial class ClockSurface : UserControl
         }
         catch
         {
-
+            /* ClassIsland 主窗口可能尚未创建或暂不可访问，取不到 CI 字体时走下方主题资源与默认字体回退 */
         }
 
         foreach (var key in new object[] { "ContentControlThemeFontFamily", "ThemeFontFamily", "AppFontFamily", "DefaultFontFamily" })
@@ -191,7 +191,7 @@ public partial class ClockSurface : UserControl
                     && value is FontFamily family)
                     return family;
             }
-            catch { }
+            catch { /* 该资源键不存在或类型不匹配，继续尝试下一个候选键，最终回退默认字体 */ }
         }
 
         return DefaultFontFamily;
@@ -726,7 +726,7 @@ public partial class ClockSurface : UserControl
                     return;
             }
 
-            try { bitmap.Dispose(); } catch { }
+            try { bitmap.Dispose(); } catch { /* 位图可能已被重复释放，再次 Dispose 抛出的异常无需处理，内存最终由 GC 回收 */ }
         }, DispatcherPriority.Background);
     }
 

@@ -46,7 +46,7 @@ public static class BackgroundImageStore
         }
         catch
         {
-            try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+            try { if (File.Exists(temp)) File.Delete(temp); } catch { /* 清理临时副本失败无碍：原异常继续向上抛出，残留的 .tmp 文件不影响导入结果 */ }
             throw;
         }
 
@@ -81,7 +81,7 @@ public static class BackgroundImageStore
         }
         catch
         {
-            try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+            try { if (File.Exists(temp)) File.Delete(temp); } catch { /* 清理临时副本失败无碍：原异常继续向上抛出，残留的 .tmp 文件不影响导入结果 */ }
             throw;
         }
 
@@ -90,10 +90,10 @@ public static class BackgroundImageStore
             foreach (var old in Directory.EnumerateFiles(folder, prefix + "-*"))
             {
                 if (string.Equals(Path.GetFileName(old), name, StringComparison.OrdinalIgnoreCase)) continue;
-                try { File.Delete(old); } catch { }
+                try { File.Delete(old); } catch { /* 单个旧文件可能正被渲染占用或已丢失，跳过它继续清理其余文件 */ }
             }
         }
-        catch { }
+        catch { /* 枚举旧文件失败（如目录被占用）时放弃清理，不影响本次导入返回的文件名 */ }
 
         return name;
     }
@@ -189,7 +189,10 @@ public static class BackgroundImageStore
                 continue;
 
             try { File.Delete(file); }
-            catch { }
+            catch
+            {
+                /* 旧背景文件可能正被大屏渲染占用，删除失败则留待下次 Replace/ClearFile 再清理 */
+            }
         }
     }
 }

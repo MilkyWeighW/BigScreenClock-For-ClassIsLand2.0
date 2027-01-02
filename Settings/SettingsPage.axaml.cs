@@ -117,6 +117,7 @@ public partial class SettingsPage : ClassIsland.Core.Abstractions.Controls.Setti
         }
         catch
         {
+            // 屏幕信息可能尚未就绪，回退默认画布尺寸。
         }
 
         return new Size(1920, 1080);

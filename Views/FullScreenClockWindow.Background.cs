@@ -72,7 +72,7 @@ public partial class FullScreenClockWindow
         }
         catch
         {
-
+            // 位图可能已被释放，下次同步背景时重建。
         }
         finally
         {
@@ -94,7 +94,7 @@ public partial class FullScreenClockWindow
         }
         catch
         {
-
+            // 表面可能已卸载，资源释放尽力而为。
         }
     }
 

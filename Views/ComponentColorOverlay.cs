@@ -203,12 +203,12 @@ public sealed class ComponentColorOverlay : Control
         {
             Dispatcher.UIThread.Post(() =>
             {
-                try { bitmap.Dispose(); } catch { }
+                try { bitmap.Dispose(); } catch { /* 派发执行时蒙版可能已被提前释放,释放失败仅延迟回收 */ }
             }, DispatcherPriority.ContextIdle);
         }
         catch
         {
-            try { bitmap.Dispose(); } catch { }
+            try { bitmap.Dispose(); } catch { /* 无法投递到 UI 线程时同步释放;失败同样仅延迟回收 */ }
         }
     }
 

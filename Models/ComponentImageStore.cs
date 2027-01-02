@@ -54,7 +54,7 @@ public static class ComponentImageStore
         }
         catch
         {
-            try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+            try { if (File.Exists(temp)) File.Delete(temp); } catch { /* 清理临时副本失败无碍：原异常继续向上抛出，残留的 .tmp 文件不影响导入结果 */ }
             throw;
         }
 
@@ -72,7 +72,7 @@ public static class ComponentImageStore
         }
         catch
         {
-
+            /* 旧贴图文件可能仍被渲染占用，清理失败只会在配置目录残留文件，不影响新图的加载显示 */
         }
     }
 
@@ -95,7 +95,7 @@ public static class ComponentImageStore
         if (string.IsNullOrWhiteSpace(folder)) return;
 
         try { File.Delete(Path.Combine(folder, fileName)); }
-        catch { }
+        catch { /* 文件可能已被删除或正被占用，残留文件可由"清理未引用贴图"功能再次处理 */ }
     }
 
     public static void PruneUnusedInstanceFiles(PluginSettings settings)
@@ -114,7 +114,10 @@ public static class ComponentImageStore
             var name = Path.GetFileName(file);
             if (used.Contains(name)) continue;
             try { File.Delete(file); }
-            catch { }
+            catch
+            {
+                /* 个别贴图可能正被大屏渲染占用，删除失败留待下次启动时再次清理 */
+            }
         }
     }
 

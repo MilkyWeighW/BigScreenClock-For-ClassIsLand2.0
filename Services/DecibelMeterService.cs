@@ -224,7 +224,7 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
                 catch
                 {
                     if (ReferenceEquals(_waveIn, wi)) _waveIn = null;
-                    try { wi?.Dispose(); } catch { }
+                    try { wi?.Dispose(); } catch { /* 打开失败多为设备被占用或已拔出，释放再抛错也只需放弃该候选 */ }
                 }
             }
 
@@ -327,7 +327,7 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
 
         _ = Task.Run(() =>
         {
-            try { wi.Dispose(); } catch { }
+            try { wi.Dispose(); } catch { /* 停止采集时设备可能已拔出或句柄已释放，Dispose 抛错不影响本次停止 */ }
         });
     }
 
@@ -446,7 +446,10 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
 
             WriteDebugLog(rawRms, peak, result);
         }
-        catch { }
+        catch
+        {
+            // 单帧音频解析或事件判定失败只影响当帧展示，下一帧数据会继续正常处理。
+        }
     }
 
     private readonly object _logGate = new();
@@ -477,10 +480,13 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
                 var cutoff = DateTime.Now.AddDays(-_settings.LogRetentionDays);
                 foreach (var old in Directory.EnumerateFiles(dir, "NoiseDebugLog-*.csv"))
                 {
-                    try { if (File.GetLastWriteTime(old) < cutoff) File.Delete(old); } catch { }
+                    try { if (File.GetLastWriteTime(old) < cutoff) File.Delete(old); } catch { /* 旧日志可能正被查看器占用或已被删除，跳过它继续清理其余日志 */ }
                 }
             }
-            catch { }
+            catch
+            {
+                // 过期日志清理只是附带维护，枚举或删除失败时新日志仍照常创建。
+            }
 
             var timestamp = DateTime.Now.ToString("y-M-d-HH-mm-ss");
             var path = Path.Combine(dir, $"NoiseDebugLog-{timestamp}.csv");
@@ -494,7 +500,10 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
             _logLastSample = null;
             WriteLogHeaderLocked();
         }
-        catch { }
+        catch
+        {
+            // 日志文件创建失败（目录不可写、磁盘满等）只影响调试日志，分贝检测本身继续运行。
+        }
     }
 
     private void WriteLogHeader()
@@ -518,7 +527,7 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
     {
         lock (_logGate)
         {
-            try { _logWriter?.Flush(); _logWriter?.Dispose(); } catch { }
+            try { _logWriter?.Flush(); _logWriter?.Dispose(); } catch { /* 写入器可能已损坏或文件被占用，无论是否抛错都要置空并结束本次记录 */ }
             _logWriter = null;
             _logQueue.Clear();
             if (judge && _logPath != null) TryDeleteUnqualifiedLog(_logPath);
@@ -549,7 +558,10 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
 
             if (tooShort) info.Delete();
         }
-        catch { }
+        catch
+        {
+            // 删除不合格日志失败（如文件被占用）只是多保留一份日志，不影响采集。
+        }
     }
 
     private void WriteDebugLog(double rawRms, double peak, SampleResult result)
@@ -644,7 +656,7 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
         }
         catch
         {
-
+            // 日志滚动失败只影响单文件大小，下次写入达到阈值时会再次尝试滚动。
         }
     }
 

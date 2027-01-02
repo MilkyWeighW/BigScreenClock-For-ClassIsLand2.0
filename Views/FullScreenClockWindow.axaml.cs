@@ -145,7 +145,7 @@ public partial class FullScreenClockWindow : Window
         }
         catch
         {
-
+            // 窗口可能正在关闭，全屏状态恢复无意义。
         }
     }
 
@@ -171,7 +171,7 @@ public partial class FullScreenClockWindow : Window
         }
         catch
         {
-
+            // 句柄可能已失效，下次重申置顶时会重试。
         }
     }
 

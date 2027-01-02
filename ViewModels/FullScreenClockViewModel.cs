@@ -342,7 +342,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         Dispatcher.UIThread.Post(() =>
         {
             try { ApplyThemePalette(); }
-            catch { }
+            catch { /* 主题切换瞬间控件可能处于半就绪状态，失败时沿用当前配色，下次主题事件会再次刷新 */ }
         });
     }
 
@@ -359,7 +359,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
                 OnPropertyChanged(nameof(CountNormalForeground));
                 OnPropertyChanged(nameof(CountNoisyForeground));
             }
-            catch { }
+            catch { /* 资源变更时刷新失败不影响时钟继续显示，下次资源事件会再次尝试 */ }
         });
     }
 
@@ -381,6 +381,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged, IDisposa
         }
         catch (OperationCanceledException)
         {
+            /* 读取字体被新请求或退出大屏取消属预期行为，保留当前字体不变 */
         }
         catch (Exception ex)
         {

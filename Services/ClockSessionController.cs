@@ -480,6 +480,7 @@ public sealed class ClockSessionController : IHostedService, IDisposable
         }
         catch
         {
+            // 主窗口可能已被宿主关闭，显示状态切换失败无后续影响。
         }
     }
 

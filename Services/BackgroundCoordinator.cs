@@ -117,16 +117,16 @@ public sealed class BackgroundCoordinator : IHostedService, IDisposable
             _busy = false;
         }
 
-        try { _lifetimeCts.Cancel(); } catch { }
-        try { operation?.Cancel(); } catch { }
-        try { show?.Cancel(); } catch { }
+        try { _lifetimeCts.Cancel(); } catch { /* 停止阶段不再有刷新依赖此取消结果,取消失败无后续影响 */ }
+        try { operation?.Cancel(); } catch { /* 运行中的刷新会随停止流程终止,取消失败无后续影响 */ }
+        try { show?.Cancel(); } catch { /* 进行中的截屏任务已随服务停止终止,取消失败无后续影响 */ }
 
         StopThemeWatch();
 
         if (worker is not null)
         {
             try { await worker.ConfigureAwait(false); }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException) { /* 停止阶段取消刷新任务,此处抛出取消属预期结果 */ }
             catch (Exception ex) { Debug.WriteLine($"[BackgroundCoordinator] 停止刷新任务失败：{ex.Message}"); }
         }
 
@@ -157,7 +157,7 @@ public sealed class BackgroundCoordinator : IHostedService, IDisposable
             sequence = ++_showSequence;
         }
 
-        try { previous?.Cancel(); } catch { }
+        try { previous?.Cancel(); } catch { /* 旧捕获的结果会被下方 sequence 校验丢弃,取消失败无影响 */ }
         var token = linked.Token;
         try
         {
@@ -191,6 +191,7 @@ public sealed class BackgroundCoordinator : IHostedService, IDisposable
         }
         catch (OperationCanceledException)
         {
+            /* 捕获被新的当前画面请求或服务停止取消,属正常中断 */
         }
         catch (Exception ex)
         {
@@ -258,7 +259,7 @@ public sealed class BackgroundCoordinator : IHostedService, IDisposable
 
             try { await Task.Delay(1000, cancellationToken).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
-            try { Dispatcher.UIThread.Post(EnsureThemeWatch); } catch { }
+            try { Dispatcher.UIThread.Post(EnsureThemeWatch); } catch { /* 尽力而为的重试调度:Post 失败时下一轮循环还会再试 */ }
         }
     }
 
@@ -267,7 +268,7 @@ public sealed class BackgroundCoordinator : IHostedService, IDisposable
         if (_stopped || _disposed) return;
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            try { Dispatcher.UIThread.Post(EnsureThemeWatch); } catch { }
+            try { Dispatcher.UIThread.Post(EnsureThemeWatch); } catch { /* 应用退出导致 Dispatcher 关闭时,主题监听已无需建立 */ }
             return;
         }
 
@@ -284,6 +285,7 @@ public sealed class BackgroundCoordinator : IHostedService, IDisposable
         }
         catch
         {
+            /* 应用可能正在退出,挂接失败留待下次 RequestRefresh 时重试订阅 */
         }
     }
 
@@ -301,11 +303,12 @@ public sealed class BackgroundCoordinator : IHostedService, IDisposable
                 }
                 catch
                 {
+                    /* 停止阶段应用对象可能已销毁,事件订阅会随其释放自动失效 */
                 }
             }
         }
 
-        try { _themeDebounce?.Stop(); } catch { }
+        try { _themeDebounce?.Stop(); } catch { /* 服务已停止,即使计时器未停下,_themeRefreshQueued 复位也会拦截回调 */ }
         _themeDebounce = null;
         _themeRefreshQueued = false;
     }
@@ -320,7 +323,7 @@ public sealed class BackgroundCoordinator : IHostedService, IDisposable
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            try { Dispatcher.UIThread.Post(ScheduleThemeRefresh); } catch { }
+            try { Dispatcher.UIThread.Post(ScheduleThemeRefresh); } catch { /* UI 线程随应用退出关闭时,主题刷新已无从进行 */ }
             return;
         }
 
@@ -352,6 +355,7 @@ public sealed class BackgroundCoordinator : IHostedService, IDisposable
         }
         catch
         {
+            /* 读取主题强调色失败时沿用上一次主题,后续主题变化事件会再次触发 */
         }
     }
 
@@ -374,7 +378,7 @@ public sealed class BackgroundCoordinator : IHostedService, IDisposable
             }
         }
 
-        try { cancelOperation?.Cancel(); } catch { }
+        try { cancelOperation?.Cancel(); } catch { /* 取消失败时,运行中的循环完成当前轮后仍会按 _pending 处理新请求 */ }
     }
 
     private async Task WorkerLoopAsync()
@@ -581,6 +585,7 @@ public sealed class BackgroundCoordinator : IHostedService, IDisposable
         try { actual = Application.Current?.ActualThemeVariant?.ToString(); }
         catch
         {
+            /* 应用可能已退出,读不到主题变体时按空主题生成缓存键即可 */
         }
 
         return settings.AppliedPaletteVariant + ":" + (actual ?? "");
@@ -598,6 +603,7 @@ public sealed class BackgroundCoordinator : IHostedService, IDisposable
         }
         catch
         {
+            /* Dispatcher 随应用退出关闭时,订阅方也已失效,事件无从投递 */
         }
     }
 
@@ -613,6 +619,7 @@ public sealed class BackgroundCoordinator : IHostedService, IDisposable
         }
         catch
         {
+            /* Dispatcher 随应用退出关闭时,订阅方也已失效,事件无从投递 */
         }
     }
 
@@ -620,8 +627,8 @@ public sealed class BackgroundCoordinator : IHostedService, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        try { _lifetimeCts.Cancel(); } catch { }
-        try { StopThemeWatch(); } catch { }
+        try { _lifetimeCts.Cancel(); } catch { /* 令牌可能已被并发释放,取消失败后仍继续释放其余资源 */ }
+        try { StopThemeWatch(); } catch { /* 释放阶段 UI 对象可能已销毁,清理失败不阻塞其余资源释放 */ }
         _cache.Clear();
         _lifetimeCts.Dispose();
     }

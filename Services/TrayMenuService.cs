@@ -46,7 +46,7 @@ public class TrayMenuService : IHostedService, IDisposable
                 await Task.Delay(2000, cancellationToken);
                 if (!_disposed) Dispatcher.UIThread.Post(EnsureRegistered);
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException) { /* 延迟注册因插件停止被取消,无需再注册托盘菜单 */ }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[TrayMenu] 注册托盘菜单失败: {ex}");

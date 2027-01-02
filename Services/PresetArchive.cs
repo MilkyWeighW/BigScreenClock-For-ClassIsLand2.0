@@ -80,6 +80,7 @@ public static class PresetArchive
             }
             catch
             {
+                // 临时文件可能仍被占用，清理失败不影响主异常抛出。
             }
 
             throw;
@@ -218,6 +219,7 @@ public static class PresetArchive
             }
             catch
             {
+                // 临时文件可能仍被占用，清理失败不影响主异常抛出。
             }
 
             throw;

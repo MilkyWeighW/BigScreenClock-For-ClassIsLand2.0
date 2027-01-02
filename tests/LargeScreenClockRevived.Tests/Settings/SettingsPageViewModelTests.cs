@@ -287,7 +287,7 @@ public sealed class SettingsPageViewModelTests
             Service.Dispose();
             _decibel.Dispose();
             _camera.Dispose();
-            try { System.IO.Directory.Delete(Directory, recursive: true); } catch { }
+            try { System.IO.Directory.Delete(Directory, recursive: true); } catch { /* 目录可能仍被占用，清理失败不影响测试结论 */ }
         }
     }
 

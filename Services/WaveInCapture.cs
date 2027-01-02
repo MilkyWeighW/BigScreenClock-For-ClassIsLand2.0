@@ -42,6 +42,7 @@ internal sealed class WaveInCapture : IDisposable
         }
         catch
         {
+            // 设备被占用、刚插拔或驱动异常时查询能力会失败，回退到默认名称即可。
         }
 
         return id < 0 ? "系统默认麦克风" : $"麦克风 {id + 1}";
@@ -167,10 +168,10 @@ internal sealed class WaveInCapture : IDisposable
 
         if (_handle != IntPtr.Zero)
         {
-            try { WaveInStop(_handle); } catch { }
-            try { WaveInReset(_handle); } catch { }
+            try { WaveInStop(_handle); } catch { /* 停止时设备可能已被拔出或句柄已失效，失败不影响后续 Reset 与清理 */ }
+            try { WaveInReset(_handle); } catch { /* 设备可能已不可用，未归还的缓冲随句柄关闭由系统回收，仍需继续清理托管内存 */ }
         }
-        try { _signal.Set(); } catch { }
+        try { _signal.Set(); } catch { /* 读取循环或并发路径可能已释放该事件，置位失败即无需再唤醒 */ }
         var loop = _loop;
         if (loop is null)
         {
@@ -179,7 +180,7 @@ internal sealed class WaveInCapture : IDisposable
         }
 
         var finished = false;
-        try { finished = loop.Wait(1000); } catch { }
+        try { finished = loop.Wait(1000); } catch { /* 任务可能已结束或被释放，等待抛错时按未完成处理，交给 ContinueWith 兜底清理 */ }
         if (finished || loop.IsCompleted)
         {
             CleanupNative();
@@ -199,7 +200,7 @@ internal sealed class WaveInCapture : IDisposable
         if (handle != IntPtr.Zero)
         {
             foreach (var header in _headers)
-                try { WaveInUnprepareHeader(handle, header, headerSize); } catch { }
+                try { WaveInUnprepareHeader(handle, header, headerSize); } catch { /* 清理阶段 Unprepare 失败也要继续释放头与缓冲内存，避免泄漏 */ }
         }
 
         foreach (var header in _headers) Marshal.FreeHGlobal(header);
@@ -207,8 +208,8 @@ internal sealed class WaveInCapture : IDisposable
         _headers.Clear();
         _buffers.Clear();
 
-        if (handle != IntPtr.Zero) try { WaveInClose(handle); } catch { }
-        try { _signal.Dispose(); } catch { }
+        if (handle != IntPtr.Zero) try { WaveInClose(handle); } catch { /* 设备可能已拔出导致关闭失败，缓冲均已释放，无需补救 */ }
+        try { _signal.Dispose(); } catch { /* 事件可能已被并发 Dispose 提前释放，重复释放安全 */ }
     }
 
     [StructLayout(LayoutKind.Sequential)]

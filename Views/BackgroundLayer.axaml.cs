@@ -156,7 +156,7 @@ public partial class BackgroundLayer : UserControl
         Apply(settings, isPreview: false);
         if (_pendingImageLoad is { } load)
         {
-            try { await load; } catch { }
+            try { await load; } catch { /* 加载失败(如图片文件被占用)不阻塞首帧显示,后续按纯色背景回退 */ }
         }
         if (_disposed) return;
 
@@ -263,6 +263,7 @@ public partial class BackgroundLayer : UserControl
         }
         catch (OperationCanceledException)
         {
+            // 请求已被新一轮背景更新或释放流程取消,直接放弃旧结果即可
         }
         catch
         {
@@ -500,6 +501,7 @@ public partial class BackgroundLayer : UserControl
         catch
         {
 
+            // 延迟等待被打断(如窗口关闭)只影响本次等待,旧帧的释放仍会在下方继续执行
         }
 
         if (_disposed) return;
@@ -547,13 +549,13 @@ public partial class BackgroundLayer : UserControl
         {
             Dispatcher.UIThread.Post(() =>
             {
-                try { disposable.Dispose(); } catch { }
+                try { disposable.Dispose(); } catch { /* 到执行时位图可能已被提前释放,释放失败仅延迟回收 */ }
             }, DispatcherPriority.Background);
         }
         catch
         {
 
-            try { disposable.Dispose(); } catch { }
+            try { disposable.Dispose(); } catch { /* Dispatcher 已停止无法投递,改为同步释放;失败同样仅延迟回收 */ }
         }
     }
 

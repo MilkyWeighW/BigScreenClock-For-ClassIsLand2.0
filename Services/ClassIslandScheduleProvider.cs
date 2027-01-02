@@ -290,7 +290,7 @@ public sealed class ClassIslandScheduleProvider : IScheduleProvider
         if (lessons is not null)
         {
             try { return lessons.GetClassPlanByDate(date, out _); }
-            catch { }
+            catch { /* 课表服务按日期查询失败时,回退到下方按档案分组的计划查找 */ }
         }
 
         return profile is null ? null : FindPlanInGroup(profile, profile.SelectedClassPlanGroupId, date, lessons);

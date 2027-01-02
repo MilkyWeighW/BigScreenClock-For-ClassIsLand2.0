@@ -71,8 +71,8 @@ public static class HitokotoService
 
         var timer = _timer;
         _timer = null;
-        try { timer?.Stop(); } catch { }
-        try { timer?.Dispose(); } catch { }
+        try { timer?.Stop(); } catch { /* 定时器可能已被并发释放，停止失败不影响退出大屏 */ }
+        try { timer?.Dispose(); } catch { /* 重复 Dispose 会抛异常，但定时器已不再使用，资源最终由 GC 回收 */ }
     }
 
     public static void Restart()
@@ -97,6 +97,7 @@ public static class HitokotoService
         }
         catch
         {
+            /* 定时器可能刚好被 Stop 释放导致重排失败，下次间隔变更或重启大屏时会再次重排 */
         }
     }
 
@@ -127,7 +128,7 @@ public static class HitokotoService
 
         lock (CtsGate)
         {
-            try { _currentCts?.Cancel(); } catch { }
+            try { _currentCts?.Cancel(); } catch { /* CTS 可能已被并发释放，取消失败无害：请求代数已递增，旧请求结果会被丢弃 */ }
         }
     }
 
@@ -170,9 +171,11 @@ public static class HitokotoService
         }
         catch (OperationCanceledException)
         {
+            /* 请求被 Stop/RefreshNowAsync 取消属预期行为，保留旧缓存继续显示，下次定时刷新会重新获取 */
         }
         catch
         {
+            /* 网络或解析失败时继续沿用旧缓存，定时器到点会自动重试 */
         }
         finally
         {
