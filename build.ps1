@@ -224,8 +224,8 @@ try {
            '-p:UsedAvaloniaProducts=', '-p:CreateCipx=false')
        if (-not $Dev) { $testArgs += '-p:DevBuild=0' }
         # 火绒等按进程路径信任的安全软件会拦截 testhost 写 %TEMP%，
-        # 把 TEMP/TMP 指向仓库内目录绕过，避免 27 项测试批量 UnauthorizedAccessException。
-        $testTemp = Join-Path $root '.testtmp'
+        # 把 TEMP/TMP 指向 bin/.testtmp（产物区，随 -Clean 一并清除）绕过。
+        $testTemp = Join-Path $root 'bin/.testtmp'
         New-Item -ItemType Directory -Force -Path $testTemp | Out-Null
         $testRunSettings = Join-Path $testTemp 'dotnet-test.runsettings'
         Set-Content -LiteralPath $testRunSettings -Encoding UTF8 -Value @"

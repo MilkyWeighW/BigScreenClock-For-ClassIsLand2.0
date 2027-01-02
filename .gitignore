@@ -6,7 +6,6 @@ TestResults/
 
 # ---- 开发版版本号计数器（每次构建自动生成）----
 devbuild.txt
-.testtmp/
 
 # ---- 本地工具目录（不入库）----
 .workbuddy/
