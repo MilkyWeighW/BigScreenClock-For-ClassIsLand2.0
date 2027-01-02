@@ -13,7 +13,7 @@
 - `NoiseDetection/`：RMS 平滑、等级判定、吵闹事件与计数规则。
 - `Helpers/`：配色、字体、农历、文本模板（自定义文本变量）、模糊等纯辅助逻辑。
 - `tests/LargeScreenClockRevived.Tests/`：xUnit 测试工程（模型、服务、设置页 VM、背景管线、视图模型隔离等）。
-- `.analysis/`：当前设计说明、组件/设置参考、验证清单与遗留风险（已入库，中文书写）。`docs/`：开发与用户文档（`BUILDING.md`、`USER_README.md`）与 `release-notes/`（每版本一份用户向发布说明）。`bin/`、`obj/`、`cipx/`、`devbuild.txt` 为生成产物，已忽略。
+- `.analysis/`：根层仅保留当前有效文档（`00-总览`、`02-组件与设置参考`、`03-验证清单`、`04-遗留与风险`），历史文档归档在 `archive-1.6.x/`（含 `archive-1.3.1.1`）。`docs/`：开发与用户文档（`BUILDING.md`、`USER_README.md`）与 `release-notes/`（每版本一份用户向发布说明）。`bin/`、`obj/`、`cipx/`、`devbuild.txt` 为生成产物，已忽略。
 
 ## 构建、测试与开发命令
 
@@ -30,7 +30,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./build.ps1 -Dev -NoRestore 
 - 沿用现有 C# 风格：4 空格缩进、文件作用域命名空间（如 `namespace LargeScreenClockRevived.Views;`），启用 nullable 与隐式 using。
 - 保持 partial 拆分约定：每个职责一个 `类名.职责.cs` 文件。
 - 公共类型与成员用 PascalCase；私有字段用 `_camelCase`；异步方法以 `Async` 结尾。
-- 仓库未配置格式化器或分析器，改动时贴合周边代码，不要顺手重排无关行。
+- 代码规范由根目录 `.editorconfig` 固化（4 空格缩进、文件作用域命名空间 IDE0161、私有字段 `_camelCase`），并通过 `Directory.Build.props` 的 `EnforceCodeStyleInBuild` 与 `TreatWarningsAsErrors` 在构建时强制执行；新代码违反规范会直接构建失败。
 - 源码与文档统一使用 UTF-8。注释只写不明显的约束，界面文案放在 `.axaml` 中。
 - 调试专用文件（`Views/DebugComponentOutlineLayer.cs`、`Views/FullScreenClockWindow.Debug.cs`、`Settings/SettingsPage.Debug.cs`）在 Release 中不参与编译，调用处需做条件保护。
 
@@ -68,5 +68,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./build.ps1 -Dev -NoRestore 
 
 - 提交标题为简短中文描述，通常带类型前缀：`修复`、`功能`、`性能`、`调试`、`版本`，或 `docs:`/`chore:`；发布提交写作 `发布 vX.Y.Z.0：...`。
 - 每次提交聚焦一项逻辑改动，不要提交构建产物。
-- 用户可见的改动需更新 `CHANGELOG.md`；发布时同步提升 `manifest.yml` 的 `version`，并创建 `docs/release-notes/<版本>.md`（面向最终用户的精简说明，随 CIPX 打包为 `RELEASE_NOTES.md`）。
+- 用户可见的改动需更新 `CHANGELOG.md`（面向开发者，记录全量变更细节，含迁移与破坏性变更）；发布时同步提升 `manifest.yml` 的 `version`，并创建 `docs/release-notes/<版本>.md`（面向最终用户，语言通俗易懂、只讲对使用方式的影响，随 CIPX 打包为 `RELEASE_NOTES.md`）。
 - PR 需说明改动内容、受影响组件、关联 issue；涉及时钟或设置界面的视觉改动请附截图或短视频。
