@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 配置 .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      # 测试必须经 build.ps1：脚本自动生成 RunSettings 把 TEMP/TMP 指向 bin/.testtmp，
+      # 裸跑 dotnet test 会因安全软件按进程路径拦截 testhost 写 %TEMP% 而批量假失败。
+      - name: 还原、构建并测试
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./build.ps1 -Configuration Debug -Test -NoPackage
+
+      - name: Dev 构建与打包
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./build.ps1 -Dev -NoRestore
+
+      - name: 上传 CIPX 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: cipx
+          path: cipx/*.cipx
+          if-no-files-found: error
