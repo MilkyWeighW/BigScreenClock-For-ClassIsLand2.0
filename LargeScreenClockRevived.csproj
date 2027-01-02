@@ -100,7 +100,7 @@
         <None Update="manifest.yml">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         </None>
-        <None Update="USER_README.md">
+        <None Update="docs\USER_README.md">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
             <TargetPath>README.md</TargetPath>
         </None>

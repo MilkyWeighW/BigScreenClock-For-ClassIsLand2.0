@@ -4,7 +4,7 @@
 
 ## 项目结构与模块划分
 
-- `Plugin.cs`、`RelayCommand.cs`：插件入口、设置加载与保存、服务注册。
+- `Plugin.cs`：插件入口、设置加载与保存、服务注册。
 - `Models/`：`PluginSettings`、`ComponentLayout`、贴纸/文本实例、预设、布局/主题/背景、提醒与课程数据。
 - `Services/`：设置与 TOML 存储/事务、预设与 zip 归档、背景协调/合成、会话控制、课表/天气/CI 适配器、WinMM 录音、摄像头占用、地震、一言、文件对话框与托盘等。
 - `ViewModels/`：`FullScreenClockViewModel` 按职责拆分为多个 partial 文件（`Clock`、`Course`、`WeekCourses`、`Noise`、`Reminders`、`ReminderLayout`、`CustomText`、`Lifecycle`），另有 `ClockViewModelFactory`。
@@ -13,7 +13,7 @@
 - `NoiseDetection/`：RMS 平滑、等级判定、吵闹事件与计数规则。
 - `Helpers/`：配色、字体、农历、文本模板（自定义文本变量）、模糊等纯辅助逻辑。
 - `tests/LargeScreenClockRevived.Tests/`：xUnit 测试工程（模型、服务、设置页 VM、背景管线、视图模型隔离等）。
-- `.analysis/`：当前设计说明、组件/设置参考、验证清单与遗留风险（已入库，中文书写）。`bin/`、`obj/`、`cipx/`、`devbuild.txt` 为生成产物，已忽略。
+- `.analysis/`：当前设计说明、组件/设置参考、验证清单与遗留风险（已入库，中文书写）。`docs/`：开发与用户文档（`BUILDING.md`、`USER_README.md`）。`bin/`、`obj/`、`cipx/`、`devbuild.txt` 为生成产物，已忽略。
 
 ## 构建、测试与开发命令
 
@@ -23,7 +23,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./build.ps1 -Configuration D
 powershell -NoProfile -ExecutionPolicy Bypass -File ./build.ps1 -Dev -NoRestore  # 五位开发版号
 ```
 
-环境要求：.NET SDK 8.0+、PowerShell 5.1+；`7z` 可选，仅用于提高 CIPX 压缩率。产物输出到 `bin/<Configuration>/net8.0-windows/` 与 `cipx/`，参数详情见 `BUILDING.md`。
+环境要求：.NET SDK 8.0+、PowerShell 5.1+；`7z` 可选，仅用于提高 CIPX 压缩率。产物输出到 `bin/<Configuration>/net8.0-windows/` 与 `cipx/`，参数详情见 `docs/BUILDING.md`。
 
 ## 编码风格与命名约定
 
@@ -43,6 +43,26 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./build.ps1 -Dev -NoRestore 
 3. 在 ClassIsland 中加载插件，检查大屏开关、设置页预览、组件布局、预设导入导出、分贝采集与“当前画面”背景。
 4. 运行 `git diff --check`，确认无空白错误与误入的生成产物。
 5. 更完整的真机检查项见 `.analysis/03-验证清单.md`。
+
+## 沙箱与受限环境注意事项
+
+- 构建与测试统一走 `build.ps1`：SDK 目录缺少 .NET 8 运行时（只有更高版本）时，脚本会设置 `DOTNET_ROLL_FORWARD=Major` 让测试宿主向前滚动运行。绕过脚本手动 `dotnet test` 时需自行设置该变量并显式 `DOTNET_ROOT`，否则报“缺少框架”。
+- 在文件写入受限（仅工作区可写）的沙箱中，`dotnet test` 的 testhost 会在 `%TEMP%` 创建目录时批量抛出 `UnauthorizedAccessException`（如 `lscr-settings-*` 前缀的临时目录），与代码无关。可用 RunSettings 的 `RunConfiguration/EnvironmentVariables` 把 `TEMP`/`TMP` 指到工作区内的目录绕过，例如：
+
+  ```xml
+  <?xml version="1.0" encoding="utf-8"?>
+  <RunSettings>
+    <RunConfiguration>
+      <EnvironmentVariables>
+        <TEMP>工作区内目录</TEMP>
+        <TMP>工作区内目录</TMP>
+      </EnvironmentVariables>
+    </RunConfiguration>
+  </RunSettings>
+  ```
+
+  判别方法：普通进程在同一位置创建目录成功而 testhost 失败，即为宿主限制而非权限或代码问题。
+- `dotnet build` 报 MSB3883 命名管道拒绝（Roslyn 编译服务器）通常是宿主进程限制，可加 `-p:UseSharedCompilation=false` 关闭共享编译绕过。
 
 ## 提交与 Pull Request 规范
 

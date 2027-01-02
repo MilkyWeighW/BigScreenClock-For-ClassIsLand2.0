@@ -2,7 +2,7 @@
 
 面向教室大屏的 ClassIsland 插件，使用 Avalonia 11.3 渲染全屏时钟、教室分贝、天气与文本提醒、自定义文本（支持一言变量）、剩余课程、摄像头占用和地震预警。
 
-用户安装与功能说明见 [USER_README.md](USER_README.md)；构建命令与参数见 [BUILDING.md](BUILDING.md)。
+用户安装与功能说明见 [USER_README.md](docs/USER_README.md)；构建命令与参数见 [BUILDING.md](docs/BUILDING.md)。
 
 ## 环境
 
@@ -54,7 +54,7 @@
 powershell -NoProfile -ExecutionPolicy Bypass -File ./build.ps1 -Configuration Debug -NoPackage
 ```
 
-完整说明见 [BUILDING.md](BUILDING.md)。
+完整说明见 [BUILDING.md](docs/BUILDING.md)。
 
 - `manifest.yml` 的 `version` 是对外四位版本号。
 - 构建默认传入 `DevBuild=0`，生成正式版本；`-Dev` 生成第五位递增开发号，计数保存在 `devbuild.txt`。

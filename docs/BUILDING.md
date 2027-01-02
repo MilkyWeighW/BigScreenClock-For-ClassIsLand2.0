@@ -29,7 +29,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./build.ps1
 构建始终关闭 SDK 自带的 `CreateCipx`，由 `build.ps1` 组装精简包：
 
 1. 写入盖戳后的 `manifest.yml`。
-2. 只收集插件 DLL、清单、`icon.png` 和 `USER_README.md`（包内改名为 `README.md`）。
+2. 只收集插件 DLL、清单、`icon.png` 和 `docs/USER_README.md`（包内改名为 `README.md`）。
 3. 优先用 `7z` 最大压缩生成 CIPX；没有时用 `System.IO.Compression.ZipFile`。
 4. 计算 CIPX 的 MD5 并写入 `cipx/checksums.md`。
 

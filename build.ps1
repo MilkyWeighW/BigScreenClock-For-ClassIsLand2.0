@@ -145,7 +145,7 @@ function New-CipxPackage([string]$OutputDir) {
             Copy-Item -LiteralPath $_.FullName -Destination $stage
         }
         Copy-Item -LiteralPath (Join-Path $OutputDir 'manifest.yml') -Destination $stage
-        Copy-Item -LiteralPath (Join-Path $root 'USER_README.md') -Destination (Join-Path $stage 'README.md')
+        Copy-Item -LiteralPath (Join-Path $root 'docs/USER_README.md') -Destination (Join-Path $stage 'README.md')
         Copy-Item -LiteralPath (Join-Path $root 'icon.png') -Destination $stage
 
         $sevenZip = Resolve-SevenZip
