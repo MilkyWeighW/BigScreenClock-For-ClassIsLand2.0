@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 [CmdletBinding()]
 param(
     [ValidateSet('Debug', 'Release')]
@@ -147,6 +147,16 @@ function New-CipxPackage([string]$OutputDir) {
         Copy-Item -LiteralPath (Join-Path $OutputDir 'manifest.yml') -Destination $stage
         Copy-Item -LiteralPath (Join-Path $root 'docs/USER_README.md') -Destination (Join-Path $stage 'README.md')
         Copy-Item -LiteralPath (Join-Path $root 'icon.png') -Destination $stage
+
+        # 当前版本的发布说明随包分发，缺失时只警告不阻断打包。
+        $packageVersion = Read-ManifestVersion (Join-Path $OutputDir 'manifest.yml')
+        $releaseNotes = Join-Path $root "docs/release-notes/$packageVersion.md"
+        if (Test-Path -LiteralPath $releaseNotes) {
+            Copy-Item -LiteralPath $releaseNotes -Destination (Join-Path $stage 'RELEASE_NOTES.md')
+        }
+        else {
+            Write-Warning "缺少 $releaseNotes，CIPX 将不包含 RELEASE_NOTES.md。"
+        }
 
         $sevenZip = Resolve-SevenZip
         if ($sevenZip) {

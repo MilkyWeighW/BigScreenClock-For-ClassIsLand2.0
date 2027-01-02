@@ -29,7 +29,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./build.ps1
 构建始终关闭 SDK 自带的 `CreateCipx`，由 `build.ps1` 组装精简包：
 
 1. 写入盖戳后的 `manifest.yml`。
-2. 只收集插件 DLL、清单、`icon.png` 和 `docs/USER_README.md`（包内改名为 `README.md`）。
+2. 只收集插件 DLL、清单、`icon.png`、`docs/USER_README.md`（包内改名为 `README.md`）和当前版本的发布说明 `docs/release-notes/<版本>.md`（包内改名为 `RELEASE_NOTES.md`，缺失时仅警告）。
 3. 优先用 `7z` 最大压缩生成 CIPX；没有时用 `System.IO.Compression.ZipFile`。
 4. 计算 CIPX 的 MD5 并写入 `cipx/checksums.md`。
 
@@ -43,6 +43,7 @@ Release 会关闭 PDB，包内不带 deps.json、XML 文档或第三方运行库
 | `bin/<Configuration>/net8.0-windows/manifest.yml` | 运行时清单 |
 | `cipx/LargeScreenClockRevived.cipx` | 插件包 |
 | `cipx/checksums.md` | 包校验信息 |
+| `docs/release-notes/<版本>.md` | 用户向发布说明，随包分发为 `RELEASE_NOTES.md` |
 
 ## 版本
 

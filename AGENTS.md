@@ -13,7 +13,7 @@
 - `NoiseDetection/`：RMS 平滑、等级判定、吵闹事件与计数规则。
 - `Helpers/`：配色、字体、农历、文本模板（自定义文本变量）、模糊等纯辅助逻辑。
 - `tests/LargeScreenClockRevived.Tests/`：xUnit 测试工程（模型、服务、设置页 VM、背景管线、视图模型隔离等）。
-- `.analysis/`：当前设计说明、组件/设置参考、验证清单与遗留风险（已入库，中文书写）。`docs/`：开发与用户文档（`BUILDING.md`、`USER_README.md`）。`bin/`、`obj/`、`cipx/`、`devbuild.txt` 为生成产物，已忽略。
+- `.analysis/`：当前设计说明、组件/设置参考、验证清单与遗留风险（已入库，中文书写）。`docs/`：开发与用户文档（`BUILDING.md`、`USER_README.md`）与 `release-notes/`（每版本一份用户向发布说明）。`bin/`、`obj/`、`cipx/`、`devbuild.txt` 为生成产物，已忽略。
 
 ## 构建、测试与开发命令
 
@@ -68,5 +68,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./build.ps1 -Dev -NoRestore 
 
 - 提交标题为简短中文描述，通常带类型前缀：`修复`、`功能`、`性能`、`调试`、`版本`，或 `docs:`/`chore:`；发布提交写作 `发布 vX.Y.Z.0：...`。
 - 每次提交聚焦一项逻辑改动，不要提交构建产物。
-- 用户可见的改动需更新 `CHANGELOG.md`；发布时同步提升 `manifest.yml` 的 `version`。
+- 用户可见的改动需更新 `CHANGELOG.md`；发布时同步提升 `manifest.yml` 的 `version`，并创建 `docs/release-notes/<版本>.md`（面向最终用户的精简说明，随 CIPX 打包为 `RELEASE_NOTES.md`）。
 - PR 需说明改动内容、受影响组件、关联 issue；涉及时钟或设置界面的视觉改动请附截图或短视频。
