@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
+    <!-- 主工程属性：Avalonia 11.3 + ClassIsland 2.1（net8.0-windows）。AllowUnsafeBlocks 与 COM 互操作供 winmm/user32 P/Invoke 和 Media Foundation COM 接口声明使用。 -->
         <TargetFramework>net8.0-windows</TargetFramework>
         <Version>1.6.1.0</Version>
         <AssemblyVersion>1.6.1.0</AssemblyVersion>
@@ -14,17 +15,20 @@
     </PropertyGroup>
 
     <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <!-- Release 不携带 PDB 与 XML 文档，减小 CIPX 包体。 -->
         <DebugType>none</DebugType>
         <DebugSymbols>false</DebugSymbols>
     </PropertyGroup>
 
     <ItemGroup Condition="'$(Configuration)' == 'Release'">
+    <!-- 调试专用文件不参与 Release 编译，调用处需做条件保护（见 AGENTS.md）。 -->
         <Compile Remove="Views\DebugComponentOutlineLayer.cs" />
         <Compile Remove="Views\FullScreenClockWindow.Debug.cs" />
         <Compile Remove="Settings\SettingsPage.Debug.cs" />
     </ItemGroup>
 
     <ItemGroup>
+    <!-- SDK 与 ColorPicker 仅编译期引用（排除 runtime/native，由宿主提供）；Tomlyn 随包分发。 -->
         <PackageReference Include="ClassIsland.PluginSdk" Version="2.1.0.1">
             <ExcludeAssets>runtime; native</ExcludeAssets>
         </PackageReference>
@@ -35,9 +39,11 @@
     </ItemGroup>
 
     <PropertyGroup>
+    <!-- 开发版计数器：build.ps1 -Dev 时版本追加第五位，计数写入 devbuild.txt（不入库）。 -->
         <DevBuildCounterFile>$(MSBuildProjectDirectory)/devbuild.txt</DevBuildCounterFile>
     </PropertyGroup>
 
+    <!-- 版本盖戳：把 manifest.yml 的 version 写入输出副本（正式四位版本 / -Dev 五位版本）。 -->
     <UsingTask TaskName="StampDevBuild"
                TaskFactory="RoslynCodeTaskFactory"
                AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
@@ -97,6 +103,7 @@
     </Target>
 
     <ItemGroup>
+    <!-- 随包资源：清单与图标复制到输出目录；USER_README.md 在 CIPX 打包时改名为 README.md。 -->
         <None Update="manifest.yml">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         </None>

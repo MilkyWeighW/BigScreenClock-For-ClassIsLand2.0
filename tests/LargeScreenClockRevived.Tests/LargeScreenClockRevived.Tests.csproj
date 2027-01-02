@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
+    <!-- 测试工程：xUnit + VSTest，仅本地验证用，不随 CIPX 发布。 -->
         <TargetFramework>net8.0-windows</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
@@ -9,6 +10,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+    <!-- runner 私有资产不向传递项目扩散；SDK 此处不带 ExcludeAssets（仅测试期）。 -->
         <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
         <PackageReference Include="ClassIsland.PluginSdk" Version="2.1.0.1" />
         <PackageReference Include="xunit" Version="2.9.2" />
@@ -19,6 +21,7 @@
     </ItemGroup>
 
     <ItemGroup>
+    <!-- 被测主工程。 -->
         <ProjectReference Include="..\..\LargeScreenClockRevived.csproj" />
     </ItemGroup>
 
