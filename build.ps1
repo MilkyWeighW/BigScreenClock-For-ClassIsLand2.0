@@ -208,12 +208,29 @@ try {
     & $dotnet @buildArgs
     if ($LASTEXITCODE -ne 0) { Stop-Build 'dotnet build failed.' $LASTEXITCODE }
 
-    if ($Test) {
-        Write-Step "Test $Configuration"
-        $testArgs = @('test', $testProject, '-c', $Configuration, '--no-restore', '-v:minimal',
-            '-p:UsedAvaloniaProducts=', '-p:CreateCipx=false')
-        if (-not $Dev) { $testArgs += '-p:DevBuild=0' }
-        $sdkRoot = Split-Path -Parent $dotnet
+   if ($Test) {
+       Write-Step "Test $Configuration"
+       $testArgs = @('test', $testProject, '-c', $Configuration, '--no-restore', '-v:minimal',
+           '-p:UsedAvaloniaProducts=', '-p:CreateCipx=false')
+       if (-not $Dev) { $testArgs += '-p:DevBuild=0' }
+        # 火绒等按进程路径信任的安全软件会拦截 testhost 写 %TEMP%，
+        # 把 TEMP/TMP 指向仓库内目录绕过，避免 27 项测试批量 UnauthorizedAccessException。
+        $testTemp = Join-Path $root '.testtmp'
+        New-Item -ItemType Directory -Force -Path $testTemp | Out-Null
+        $testRunSettings = Join-Path $testTemp 'dotnet-test.runsettings'
+        Set-Content -LiteralPath $testRunSettings -Encoding UTF8 -Value @"
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <RunConfiguration>
+    <EnvironmentVariables>
+      <TEMP>$testTemp</TEMP>
+      <TMP>$testTemp</TMP>
+    </EnvironmentVariables>
+  </RunConfiguration>
+</RunSettings>
+"@
+        $testArgs += @('--settings', $testRunSettings)
+       $sdkRoot = Split-Path -Parent $dotnet
         $rollForwardApplied = -not (Test-DotNetRuntime $sdkRoot 8)
         $previousRollForward = $env:DOTNET_ROLL_FORWARD
         try {

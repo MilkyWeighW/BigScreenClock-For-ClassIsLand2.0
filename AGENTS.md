@@ -47,7 +47,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./build.ps1 -Dev -NoRestore 
 ## 沙箱与受限环境注意事项
 
 - 构建与测试统一走 `build.ps1`：SDK 目录缺少 .NET 8 运行时（只有更高版本）时，脚本会设置 `DOTNET_ROLL_FORWARD=Major` 让测试宿主向前滚动运行。绕过脚本手动 `dotnet test` 时需自行设置该变量并显式 `DOTNET_ROOT`，否则报“缺少框架”。
-- 在文件写入受限（仅工作区可写）的沙箱中，`dotnet test` 的 testhost 会在 `%TEMP%` 创建目录时批量抛出 `UnauthorizedAccessException`（如 `lscr-settings-*` 前缀的临时目录），与代码无关。可用 RunSettings 的 `RunConfiguration/EnvironmentVariables` 把 `TEMP`/`TMP` 指到工作区内的目录绕过，例如：
+- 在装有火绒等按进程路径信任拦截的安全软件的机器上，`dotnet test` 的 testhost（项目 bin 下每次重新编译、无签名）写 `%TEMP%` 会被拦截，批量抛出 `UnauthorizedAccessException`（如 `lscr-settings-*` 前缀的临时目录），与代码无关；仅工作区可写的受限沙箱也会出现同样现象。`build.ps1` 已自动生成 RunSettings 把 `TEMP`/`TMP` 指向仓库内 `.testtmp` 绕过；手动 `dotnet test` 时需用 RunSettings 的 `RunConfiguration/EnvironmentVariables` 做同样指定，或将 `testhost.exe` 路径加入安全软件信任区：
 
   ```xml
   <?xml version="1.0" encoding="utf-8"?>
