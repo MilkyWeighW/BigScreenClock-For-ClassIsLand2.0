@@ -20,6 +20,11 @@
         <DebugSymbols>false</DebugSymbols>
     </PropertyGroup>
 
+    <!-- 主工程默认 glob 会扫入 tests/** 的源文件，显式排除（替代原 Directory.Build.props）。 -->
+    <ItemGroup>
+        <Compile Remove="tests\**" />
+    </ItemGroup>
+
     <ItemGroup Condition="'$(Configuration)' == 'Release'">
     <!-- 调试专用文件不参与 Release 编译，调用处需做条件保护（见 AGENTS.md）。 -->
         <Compile Remove="Views\DebugComponentOutlineLayer.cs" />
@@ -69,9 +74,24 @@
                     if (System.IO.File.Exists(CounterFile))
                     {
                         var saved = System.IO.File.ReadAllLines(CounterFile);
-                        if (saved.Length >= 2 && saved[0].Trim() == baseVersion &&
-                            int.TryParse(saved[1].Trim(), out var last))
-                            count = last + 1;
+                        // devbuild.txt 应为两行：基准版本号、正整数计数；版本不匹配或格式非法时从 1 重新计数。
+                        if (saved.Length == 2 && saved[0].Trim() == baseVersion &&
+                            int.TryParse(saved[1].Trim(), out var last) && last > 0)
+                        {
+                            try
+                            {
+                                checked { count = last + 1; }
+                            }
+                            catch (System.OverflowException)
+                            {
+                                Log.LogWarning("devbuild.txt 计数溢出，回卷为 1 重新递增。");
+                                count = 1;
+                            }
+                        }
+                        else
+                        {
+                            Log.LogWarning("devbuild.txt 版本不匹配或格式非法，从 1 重新计数。");
+                        }
                     }
                     version = baseVersion + "." + count;
                     System.IO.File.WriteAllLines(CounterFile, new[] { baseVersion, count.ToString() });
